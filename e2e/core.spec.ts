@@ -359,11 +359,16 @@ test.describe('layout and accessibility', () => {
     }
   })
 
-  test('dark mode renders without contrast violations on Today', async ({ app: page }) => {
+  test('dark mode (primary Aurora theme) renders without contrast violations on every page', async ({ app: page }) => {
+    test.setTimeout(90_000)
     await page.emulateMedia({ colorScheme: 'dark' })
     await signIn(page)
-    const a11y = await new AxeBuilder({ page }).withTags(['wcag2aa']).analyze()
-    expect(a11y.violations.filter(v => v.id === 'color-contrast').flatMap(v => v.nodes.map(n => n.target.join(' ')))).toEqual([])
+    for (const r of routes) {
+      await go(page, r)
+      await page.waitForTimeout(150)
+      const a11y = await new AxeBuilder({ page }).withTags(['wcag2aa']).analyze()
+      expect(a11y.violations.filter(v => v.id === 'color-contrast').flatMap(v => v.nodes.map(n => `${r} ${n.target.join(' ')}`))).toEqual([])
+    }
   })
 
   test('keyboard: capture opens with Ctrl+K and closes with Escape, focus is visible', async ({ app: page }) => {

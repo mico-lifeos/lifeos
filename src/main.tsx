@@ -2,6 +2,7 @@
 if (window.top !== window.self) { document.documentElement.textContent = 'LifeOS cannot be shown inside another page.'; throw new Error('framed') }
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import '@fontsource-variable/geist/wght.css' // self-hosted (CSP font-src 'self'), OFL-1.1
 import './styles/tokens.css'
 import './styles/app.css'
 import App from './app/App'
