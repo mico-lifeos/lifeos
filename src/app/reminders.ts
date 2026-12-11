@@ -1,0 +1,32 @@
+import { useEffect, useRef } from 'react'
+import { useSettings, useTable } from '../data/store'
+import { addDays, formatTime, today } from '../domain/dates'
+import { itemsInRange } from '../domain/calendar'
+import { toast } from '../ui/toast'
+
+/** In-app reminder 15 minutes before timed deadlines, events and planned blocks, while LifeOS is open. */
+export function useReminders() {
+  const { reminders_enabled, timezone: tz } = useSettings()
+  const tasks = useTable('tasks').data
+  const events = useTable('events').data
+  const shown = useRef(new Set<string>())
+  useEffect(() => {
+    if (!reminders_enabled || !tasks || !events) return
+    const check = () => {
+      const now = Date.now()
+      const d0 = today(tz)
+      for (const i of itemsInRange(events, tasks, d0, addDays(d0, 1), tz)) {
+        if (i.allDay || i.done || !i.start) continue
+        const ms = new Date(i.start).getTime() - now
+        const key = `${i.key}@${i.start}`
+        if (ms > 0 && ms <= 15 * 60_000 && !shown.current.has(key)) {
+          shown.current.add(key)
+          toast({ message: `${i.kind === 'deadline' ? 'Due' : 'Starts'} at ${formatTime(i.start, tz)}: ${i.title}`, duration: 12000 })
+        }
+      }
+    }
+    check()
+    const id = setInterval(check, 60_000)
+    return () => clearInterval(id)
+  }, [reminders_enabled, tasks, events, tz])
+}

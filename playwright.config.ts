@@ -1,0 +1,30 @@
+import { defineConfig, devices } from '@playwright/test'
+
+// E2E runs against a production-style build (`--mode e2e`) using the in-memory demo backend with synthetic data.
+// Live Supabase checks are in tests/live and run only when dev-project credentials are configured.
+export default defineConfig({
+  testDir: 'e2e',
+  timeout: 30_000,
+  expect: { timeout: 7_000 },
+  fullyParallel: true,
+  retries: 0,
+  reporter: [['list']],
+  use: {
+    baseURL: 'http://localhost:4176/lifeos/',
+    timezoneId: 'Asia/Manila',
+    locale: 'en-PH',
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
+  },
+  projects: [
+    { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1366, height: 860 } } },
+    { name: 'mobile', use: { ...devices['Pixel 7'] } },
+  ],
+  webServer: {
+    command: 'npx vite build --mode e2e && npx vite preview --port 4176 --strictPort',
+    url: 'http://localhost:4176/lifeos/',
+    reuseExistingServer: false,
+    timeout: 120_000,
+    env: { VITE_DATA_BACKEND: 'memory' },
+  },
+})

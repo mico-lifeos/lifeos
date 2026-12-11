@@ -1,0 +1,24 @@
+node_modules/
+dist/
+dev-dist/
+test-results/
+playwright-report/
+coverage/
+.vite/
+*.log
+*.tsbuildinfo
+
+# Environment and credentials (never commit)
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# Supabase CLI local state
+supabase/.temp/
+supabase/.branches/
+
+# Personal data exports and backups (never commit)
+*lifeos-export*.json
+backups/

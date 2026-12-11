@@ -1,0 +1,225 @@
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Download, Trash2, Upload } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useBackend, useSettings, useTables, useWrite } from '../data/store'
+import { applyAppearance } from '../app/prefs'
+import { useSignOut } from '../app/Auth'
+import { today } from '../domain/dates'
+import { COLORS, PRIORITY_LABEL, TABLE_ORDER, type Color, type Priority, type TableName, type UserSettings } from '../domain/types'
+import { ASSESSMENT_COLUMNS, EVENT_COLUMNS, TASK_COLUMNS, applyImport, download, exportAll, planImport, toCSV, toICS, type ImportPlan } from '../data/portability'
+import { Card, Dialog, Field, Loading, PageHead, confirmTyped } from '../ui/ui'
+import { toast } from '../ui/toast'
+
+export default function Settings() {
+  const settings = useSettings()
+  const write = useWrite()
+  const backend = useBackend()
+  const signOut = useSignOut()
+  const { data, ready } = useTables('categories', 'tasks', 'events', 'assessments')
+  const zones = useMemo(() => { try { return Intl.supportedValuesOf('timeZone') } catch { return ['Asia/Manila', 'UTC'] } }, [])
+  const init = useMemo(() => ({ ...settings, ladder: settings.review_ladder.join(', ') }), [settings.updated_at]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [f, setF] = useState(init)
+  const [err, setErr] = useState('')
+  const [email, setEmail] = useState<string | null>(null)
+  useEffect(() => setF(init), [init])
+  useEffect(() => { backend.getSession().then(s => setEmail(s?.email ?? null)) }, [backend])
+  if (!ready) return <Loading label="Loading settings" />
+
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    const ladder = f.ladder.split(/[,\s]+/).filter(Boolean).map(Number)
+    if (!ladder.length || ladder.some(n => !Number.isInteger(n) || n < 1 || n > 3650) || ladder.length > 12) return setErr('Review intervals: up to 12 whole numbers of days, e.g. 1, 3, 7, 14, 30.')
+    const row: Partial<UserSettings> = { display_name: f.display_name?.trim() || null, timezone: f.timezone, week_start: f.week_start, appearance: f.appearance,
+      default_calendar_view: f.default_calendar_view, default_priority: f.default_priority, review_ladder: ladder, reminders_enabled: f.reminders_enabled }
+    setErr('')
+    const ok = settings.exists ? await write.update('user_settings', settings.user_id!, row) : await write.insert('user_settings', [row])
+    if (ok) { applyAppearance(f.appearance); toast({ message: 'Settings saved' }) }
+  }
+
+  return (
+    <>
+      <PageHead title="Settings" />
+      <div className="grid-2">
+        <div className="stack">
+          <Card title="Preferences">
+            <form className="form-grid" onSubmit={save} noValidate>
+              {err && <p className="form-error full" role="alert">{err}</p>}
+              <Field label="Display name" hint="Shown in the Today greeting."><input className="input" value={f.display_name ?? ''} onChange={e => setF({ ...f, display_name: e.target.value })} /></Field>
+              <Field label="Time zone"><select className="select" value={f.timezone} onChange={e => setF({ ...f, timezone: e.target.value })}>{zones.map(z => <option key={z}>{z}</option>)}</select></Field>
+              <Field label="Week starts on"><select className="select" value={f.week_start} onChange={e => setF({ ...f, week_start: Number(e.target.value) as 0 | 1 | 6 })}>
+                <option value={1}>Monday</option><option value={0}>Sunday</option><option value={6}>Saturday</option></select></Field>
+              <Field label="Appearance"><select className="select" value={f.appearance} onChange={e => { setF({ ...f, appearance: e.target.value as UserSettings['appearance'] }); applyAppearance(e.target.value as UserSettings['appearance']) }}>
+                <option value="system">Automatic (system)</option><option value="light">Light</option><option value="dark">Dark</option></select></Field>
+              <Field label="Default calendar view"><select className="select" value={f.default_calendar_view} onChange={e => setF({ ...f, default_calendar_view: e.target.value as UserSettings['default_calendar_view'] })}>
+                <option value="day">Day</option><option value="week">Week</option><option value="month">Month</option><option value="agenda">Agenda</option></select></Field>
+              <Field label="Default task priority"><select className="select" value={f.default_priority} onChange={e => setF({ ...f, default_priority: Number(e.target.value) as Priority })}>
+                {([4, 3, 2, 1, 0] as Priority[]).map(p => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}</select></Field>
+              <Field label="Study review intervals (days)" hint="Used for spaced review of study topics."><input className="input" value={f.ladder} onChange={e => setF({ ...f, ladder: e.target.value })} /></Field>
+              <label className="check full"><input type="checkbox" checked={f.reminders_enabled} onChange={e => setF({ ...f, reminders_enabled: e.target.checked })} />
+                In-app reminders: a notice 15 minutes before timed deadlines and events while LifeOS is open</label>
+              <button className="btn btn-primary" style={{ justifySelf: 'start' }}>Save preferences</button>
+            </form>
+          </Card>
+          <Categories categories={data.categories} />
+          <Card title="Academic configuration">
+            <p className="small muted" style={{ marginBottom: 10 }}>Terms, subjects, class schedules and grading weights are managed in Academics.</p>
+            <a className="btn" href="#/academics">Open Academics</a>
+          </Card>
+        </div>
+        <div className="stack">
+          <DataCard data={data} tz={settings.timezone} />
+          <Account email={email} onSignOut={signOut} />
+          <Card title="Privacy and security">
+            <ul className="small" style={{ display: 'grid', gap: 6, listStyle: 'disc', paddingLeft: 18 }}>
+              <li>Your records are stored in your private database and protected by row-level security. Only the one authorized account can read or change them.</li>
+              <li>Public registration is disabled on the server. The app code is public; your data is not.</li>
+              <li>This device keeps only display preferences (appearance, sidebar) and an unsent quick-capture draft for the current tab. Your records are not stored offline.</li>
+              <li>Signing out clears all cached records from this browser tab.</li>
+              <li>Exports contain your personal data. Store them privately.</li>
+            </ul>
+          </Card>
+          <Card title="About">
+            <dl className="kv"><dt>Version</dt><dd>{__APP_VERSION__}</dd><dt>Data</dt><dd>{backend.kind === 'memory' ? 'Demo data (this tab only)' : 'Synced database'}</dd></dl>
+          </Card>
+        </div>
+      </div>
+    </>
+  )
+}
+
+function Categories({ categories }: { categories: { id: string; name: string; color: Color; sort_order: number }[] }) {
+  const write = useWrite()
+  const [name, setName] = useState('')
+  const [color, setColor] = useState<Color>('blue')
+  const list = [...categories].sort((a, b) => a.sort_order - b.sort_order)
+  async function add(e: FormEvent) {
+    e.preventDefault()
+    if (name.trim() && await write.insert('categories', [{ name: name.trim().slice(0, 60), color, sort_order: list.length + 1 }])) setName('')
+  }
+  return (
+    <Card title="Categories" count={list.length}>
+      <ul className="list">
+        {list.map(c => (
+          <li key={c.id} className="task" style={{ gridTemplateColumns: 'auto 1fr auto auto', alignItems: 'center' }}>
+            <span className="dot" style={{ color: `var(--${c.color})` }} aria-hidden="true" />
+            <input className="input" aria-label={`Rename ${c.name}`} defaultValue={c.name} onBlur={e => e.target.value.trim() && e.target.value !== c.name && write.update('categories', c.id, { name: e.target.value.trim() })} />
+            <select className="select" aria-label={`Color of ${c.name}`} style={{ width: 'auto' }} value={c.color} onChange={e => write.update('categories', c.id, { color: e.target.value as Color })}>
+              {COLORS.map(x => <option key={x}>{x}</option>)}</select>
+            <button className="icon-btn sm" aria-label={`Delete category ${c.name}`} onClick={() => confirm(`Delete category ${c.name}? Items keep existing without a category.`) && write.remove('categories', [c.id])}><Trash2 size={15} /></button>
+          </li>
+        ))}
+      </ul>
+      <form className="quick-add" style={{ marginTop: 8 }} onSubmit={add}>
+        <input className="input" placeholder="New category" aria-label="New category" value={name} onChange={e => setName(e.target.value)} />
+        <select className="select" aria-label="Color" style={{ width: 'auto' }} value={color} onChange={e => setColor(e.target.value as Color)}>{COLORS.map(x => <option key={x}>{x}</option>)}</select>
+        <button className="btn" disabled={!name.trim()}>Add</button>
+      </form>
+    </Card>
+  )
+}
+
+function DataCard({ data, tz }: { data: { tasks: never[] | import('../domain/types').Task[]; events: import('../domain/types').CalendarEvent[]; assessments: import('../domain/types').Assessment[] }; tz: string }) {
+  const backend = useBackend()
+  const qc = useQueryClient()
+  const [mode, setMode] = useState<'merge' | 'replace'>('merge')
+  const [plan, setPlan] = useState<ImportPlan | null>(null)
+  const [existing, setExisting] = useState<Partial<Record<TableName, Record<string, unknown>[]>>>({})
+  const [busy, setBusy] = useState(false)
+  const d0 = today(tz)
+
+  async function exportJson() {
+    setBusy(true)
+    try { download(`lifeos-export-${d0}.json`, JSON.stringify(await exportAll(backend), null, 2), 'application/json'); toast({ message: 'Export downloaded. Keep it private.' }) }
+    catch (e) { toast({ tone: 'error', message: `Export failed: ${e instanceof Error ? e.message : e}` }) }
+    finally { setBusy(false) }
+  }
+  async function pick(file: File | undefined) {
+    if (!file) return
+    if (file.size > 20 * 1024 * 1024) return toast({ tone: 'error', message: 'File is larger than 20 MB; not a LifeOS export.' })
+    setBusy(true)
+    try {
+      const cur: typeof existing = {}
+      for (const t of TABLE_ORDER) cur[t] = (await backend.list(t)) as unknown as Record<string, unknown>[]
+      setExisting(cur)
+      setPlan(planImport(await file.text(), cur, mode))
+    } catch (e) { toast({ tone: 'error', message: `Could not read current data: ${e instanceof Error ? e.message : e}` }) }
+    finally { setBusy(false) }
+  }
+  async function apply() {
+    if (!plan) return
+    if (mode === 'replace' && !confirmTyped('Replace ALL current LifeOS data with this file? A backup of the current data downloads first.', 'REPLACE')) return
+    setBusy(true)
+    try {
+      if (mode === 'replace') download(`lifeos-backup-before-restore-${d0}.json`, JSON.stringify(await exportAll(backend), null, 2), 'application/json')
+      const n = await applyImport(backend, plan, mode, existing)
+      toast({ message: `Imported ${n} records.` })
+      setPlan(null)
+    } catch (e) {
+      toast({ tone: 'error', message: `Import stopped: ${e instanceof Error ? e.message : e}. Records written before the error remain; re-run in merge mode to finish.`, duration: 0 })
+    } finally { setBusy(false); qc.invalidateQueries() }
+  }
+
+  const valid = plan ? plan.summary.reduce((s, r) => s + r.valid, 0) : 0
+  return (
+    <Card title="Data export and import">
+      <div style={{ display: 'grid', gap: 10 }}>
+        <div className="row">
+          <button className="btn btn-primary" onClick={exportJson} disabled={busy}><Download size={16} aria-hidden="true" />Full backup (JSON)</button>
+          <button className="btn" onClick={() => download(`lifeos-calendar-${d0}.ics`, toICS(data.events, data.tasks as never, tz), 'text/calendar')}>Calendar (ICS)</button>
+        </div>
+        <div className="row">
+          <button className="btn btn-sm" onClick={() => download(`lifeos-tasks-${d0}.csv`, toCSV(data.tasks as never, TASK_COLUMNS), 'text/csv')}>Tasks CSV</button>
+          <button className="btn btn-sm" onClick={() => download(`lifeos-events-${d0}.csv`, toCSV(data.events as never, EVENT_COLUMNS), 'text/csv')}>Events CSV</button>
+          <button className="btn btn-sm" onClick={() => download(`lifeos-grades-${d0}.csv`, toCSV(data.assessments as never, ASSESSMENT_COLUMNS), 'text/csv')}>Grades CSV</button>
+        </div>
+        <hr style={{ border: 0, borderTop: '1px solid var(--line)', width: '100%' }} />
+        <Field label="Restore from a LifeOS JSON backup" hint={mode === 'merge' ? 'Merge adds records that are not already here (matched by id) and skips the rest.' : 'Replace deletes all current records first, then restores the file.'}>
+          <div className="row">
+            <select className="select" style={{ width: 'auto' }} aria-label="Import mode" value={mode} onChange={e => { setMode(e.target.value as 'merge' | 'replace'); setPlan(null) }}>
+              <option value="merge">Merge</option><option value="replace">Replace everything</option></select>
+            <label className="btn"><Upload size={16} aria-hidden="true" />Choose file…<input type="file" accept="application/json,.json" className="sr-only" onChange={e => { void pick(e.target.files?.[0]); e.target.value = '' }} /></label>
+          </div>
+        </Field>
+      </div>
+      <Dialog open={!!plan} onClose={() => setPlan(null)} title="Review import" wide footer={<>
+        <button className="btn" onClick={() => setPlan(null)}>Cancel</button>
+        <button className={`btn ${mode === 'replace' ? 'btn-danger' : 'btn-primary'}`} disabled={busy || !plan || (!valid && mode === 'merge')} onClick={apply}>
+          {busy ? 'Importing…' : mode === 'replace' ? `Replace with ${valid} records` : `Import ${valid} records`}</button>
+      </>}>
+        {plan && <>
+          {plan.summary.length > 0 && <div className="table-wrap"><table className="data">
+            <thead><tr><th>Section</th><th className="num">In file</th><th className="num">To import</th><th className="num">Already here</th><th className="num">Invalid</th></tr></thead>
+            <tbody>{plan.summary.map(r => <tr key={r.table}><td>{r.table.replaceAll('_', ' ')}</td><td className="num">{r.total}</td><td className="num">{r.valid}</td><td className="num">{r.existing}</td><td className="num">{r.invalid}</td></tr>)}</tbody>
+          </table></div>}
+          {plan.errors.length > 0 && <div className="note warn" role="status"><strong>Notes</strong><ul style={{ listStyle: 'disc', paddingLeft: 18 }}>{plan.errors.map((e, i) => <li key={i}>{e}</li>)}</ul></div>}
+          {mode === 'replace' && <p className="form-error">Replace deletes every current record before restoring. You will be asked to type REPLACE, and a backup of the current data downloads first.</p>}
+        </>}
+      </Dialog>
+    </Card>
+  )
+}
+
+function Account({ email, onSignOut }: { email: string | null; onSignOut: () => void }) {
+  const backend = useBackend()
+  const [pw, setPw] = useState('')
+  const [pw2, setPw2] = useState('')
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  async function change(e: FormEvent) {
+    e.preventDefault()
+    if (pw.length < 12) return setMsg({ ok: false, text: 'Use at least 12 characters.' })
+    if (pw !== pw2) return setMsg({ ok: false, text: 'The passwords do not match.' })
+    try { await backend.updatePassword(pw); setPw(''); setPw2(''); setMsg({ ok: true, text: 'Password changed.' }) }
+    catch (err) { setMsg({ ok: false, text: err instanceof Error ? err.message : 'Could not change the password.' }) }
+  }
+  return (
+    <Card title="Account">
+      <dl className="kv" style={{ marginBottom: 12 }}><dt>Signed in as</dt><dd>{email ?? '—'}</dd></dl>
+      <form className="form-grid" onSubmit={change}>
+        {msg && <p className={msg.ok ? 'note full' : 'form-error full'} role="status">{msg.text}</p>}
+        <Field label="New password"><input className="input" type="password" autoComplete="new-password" value={pw} onChange={e => setPw(e.target.value)} /></Field>
+        <Field label="Repeat"><input className="input" type="password" autoComplete="new-password" value={pw2} onChange={e => setPw2(e.target.value)} /></Field>
+        <div className="row full"><button className="btn" disabled={!pw}>Change password</button><span className="spacer" /><button type="button" className="btn btn-danger" onClick={onSignOut}>Sign out</button></div>
+      </form>
+    </Card>
+  )
+}

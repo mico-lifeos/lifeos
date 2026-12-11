@@ -1,0 +1,232 @@
+// Export (JSON / CSV / ICS) and validated JSON import. Import is a trust boundary: every row is parsed with a
+// strict schema (unknown keys dropped, user_id never imported; the database assigns ownership).
+import { z } from 'zod'
+import { isISODate, localTime, zoned } from '../domain/dates'
+import { toRRule } from '../domain/recurrence'
+import { KEY, TABLE_ORDER, type CalendarEvent, type TableName, type Task } from '../domain/types'
+import type { Backend } from './backend'
+
+export const FORMAT = 'lifeos-export'
+export const VERSION = 1
+
+const uuid = z.uuid()
+const date = z.string().refine(isISODate, 'invalid date')
+const ts = z.iso.datetime({ offset: true })
+const nul = <T extends z.ZodType>(t: T) => t.nullable().optional().default(null as never)
+const text = (max: number) => z.string().max(max)
+const prio = z.number().int().min(0).max(4)
+const color = z.enum(['gray', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'indigo', 'purple', 'pink'])
+const link = z.object({ label: text(80).optional(), url: z.url({ protocol: /^(https?|mailto)$/ }) })
+const recurrence = z.object({
+  freq: z.enum(['daily', 'weekly', 'monthly', 'yearly']), interval: z.number().int().min(1).max(99),
+  byWeekday: z.array(z.number().int().min(0).max(6)).max(7).optional(), until: date.optional(), anchor: date.optional(),
+})
+const stamps = { created_at: ts.optional(), updated_at: ts.optional() }
+
+export const SCHEMAS = {
+  user_settings: z.object({ display_name: nul(text(80)), timezone: text(64), week_start: z.union([z.literal(0), z.literal(1), z.literal(6)]),
+    appearance: z.enum(['system', 'light', 'dark']), default_calendar_view: z.enum(['day', 'week', 'month', 'agenda']), default_priority: prio,
+    review_ladder: z.array(z.number().int().min(1).max(3650)).min(1).max(12), reminders_enabled: z.boolean(), ...stamps }),
+  categories: z.object({ id: uuid, name: text(60).min(1), color, sort_order: z.number(), ...stamps }),
+  terms: z.object({ id: uuid, name: text(80).min(1), school_year: nul(text(20)), start_date: nul(date), end_date: nul(date), is_current: z.boolean(), ...stamps }),
+  subjects: z.object({ id: uuid, term_id: nul(uuid), code: nul(text(30)), name: text(120).min(1), professor: nul(text(120)), units: nul(z.number().min(0).max(30)),
+    color, grading_method: z.enum(['points', 'average']), target_percent: nul(z.number().min(0).max(100)), official_grade: nul(text(10)),
+    notes: nul(text(5000)), archived: z.boolean(), ...stamps }),
+  grading_categories: z.object({ id: uuid, subject_id: uuid, name: text(60).min(1), weight: z.number().min(0).max(100), sort_order: z.number(), ...stamps }),
+  study_topics: z.object({ id: uuid, subject_id: uuid, title: text(200).min(1), status: z.enum(['not_started', 'learning', 'reviewing', 'mastered']),
+    step: z.number().int().min(0), last_reviewed_on: nul(date), next_review_on: nul(date), ...stamps }),
+  projects: z.object({ id: uuid, name: text(120).min(1), description: nul(text(5000)), objective: nul(text(1000)), category_id: nul(uuid), subject_id: nul(uuid),
+    status: z.enum(['planned', 'active', 'on_hold', 'completed', 'archived']), priority: prio, deadline: nul(date), links: z.array(link).max(50),
+    notes: nul(text(20000)), completed_at: nul(ts), ...stamps }),
+  milestones: z.object({ id: uuid, project_id: uuid, title: text(200).min(1), due_date: nul(date), completed_at: nul(ts), sort_order: z.number(), ...stamps }),
+  tasks: z.object({ id: uuid, kind: z.enum(['task', 'requirement', 'study']), title: text(300).min(1), notes: nul(text(20000)),
+    status: z.enum(['inbox', 'todo', 'in_progress', 'waiting', 'completed', 'archived']), priority: prio, category_id: nul(uuid), project_id: nul(uuid),
+    subject_id: nul(uuid), topic_id: nul(uuid), parent_id: nul(uuid), due_date: nul(date), due_at: nul(ts), scheduled_start: nul(ts), scheduled_end: nul(ts),
+    estimate_min: nul(z.number().int().min(1).max(10080)), focus_date: nul(date), recurrence: nul(recurrence), series_id: nul(uuid),
+    links: z.array(link).max(50), sort_order: z.number(), completed_at: nul(ts), ...stamps }),
+  academic_requirements: z.object({ task_id: uuid, requirement_type: z.enum(['assignment', 'quiz', 'exam', 'project', 'lab', 'report', 'recitation', 'other']),
+    submission_state: z.enum(['not_submitted', 'submitted', 'confirmed', 'graded']), submitted_at: nul(ts), submission_url: nul(z.url({ protocol: /^https?$/ })), ...stamps }),
+  assessments: z.object({ id: uuid, subject_id: uuid, category_id: nul(uuid), task_id: nul(uuid), title: text(200).min(1), score: nul(z.number().min(0)),
+    max_score: z.number().positive(), graded_on: nul(date), ...stamps }),
+  events: z.object({ id: uuid, kind: z.enum(['event', 'class', 'exam']), title: text(300).min(1), notes: nul(text(10000)), location: nul(text(300)),
+    category_id: nul(uuid), subject_id: nul(uuid), all_day: z.boolean(), start_at: nul(ts), end_at: nul(ts), start_date: nul(date), end_date: nul(date),
+    recurrence: nul(recurrence), exdates: z.array(date).max(1000), external_source: nul(z.literal('google')), external_id: nul(text(500)), external_etag: nul(text(500)), ...stamps }),
+  inbox_items: z.object({ id: uuid, kind: z.enum(['note', 'task', 'idea', 'url', 'academic', 'project', 'reminder']), content: text(10000).min(1),
+    url: nul(text(2000)), processed_at: nul(ts), outcome: nul(z.enum(['task', 'event', 'project', 'requirement', 'archived'])), ...stamps }),
+} satisfies Record<TableName, z.ZodType>
+
+// Cross-field rules mirrored from the database CHECK constraints. A row that would be rejected by the database is
+// reported here instead, so an import never stops half-way on one bad record.
+type R = Record<string, unknown>
+const after = (a: unknown, b: unknown) => typeof a === 'string' && typeof b === 'string' && Date.parse(a) > Date.parse(b)
+const CROSS: Partial<Record<TableName, (r: R) => string | null>> = {
+  terms: r => (r.start_date && r.end_date && (r.end_date as string) < (r.start_date as string) ? 'end date is before start date' : null),
+  study_topics: r => ((r.step as number) > 32767 ? 'step is too large' : null),
+  tasks: r => r.due_date && r.due_at ? 'has both a due date and a due time'
+    : (r.scheduled_start == null) !== (r.scheduled_end == null) ? 'planned block needs both start and end'
+    : r.scheduled_start && !after(r.scheduled_end, r.scheduled_start) ? 'planned block ends before it starts'
+    : r.status !== 'archived' && (r.status === 'completed') !== (r.completed_at != null) ? 'completed status and completion time disagree'
+    : r.parent_id && r.recurrence ? 'a subtask cannot repeat' : null,
+  assessments: r => (r.score != null && (r.score as number) > (r.max_score as number) * 2 ? 'score is more than twice the maximum' : null),
+  events: r => r.all_day
+    ? (!r.start_date || !r.end_date || (r.end_date as string) < (r.start_date as string) || r.start_at || r.end_at ? 'all-day event needs valid start and end dates only' : null)
+    : (!after(r.end_at, r.start_at) || r.start_date || r.end_date ? 'timed event needs a start and a later end time only' : null),
+}
+
+export type Snapshot = { format: typeof FORMAT; version: number; exported_at: string; tables: Partial<Record<TableName, Record<string, unknown>[]>> }
+
+export async function exportAll(backend: Backend): Promise<Snapshot> {
+  const tables: Snapshot['tables'] = {}
+  for (const t of TABLE_ORDER) {
+    tables[t] = (await backend.list(t)).map(r => { const { user_id: _u, ...rest } = r as unknown as Record<string, unknown>; return rest })
+  }
+  return { format: FORMAT, version: VERSION, exported_at: new Date().toISOString(), tables }
+}
+
+export type ImportPlan = {
+  rows: Partial<Record<TableName, Record<string, unknown>[]>>
+  summary: { table: TableName; total: number; valid: number; existing: number; invalid: number }[]
+  errors: string[]
+}
+
+/** Parses and validates a file. Nothing is written. */
+export function planImport(raw: string, existing: Partial<Record<TableName, Record<string, unknown>[]>>, mode: 'merge' | 'replace'): ImportPlan {
+  const errors: string[] = []
+  let parsed: unknown
+  try { parsed = JSON.parse(raw) } catch { return { rows: {}, summary: [], errors: ['The file is not valid JSON.'] } }
+  const head = z.object({ format: z.literal(FORMAT), version: z.number().int(), tables: z.record(z.string(), z.array(z.unknown())) }).safeParse(parsed)
+  if (!head.success) return { rows: {}, summary: [], errors: ['This is not a LifeOS export file.'] }
+  if (head.data.version > VERSION) return { rows: {}, summary: [], errors: [`Export format v${head.data.version} is newer than this app supports (v${VERSION}).`] }
+  const unknownTables = Object.keys(head.data.tables).filter(t => !TABLE_ORDER.includes(t as TableName))
+  if (unknownTables.length) errors.push(`Ignored unknown sections: ${unknownTables.join(', ')}`)
+
+  const rows: ImportPlan['rows'] = {}
+  const summary: ImportPlan['summary'] = []
+  for (const t of TABLE_ORDER) {
+    const list = head.data.tables[t] ?? []
+    const have = new Set((existing[t] ?? []).map(r => r[KEY[t]] as string))
+    const ok: Record<string, unknown>[] = []
+    let invalid = 0, dup = 0
+    list.forEach((r, i) => {
+      const p = SCHEMAS[t].safeParse(r)
+      if (!p.success) { invalid++; if (errors.length < 20) errors.push(`${t} #${i + 1}: ${p.error.issues[0].path.join('.')} ${p.error.issues[0].message}`); return }
+      const bad = CROSS[t]?.(p.data as R)
+      if (bad) { invalid++; if (errors.length < 20) errors.push(`${t} #${i + 1}: ${bad}`); return }
+      const key = t === 'user_settings' ? 'settings' : (p.data as Record<string, unknown>)[KEY[t]] as string
+      if (mode === 'merge' && (t === 'user_settings' ? have.size > 0 : have.has(key))) { dup++; return }
+      ok.push(p.data as Record<string, unknown>)
+    })
+    if (t === 'tasks') { // unique (series_id, occurrence day) in the database
+      const seen = new Set<string>(mode === 'merge' ? (existing.tasks ?? []).map(r => `${r.series_id}|${(r.due_date as string) ?? (r.due_at as string | null)?.slice(0, 10)}`) : [])
+      for (let k = ok.length - 1; k >= 0; k--) {
+        const r = ok[k]; const day = (r.due_date as string) ?? (r.due_at as string | null)?.slice(0, 10)
+        if (!r.series_id || !day) continue
+        const sig = `${r.series_id}|${day}`
+        if (seen.has(sig)) { ok.splice(k, 1); invalid++; if (errors.length < 20) errors.push(`tasks: duplicate occurrence of a repeating task on ${day} skipped`) }
+        seen.add(sig)
+      }
+    }
+    if (t === 'user_settings' && ok.length > 1) ok.splice(1)
+    rows[t] = ok
+    if (list.length) summary.push({ table: t, total: list.length, valid: ok.length, existing: dup, invalid })
+  }
+  // Referential sanity: children must point at parents present after import.
+  const ids = (t: TableName) => new Set([...(mode === 'merge' ? (existing[t] ?? []).map(r => r[KEY[t]] as string) : []), ...(rows[t] ?? []).map(r => r[KEY[t]] as string)])
+  const checks: [TableName, string, TableName][] = [['subjects', 'term_id', 'terms'], ['grading_categories', 'subject_id', 'subjects'], ['study_topics', 'subject_id', 'subjects'],
+    ['milestones', 'project_id', 'projects'], ['tasks', 'project_id', 'projects'], ['tasks', 'subject_id', 'subjects'], ['tasks', 'parent_id', 'tasks'],
+    ['tasks', 'category_id', 'categories'], ['tasks', 'topic_id', 'study_topics'], ['academic_requirements', 'task_id', 'tasks'],
+    ['assessments', 'subject_id', 'subjects'], ['assessments', 'category_id', 'grading_categories'], ['assessments', 'task_id', 'tasks'],
+    ['events', 'subject_id', 'subjects'], ['events', 'category_id', 'categories'], ['projects', 'category_id', 'categories'], ['projects', 'subject_id', 'subjects']]
+  for (const [child, col, parent] of checks) {
+    const p = ids(parent)
+    const bad = (rows[child] ?? []).filter(r => r[col] && !p.has(r[col] as string))
+    if (bad.length) errors.push(`${bad.length} ${child} row(s) reference a missing ${parent} record (${col}); that link will be cleared.`)
+    for (const r of bad) {
+      if (col === 'subject_id' && (child === 'grading_categories' || child === 'study_topics' || child === 'assessments')) r.__drop = true
+      else if (col === 'project_id' && child === 'milestones') r.__drop = true
+      else if (col === 'task_id' && child === 'academic_requirements') r.__drop = true
+      else r[col] = null
+    }
+    if (rows[child]) rows[child] = rows[child]!.filter(r => !r.__drop)
+  }
+  return { rows, summary, errors }
+}
+
+/** Applies a plan. Parents first; subtasks after their parents. Returns rows written. */
+export async function applyImport(backend: Backend, plan: ImportPlan, mode: 'merge' | 'replace', existing: Partial<Record<TableName, Record<string, unknown>[]>>) {
+  if (mode === 'replace') {
+    for (const t of [...TABLE_ORDER].reverse()) {
+      const keys = (existing[t] ?? []).map(r => r[KEY[t]] as string)
+      for (let i = 0; i < keys.length; i += 200) await backend.remove(t, keys.slice(i, i + 200))
+    }
+  }
+  let written = 0
+  for (const t of TABLE_ORDER) {
+    let list = plan.rows[t] ?? []
+    const strip = (r: Record<string, unknown>) => { const { created_at: _c, updated_at: _u, ...rest } = r; return rest }
+    if (t === 'tasks') { // parents before subtasks
+      list = [...list.filter(r => !r.parent_id), ...list.filter(r => r.parent_id)]
+    }
+    for (let i = 0; i < list.length; i += 200) {
+      await backend.insert(t, list.slice(i, i + 200).map(strip) as never)
+      written += Math.min(200, list.length - i)
+    }
+  }
+  return written
+}
+
+// ---------------------------------------------------------------- CSV + ICS
+const csvCell = (v: unknown) => {
+  if (v === null || v === undefined) return ''
+  let s = typeof v === 'object' ? JSON.stringify(v) : String(v)
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}` // neutralise spreadsheet formula injection
+  return /[",\n\r]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s
+}
+export function toCSV(rows: Record<string, unknown>[], columns: string[]) {
+  return [columns.join(','), ...rows.map(r => columns.map(c => csvCell(r[c])).join(','))].join('\r\n') + '\r\n'
+}
+export const TASK_COLUMNS = ['id', 'title', 'kind', 'status', 'priority', 'due_date', 'due_at', 'scheduled_start', 'scheduled_end', 'estimate_min', 'project_id', 'subject_id', 'completed_at', 'created_at', 'notes']
+export const EVENT_COLUMNS = ['id', 'title', 'kind', 'all_day', 'start_date', 'end_date', 'start_at', 'end_at', 'location', 'subject_id', 'recurrence', 'notes']
+export const ASSESSMENT_COLUMNS = ['id', 'subject_id', 'category_id', 'title', 'score', 'max_score', 'graded_on']
+
+const icsEscape = (s: string) => s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n')
+const icsDate = (d: string) => d.replaceAll('-', '')
+const icsStamp = (iso: string) => new Date(iso).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
+const fold = (line: string) => { const out: string[] = []; let s = line; while (s.length > 74) { out.push(s.slice(0, 74)); s = ' ' + s.slice(74) } out.push(s); return out.join('\r\n') }
+const nextDay = (d: string) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10) }
+
+/** iCalendar of events and task deadlines. Times are exported in UTC; all-day values as dates. */
+export function toICS(events: CalendarEvent[], tasks: Task[], tz: string) {
+  const now = icsStamp(new Date().toISOString())
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//LifeOS//EN', 'CALSCALE:GREGORIAN']
+  for (const e of events) {
+    lines.push('BEGIN:VEVENT', `UID:${e.id}@lifeos`, `DTSTAMP:${now}`, `SUMMARY:${icsEscape(e.title)}`)
+    if (e.all_day && e.start_date && e.end_date) lines.push(`DTSTART;VALUE=DATE:${icsDate(e.start_date)}`, `DTEND;VALUE=DATE:${icsDate(nextDay(e.end_date))}`)
+    else if (e.start_at && e.end_at) lines.push(`DTSTART:${icsStamp(e.start_at)}`, `DTEND:${icsStamp(e.end_at)}`)
+    if (e.recurrence) {
+      lines.push(`RRULE:${toRRule(e.recurrence, !e.all_day && e.recurrence.until ? icsStamp(zoned(e.recurrence.until, '23:59', tz)) : undefined)}`)
+      for (const x of e.exdates) lines.push(e.all_day ? `EXDATE;VALUE=DATE:${icsDate(x)}` : `EXDATE:${icsStamp(zoned(x, localTime(e.start_at!, tz), tz))}`)
+    }
+    if (e.location) lines.push(`LOCATION:${icsEscape(e.location)}`)
+    if (e.notes) lines.push(`DESCRIPTION:${icsEscape(e.notes)}`)
+    lines.push(`CATEGORIES:${e.kind.toUpperCase()}`, 'END:VEVENT')
+  }
+  for (const t of tasks) {
+    if (t.parent_id || t.status === 'archived' || (!t.due_date && !t.due_at)) continue
+    lines.push('BEGIN:VEVENT', `UID:${t.id}-due@lifeos`, `DTSTAMP:${now}`, `SUMMARY:${icsEscape(`Due: ${t.title}`)}`)
+    if (t.due_date) lines.push(`DTSTART;VALUE=DATE:${icsDate(t.due_date)}`, `DTEND;VALUE=DATE:${icsDate(nextDay(t.due_date))}`)
+    else lines.push(`DTSTART:${icsStamp(t.due_at!)}`, `DTEND:${icsStamp(t.due_at!)}`)
+    lines.push('CATEGORIES:DEADLINE', 'TRANSP:TRANSPARENT', 'END:VEVENT')
+  }
+  lines.push('END:VCALENDAR')
+  return lines.map(fold).join('\r\n') + '\r\n'
+}
+
+export function download(name: string, content: string, type: string) {
+  const url = URL.createObjectURL(new Blob([content], { type }))
+  const a = Object.assign(document.createElement('a'), { href: url, download: name })
+  document.body.append(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
