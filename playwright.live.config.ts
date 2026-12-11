@@ -14,7 +14,10 @@ export default defineConfig({
   reporter: [['list']],
   use: { baseURL: 'http://localhost:5176/lifeos/', timezoneId: 'Asia/Manila', trace: 'retain-on-failure', ...devices['Desktop Chrome'], viewport: { width: 1366, height: 860 } },
   webServer: {
-    command: 'npx vite --port 5176 --strictPort',
+    // LIFEOS_LIVE_SERVER=preview tests the production build (minified, CSP, service worker) instead of the dev server.
+    command: process.env.LIFEOS_LIVE_SERVER === 'preview'
+      ? 'npx vite build && npx vite preview --port 5176 --strictPort'
+      : 'npx vite --port 5176 --strictPort',
     url: 'http://localhost:5176/lifeos/',
     reuseExistingServer: false,
     timeout: 120_000,

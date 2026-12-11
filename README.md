@@ -8,6 +8,8 @@ desktop and phone.
 - **Backend:** Supabase (Postgres with row-level security, Auth). No server code of its own.
 - **Hosting:** GitHub Pages, built and deployed by GitHub Actions.
 
+Live: https://mico-lifeos.github.io/lifeos/ (sign-in required; registration is closed).
+
 The app only works for the one account listed in the database's allow-list. Public registration is
 closed on the server. See [docs/security.md](docs/security.md).
 

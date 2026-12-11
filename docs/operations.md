@@ -74,4 +74,5 @@ dependency order. This procedure is covered by an automated test (export, wipe, 
 `scripts/setup-dev-accounts.mjs` creates the two synthetic test accounts in lifeos-dev and writes `.env.local` and
 `.env.live` (both git-ignored). It needs the development secret key in an environment variable for the duration of
 the run only; it refuses any other project. Then allow-list the test owner with SQL, load `.env.live` into the shell
-and run `npm run test:live` and `npm run test:live:ui`. Never run these against the production project.
+and run `npm run test:live` and `npm run test:live:ui`. Set `LIFEOS_LIVE_SERVER=preview` to run the UI suite against a
+production build instead of the dev server. Never run these against the production project.
