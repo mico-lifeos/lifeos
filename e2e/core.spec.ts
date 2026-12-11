@@ -359,9 +359,10 @@ test.describe('layout and accessibility', () => {
     }
   })
 
-  test('dark mode (primary Aurora theme) renders without contrast violations on every page', async ({ app: page }) => {
+  // The main a11y test above runs in the default (Aurora dark); this covers the light appearance on every page.
+  test('light appearance renders without contrast violations on every page', async ({ app: page }) => {
     test.setTimeout(90_000)
-    await page.emulateMedia({ colorScheme: 'dark' })
+    await page.addInitScript(() => localStorage.setItem('lifeos.appearance', 'light'))
     await signIn(page)
     for (const r of routes) {
       await go(page, r)
