@@ -72,7 +72,7 @@ export default function Inbox() {
     <>
       <PageHead title="Inbox" sub="Capture first, decide later. Turn each item into a task, event, project or requirement — or archive it." />
       <form className="card" onSubmit={add} style={{ marginBottom: 16, display: 'grid', gap: 10 }}>
-        <div className="quick-add" style={{ margin: 0 }}>
+        <div className="quick-add capture-row" style={{ margin: 0 }}>
           <input className="input" value={text} onChange={e => setText(e.target.value)} placeholder="Note, idea, link, reminder…" aria-label="Capture to inbox" />
           <select className="select" style={{ width: 'auto' }} aria-label="Kind" value={kind} onChange={e => setKind(e.target.value as InboxKind)}>
             {Object.entries(KIND_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
@@ -87,7 +87,7 @@ export default function Inbox() {
             {list.map(i => {
               const url = safeUrl(i.url)
               return (
-                <li key={i.id} className="task" style={{ gridTemplateColumns: 'minmax(0,1fr) auto' }}>
+                <li key={i.id} className="task inbox-item" style={{ gridTemplateColumns: 'minmax(0,1fr) auto' }}>
                   <div style={{ display: 'grid', gap: 4, minWidth: 0 }}>
                     <span className="task-title" style={{ whiteSpace: 'pre-wrap' }}>{i.content}</span>
                     <span className="task-meta">

@@ -2,18 +2,19 @@
 if (window.top !== window.self) { document.documentElement.textContent = 'LifeOS cannot be shown inside another page.'; throw new Error('framed') }
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import '@fontsource-variable/geist/wght.css' // self-hosted (CSP font-src 'self'), OFL-1.1
 import './styles/tokens.css'
 import './styles/app.css'
 import App from './app/App'
 import { AuthGate } from './app/Auth'
-import { applyAppearance, storedAppearance } from './app/prefs'
+import { applyLook, storedLook } from './app/prefs'
 import { DataProvider, makeQueryClient } from './data/store'
 import { supabaseBackend } from './data/supabaseBackend'
 import { registerServiceWorker } from './app/pwa'
 import type { Backend } from './data/backend'
 
-applyAppearance(storedAppearance())
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyAppearance(storedAppearance()))
+applyLook(storedLook())
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyLook(storedLook()))
 
 async function pickBackend(): Promise<Backend | string> {
   // The demo backend exists only in dev/test builds; vite.config.ts refuses it for production.

@@ -72,7 +72,7 @@ export default function Tasks() {
         <button className="btn btn-primary" onClick={() => openTask()}><Plus size={16} aria-hidden="true" />New task</button>
       </PageHead>
 
-      <div className="toolbar">
+      <div className="toolbar task-filters">
         <Segmented label="Show" value={view} onChange={v => { setView(v); setSelected(new Set()) }}
           options={[['open', 'Open'], ['completed', 'Completed'], ['archived', 'Archived'], ['all', 'All']]} />
         <label className="row" style={{ position: 'relative', gap: 0 }}>

@@ -8,13 +8,20 @@ const svg = (size, { maskable = false, radius = 0.225 } = {}) => {
   const s = maskable ? size * 0.62 : size * 0.78 // inner artwork scale (maskable keeps the 80% safe zone)
   const o = (size - s) / 2
   const ring = s * 0.36, stroke = s * 0.1
+  // Aurora mark: midnight tile with a soft blue light, a cyan-blue-violet arc, and a warm point of light at its open end.
+  const end = -50 * Math.PI / 180
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
-  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2c2c30"/><stop offset="1" stop-color="#0d0d0f"/></linearGradient></defs>
-  <rect width="${size}" height="${size}" rx="${r}" fill="url(#g)"/>
+  <defs>
+    <radialGradient id="bg" cx="0.2" cy="0.1" r="1.2"><stop offset="0" stop-color="#1d2b4d"/><stop offset="0.65" stop-color="#0a0f1c"/><stop offset="1" stop-color="#05070d"/></radialGradient>
+    <linearGradient id="arc" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#50c8ff"/><stop offset="0.5" stop-color="#5085ff"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient>
+    <radialGradient id="warm"><stop offset="0" stop-color="#ffd2a8"/><stop offset="0.5" stop-color="#f5a86a"/><stop offset="1" stop-color="#f5a86a" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="${size}" height="${size}" rx="${r}" fill="url(#bg)"/>
   <g transform="translate(${o} ${o})">
-    <circle cx="${s / 2}" cy="${s / 2}" r="${ring}" fill="none" stroke="#f5f5f7" stroke-width="${stroke}" stroke-linecap="round"
+    <circle cx="${s / 2}" cy="${s / 2}" r="${ring}" fill="none" stroke="url(#arc)" stroke-width="${stroke}" stroke-linecap="round"
       stroke-dasharray="${2 * Math.PI * ring * 0.78} ${2 * Math.PI * ring}" transform="rotate(-50 ${s / 2} ${s / 2})"/>
-    <circle cx="${s / 2 + ring * Math.cos(-50 * Math.PI / 180)}" cy="${s / 2 + ring * Math.sin(-50 * Math.PI / 180)}" r="${stroke * 0.62}" fill="#3b8cff"/>
+    <circle cx="${s / 2 + ring * Math.cos(end)}" cy="${s / 2 + ring * Math.sin(end)}" r="${stroke * 1.3}" fill="url(#warm)"/>
+    <circle cx="${s / 2 + ring * Math.cos(end)}" cy="${s / 2 + ring * Math.sin(end)}" r="${stroke * 0.5}" fill="#f5a86a"/>
   </g></svg>`
 }
 

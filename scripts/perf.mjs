@@ -1,0 +1,55 @@
+// Lab performance comparison of production-style builds (`vite build --mode e2e`, memory backend, synthetic data).
+// Usage: node scripts/perf.mjs <label>=<baseURL> [...]   e.g. node scripts/perf.mjs base=http://localhost:4177/lifeos/ aurora=http://localhost:4176/lifeos/
+// Lab numbers only (Chromium, 4x CPU throttle, no network throttle): not field Core Web Vitals.
+import { chromium } from '@playwright/test'
+
+const RUNS = Number(process.env.RUNS ?? 5)
+const median = a => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)] }
+const browser = await chromium.launch()
+const results = {}
+for (const arg of process.argv.slice(2)) {
+  const [label, url] = arg.split('=')
+  const m = { fcp: [], lcpAuth: [], signInToToday: [], clsToday: [], heapMB: [], themeSwitch: [], longTasks: [] }
+  for (let i = 0; i < RUNS; i++) {
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 860 } })
+    const page = await ctx.newPage()
+    const cdp = await ctx.newCDPSession(page)
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+    await cdp.send('Performance.enable')
+    await page.addInitScript(() => {
+      window.__lcp = 0; window.__cls = 0; window.__long = 0
+      new PerformanceObserver(l => { for (const e of l.getEntries()) window.__lcp = e.startTime }).observe({ type: 'largest-contentful-paint', buffered: true })
+      new PerformanceObserver(l => { for (const e of l.getEntries()) if (!e.hadRecentInput) window.__cls += e.value }).observe({ type: 'layout-shift', buffered: true })
+      new PerformanceObserver(l => { for (const e of l.getEntries()) window.__long += e.duration }).observe({ type: 'longtask', buffered: true })
+    })
+    await page.goto(url)
+    await page.getByLabel('Email').waitFor()
+    await page.waitForTimeout(500)
+    m.fcp.push(await page.evaluate(() => performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? 0))
+    m.lcpAuth.push(await page.evaluate(() => window.__lcp))
+    await page.getByLabel('Email').fill('demo@example.test')
+    await page.getByLabel('Password').fill('demo-password')
+    const t0 = Date.now()
+    await page.getByRole('button', { name: 'Sign in' }).click()
+    await page.locator('#main h1').waitFor()
+    m.signInToToday.push(Date.now() - t0)
+    await page.waitForTimeout(1500)
+    m.clsToday.push(await page.evaluate(() => window.__cls))
+    m.longTasks.push(await page.evaluate(() => window.__long))
+    const perf = await cdp.send('Performance.getMetrics')
+    m.heapMB.push(perf.metrics.find(x => x.name === 'JSHeapUsedSize').value / 1048576)
+    // theme switch cost: apply + next two frames (only where the theme registry exists)
+    m.themeSwitch.push(await page.evaluate(async () => {
+      const root = document.documentElement
+      if (!root.dataset.palette) return 0
+      const t = performance.now()
+      root.style.setProperty('--primary', '#38bdf8'); root.style.setProperty('--bg', '#030b14'); root.style.setProperty('--surface', '#0c1928')
+      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
+      return performance.now() - t
+    }))
+    await ctx.close()
+  }
+  results[label] = Object.fromEntries(Object.entries(m).map(([k, v]) => [k, Number(median(v).toFixed(k === 'clsToday' ? 4 : 1))]))
+}
+console.log(JSON.stringify(results, null, 2))
+await browser.close()

@@ -185,6 +185,33 @@ test.describe('review fixes', () => {
   })
 })
 
+test.describe('today', () => {
+  test('priorities, stars, overdue jump, schedule and reviews all work on the redesigned Today', async ({ app: page }) => {
+    await signIn(page)
+    const priorities = page.locator('section', { has: page.getByRole('heading', { name: 'Today’s priorities' }) })
+    await page.getByLabel('Add a priority for today').fill('E2E today priority')
+    await page.keyboard.press('Enter')
+    await expect(priorities.locator('li.task', { hasText: 'E2E today priority' })).toBeVisible()
+    await page.getByRole('button', { name: 'Remove E2E today priority from today’s priorities' }).click()
+    await expect(priorities.locator('li.task', { hasText: 'E2E today priority' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Add Pay electricity bill to today’s priorities' }).click()
+    await expect(priorities.locator('li.task', { hasText: 'Pay electricity bill' })).toBeVisible()
+    await page.getByRole('button', { name: 'Remove Pay electricity bill from today’s priorities' }).click()
+    await expect(page.getByRole('group', { name: 'Today at a glance' })).toBeVisible()
+    await expect(page.getByRole('img', { name: /tasks for today done|No tasks planned/ })).toBeVisible()
+    await expect(page.getByRole('img', { name: /^Deadlines over the next 7 days/ })).toBeVisible()
+    await page.getByRole('group', { name: 'Today at a glance' }).getByRole('button', { name: /Overdue/ }).click()
+    await expect(page.locator('#overdue')).toBeInViewport()
+    const schedule = page.locator('section', { has: page.getByRole('heading', { name: 'Schedule' }) })
+    await schedule.getByRole('button', { name: /Org meeting/ }).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.keyboard.press('Escape')
+    const reviews = page.locator('section', { has: page.getByRole('heading', { name: 'Reviews due' }) })
+    await reviews.getByRole('button', { name: 'Reviewed' }).first().click()
+    await expect(reviews).toHaveCount(0)
+  })
+})
+
 test.describe('inbox and capture', () => {
   test('quick capture to inbox, then convert to a task', async ({ app: page }) => {
     await signIn(page)
@@ -345,7 +372,7 @@ test.describe('weekly review and settings', () => {
 test.describe('layout and accessibility', () => {
   const routes = ['#/today', '#/tasks', '#/calendar', '#/inbox', '#/projects', '#/projects/00000000-0000-4000-9000-000000000200', '#/academics',
     '#/academics/subjects/00000000-0000-4000-9000-000000000101', '#/review', '#/settings']
-  test('every page: no horizontal overflow, no serious axe violations, screenshot', async ({ app: page }, info) => {
+  test('every page: no horizontal overflow, no serious axe violations, screenshot', async ({ app: page, browserName }, info) => {
     test.setTimeout(90_000)
     await signIn(page)
     for (const r of routes) {
@@ -355,15 +382,22 @@ test.describe('layout and accessibility', () => {
       const a11y = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
       const serious = a11y.violations.filter(v => v.impact === 'serious' || v.impact === 'critical')
       expect(serious.map(v => `${r} ${v.id}: ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | ')}`)).toEqual([])
-      await page.screenshot({ path: info.outputPath(`${info.project.name}-${r.replace(/[#/]+/g, '_').replace(/^_/, '')}.png`), fullPage: true })
+      // Playwright's WebKit screenshot injects a style that our CSP (style-src 'self') refuses, logging a console error.
+      if (browserName !== 'webkit') await page.screenshot({ path: info.outputPath(`${info.project.name}-${r.replace(/[#/]+/g, '_').replace(/^_/, '')}.png`), fullPage: true })
     }
   })
 
-  test('dark mode renders without contrast violations on Today', async ({ app: page }) => {
-    await page.emulateMedia({ colorScheme: 'dark' })
+  // The main a11y test above runs in the default (Aurora dark); this covers the light appearance on every page.
+  test('light appearance renders without contrast violations on every page', async ({ app: page }) => {
+    test.setTimeout(90_000)
+    await page.addInitScript(() => localStorage.setItem('lifeos.appearance', 'light'))
     await signIn(page)
-    const a11y = await new AxeBuilder({ page }).withTags(['wcag2aa']).analyze()
-    expect(a11y.violations.filter(v => v.id === 'color-contrast').flatMap(v => v.nodes.map(n => n.target.join(' ')))).toEqual([])
+    for (const r of routes) {
+      await go(page, r)
+      await page.waitForTimeout(150)
+      const a11y = await new AxeBuilder({ page }).withTags(['wcag2aa']).analyze()
+      expect(a11y.violations.filter(v => v.id === 'color-contrast').flatMap(v => v.nodes.map(n => `${r} ${n.target.join(' ')}`))).toEqual([])
+    }
   })
 
   test('keyboard: capture opens with Ctrl+K and closes with Escape, focus is visible', async ({ app: page }) => {
@@ -375,7 +409,7 @@ test.describe('layout and accessibility', () => {
   })
 
   test('mobile navigation through the More sheet', async ({ app: page }, info) => {
-    test.skip(info.project.name !== 'mobile', 'mobile layout only')
+    test.skip(!info.project.use.isMobile, 'mobile layout only')
     await signIn(page)
     await expect(page.getByRole('navigation', { name: 'Main (mobile)' })).toBeVisible()
     await page.getByRole('button', { name: /^More/ }).click()
