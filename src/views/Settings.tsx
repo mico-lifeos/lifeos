@@ -73,7 +73,7 @@ export default function Settings() {
             <ul className="small" style={{ display: 'grid', gap: 6, listStyle: 'disc', paddingLeft: 18 }}>
               <li>Your records are stored in your private database and protected by row-level security. Only the one authorized account can read or change them.</li>
               <li>Public registration is disabled on the server. The app code is public; your data is not.</li>
-              <li>This device keeps only display preferences (theme, appearance, motion, density, sidebar) and an unsent quick-capture draft for the current tab. Your records are not stored offline.</li>
+              <li>This device keeps only display preferences (theme, appearance, motion, density, sidebar), an unsent quick-capture draft and a once-per-session flag for the Today entrance animation, for the current tab. Your records are not stored offline.</li>
               <li>Signing out clears all cached records from this browser tab.</li>
               <li>Exports contain your personal data. Store them privately.</li>
             </ul>

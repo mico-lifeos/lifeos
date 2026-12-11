@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useId, useMemo, useState, type FormEvent } from 'react'
 import { BookOpen, CalendarPlus, Plus, Star, StarOff } from 'lucide-react'
 import { useSettings, useTables, useWrite } from '../data/store'
-import { addDays, diffDays, formatDate, formatTime, localDate, localMinutes, relativeDay, today, weekday } from '../domain/dates'
+import { addDays, diffDays, formatDate, formatTime, localDate, relativeDay, today, weekday } from '../domain/dates'
 import { itemsInRange, itemsOn } from '../domain/calendar'
 import { compareTasks, dueDay, isOpen, isOverdue } from '../domain/tasks'
 import { isDue, review } from '../domain/study'
@@ -57,8 +57,7 @@ export default function Today() {
   const rowProps = { all: data.tasks, tz, now, subjects: data.subjects, projects: data.projects, reqs: data.academic_requirements }
   const hour = Number(new Intl.DateTimeFormat('en', { hour: 'numeric', hourCycle: 'h23', timeZone: tz }).format(now))
   const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
-  const nowMin = localMinutes(now, tz)
-  const nextItem = v.schedule.find(i => !i.allDay && !i.done && (i.startMin ?? 0) >= nowMin)
+  const nextItem = v.schedule.find(i => !i.allDay && !i.done && !!i.start && new Date(i.start) >= now)
 
   async function quickAdd(e: FormEvent) {
     e.preventDefault()
@@ -68,7 +67,14 @@ export default function Today() {
   }
   const unfocus = (id: string) => write.update('tasks', id, { focus_date: null })
   const focusOn = (id: string) => write.update('tasks', id, { focus_date: d0 })
-  const toOverdue = () => { const el = document.getElementById('overdue'); el?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }
+  const toOverdue = () => {
+    const h = document.getElementById('overdue')?.querySelector('h2')
+    if (!h) return
+    const calm = document.documentElement.dataset.motion === 'reduced' || matchMedia('(prefers-reduced-motion: reduce)').matches
+    h.setAttribute('tabindex', '-1')
+    h.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' })
+    h.focus({ preventScroll: true })
+  }
 
   return (
     <div className={`bento ${enter ? 'enter' : ''}`}>
@@ -102,7 +108,7 @@ export default function Today() {
       </section>
 
       <div className="stack main-col">
-        <Card title="Today’s priorities" count={v.focus.length || undefined} className="lit o-1">
+        <Card title="Today’s priorities" count={v.focus.length || undefined} className="lit">
           <form className="quick-add" onSubmit={quickAdd}>
             <input className="input" value={quick} onChange={e => setQuick(e.target.value)} placeholder="Add a priority for today" aria-label="Add a priority for today" />
             <button className="btn" disabled={!quick.trim()}>Add</button>
@@ -115,17 +121,17 @@ export default function Today() {
         </Card>
 
         {v.overdue.length > 0 && (
-          <Card title="Overdue" count={v.overdue.length} id="overdue" className="o-2">
+          <Card title="Overdue" count={v.overdue.length} id="overdue">
             <ul className="list">{v.overdue.map(t => <FocusableRow key={t.id} t={t} on={focusOn} rowProps={rowProps} />)}</ul>
           </Card>
         )}
 
-        <Card title="Due today" count={v.dueToday.length || undefined} className="o-4">
+        <Card title="Due today" count={v.dueToday.length || undefined}>
           {v.dueToday.length ? <ul className="list">{v.dueToday.map(t => <FocusableRow key={t.id} t={t} on={focusOn} rowProps={rowProps} hideDue />)}</ul>
             : <Empty title="Nothing else due today" />}
         </Card>
 
-        <Card title="Upcoming deadlines" count="Next 7 days" className="o-5" actions={<a className="btn btn-sm btn-ghost" href={href('/tasks')}>All tasks</a>}>
+        <Card title="Upcoming deadlines" count="Next 7 days" actions={<a className="btn btn-sm btn-ghost" href={href('/tasks')}>All tasks</a>}>
           <WeekBars week={v.week} />
           {v.upcoming.length ? <ul className="list">{v.upcoming.slice(0, 10).map(t => <FocusableRow key={t.id} t={t} on={focusOn} rowProps={rowProps} />)}</ul>
             : <Empty title="No deadlines this week" />}
@@ -133,7 +139,7 @@ export default function Today() {
       </div>
 
       <div className="stack side-col">
-        <Card title="Schedule" className="o-3" actions={<a className="btn btn-sm btn-ghost" href={href('/calendar')}>Calendar</a>}>
+        <Card title="Schedule" actions={<a className="btn btn-sm btn-ghost" href={href('/calendar')}>Calendar</a>}>
           {v.schedule.length ? (
             <ul className="timeline">
               {v.schedule.map(i => {
@@ -160,7 +166,7 @@ export default function Today() {
         </Card>
 
         {v.reviews.length > 0 && (
-          <Card title="Reviews due" count={v.reviews.length} className="o-6">
+          <Card title="Reviews due" count={v.reviews.length}>
             <ul className="list">
               {v.reviews.map(t => (
                 <li key={t.id} className="task" style={{ gridTemplateColumns: 'auto 1fr auto' }}>
@@ -177,7 +183,7 @@ export default function Today() {
         )}
 
         {v.exams.length > 0 && (
-          <Card title="Upcoming exams" className="o-7">
+          <Card title="Upcoming exams">
             <ul className="list">{v.exams.map(t => (
               <li key={t.id} className="task" style={{ gridTemplateColumns: '1fr auto' }}>
                 <button className="task-main" onClick={() => openTask(t.id)}><span className="task-title">{t.title}</span>
@@ -188,7 +194,7 @@ export default function Today() {
           </Card>
         )}
 
-        <Card title="Project next actions" className="o-8" actions={<a className="btn btn-sm btn-ghost" href={href('/projects')}>Projects</a>}>
+        <Card title="Project next actions" actions={<a className="btn btn-sm btn-ghost" href={href('/projects')}>Projects</a>}>
           {v.nextActions.length ? (
             <ul className="list">
               {v.nextActions.map(({ project, next }) => (
@@ -203,7 +209,7 @@ export default function Today() {
           ) : <Empty title="No active projects" />}
         </Card>
 
-        <Card title="Done today" count={v.doneToday.length} className="o-9">
+        <Card title="Done today" count={v.doneToday.length}>
           {v.doneToday.length ? <ul className="list">{v.doneToday.map(t => <TaskRow key={t.id} task={t} {...rowProps} hideDue />)}</ul>
             : <p className="small muted">Completed tasks show up here.</p>}
         </Card>

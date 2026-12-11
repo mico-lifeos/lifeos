@@ -14,7 +14,9 @@ export function AppearanceSettings() {
     const mq = matchMedia('(prefers-color-scheme: dark)')
     const on = () => rerender(n => n + 1)
     mq.addEventListener('change', on)
-    return () => mq.removeEventListener('change', on)
+    const onSidebar = () => setCollapsed(sidebarCollapsed())
+    addEventListener('lifeos:sidebar', onSidebar)
+    return () => { mq.removeEventListener('change', on); removeEventListener('lifeos:sidebar', onSidebar) }
   }, [])
   const change = (c: Partial<Look>) => setLocal(setLook(c))
   const scheme = resolveScheme(look.appearance)
@@ -61,7 +63,7 @@ function ThemeOption({ id, scheme, checked, onPick }: { id: ThemeId; scheme: 'da
   const t = THEMES[id]
   return (
     <label className="theme-card" data-checked={checked || undefined}>
-      <input type="radio" name="lifeos-theme" className="sr-only" value={id} checked={checked} onChange={onPick} aria-describedby={`theme-${id}-mood`} />
+      <input type="radio" name="lifeos-theme" className="sr-only" value={id} checked={checked} onChange={onPick} aria-labelledby={`theme-${id}-name`} aria-describedby={`theme-${id}-mood`} />
       {/* miniature LifeOS rendered with this theme's real tokens */}
       <span className="theme-scope theme-preview" data-scheme={scheme} style={themeVars(id, scheme) as CSSProperties} aria-hidden="true">
         <span className="tp-side"><i className="tp-dot" /><i className="tp-nav on" /><i className="tp-nav" /><i className="tp-nav" /></span>
@@ -70,7 +72,7 @@ function ThemeOption({ id, scheme, checked, onPick }: { id: ThemeId; scheme: 'da
           <span className="tp-row"><i className="tp-card" /><i className="tp-card" /></span>
         </span>
       </span>
-      <span className="theme-label"><strong>{t.name}</strong>{checked && <Check size={15} aria-hidden="true" />}</span>
+      <span className="theme-label"><strong id={`theme-${id}-name`}>{t.name}</strong>{checked && <Check size={15} aria-hidden="true" />}</span>
       <span className="theme-mood" id={`theme-${id}-mood`}>{t.mood}</span>
     </label>
   )

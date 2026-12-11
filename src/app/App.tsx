@@ -95,7 +95,7 @@ export default function App() {
           <div className="sidebar-head">
             <div className="brand"><span className="brand-mark" aria-hidden="true" /><span className="brand-text">LifeOS</span></div>
             <button className="icon-btn sm" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-pressed={collapsed}
-              onClick={() => { setCollapsed(!collapsed); setSidebarCollapsed(!collapsed) }}><PanelLeft size={18} /></button>
+              onClick={() => { setCollapsed(!collapsed); setSidebarCollapsed(!collapsed); dispatchEvent(new Event('lifeos:sidebar')) }}><PanelLeft size={18} /></button>
           </div>
           <button className="btn btn-primary" onClick={() => setCapture(true)} title="Quick capture (Ctrl/⌘ K)" aria-keyshortcuts="Control+K Meta+K">
             <Plus size={16} aria-hidden="true" /><span className="capture-label">New</span>

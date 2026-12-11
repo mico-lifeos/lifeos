@@ -54,8 +54,5 @@ export function setLook(change: Partial<Look>) {
   return next
 }
 
-/** Kept for the synced Appearance setting (user_settings.appearance). */
-export function applyAppearance(a: Appearance) { setLook({ appearance: a }) }
-
 export const sidebarCollapsed = () => localStorage.getItem(K.sidebar) === '1'
 export const setSidebarCollapsed = (v: boolean) => localStorage.setItem(K.sidebar, v ? '1' : '0')
