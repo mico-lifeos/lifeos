@@ -1,6 +1,10 @@
-/* LifeOS "Aurora" design tokens. Dark is the primary identity; light is a designed counterpart.
-   Scheme is resolved in JS (prefs.ts -> <html data-scheme="dark|light">), so each value is declared once per scheme.
-   Rationale and contrast measurements: private DESIGN.md. */
+/* LifeOS "Aurora" design tokens.
+   Layers: (1) theme-independent tokens; (2) theme base colours, set on <html> by prefs.ts from the registry in
+   src/app/themes.ts (the :root block below is only the Aurora-dark fallback before JS runs); (3) derived tokens,
+   recomputed on :root and on any .theme-scope element (settings previews), per scheme; (4) semantic tones per scheme.
+   Rationale, palettes and contrast rules: private DESIGN.md. */
+
+/* ---------------------------------------------------------------- 1. theme-independent */
 :root {
   --font: "Geist Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
   --font-display: var(--font);
@@ -14,8 +18,9 @@
   --t-micro: 500 0.6875rem/1.2 var(--font);           /* 11 */
   --t-num: 600 1.625rem/1 var(--font-display);        /* stat numerals 26 */
 
-  /* spacing (4px grid) */
+  /* spacing (4px grid) and density-dependent spacing */
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px; --s10: 40px; --s12: 48px;
+  --card-pad: var(--s5); --gap: var(--s4); --row-pad: 10px;
   /* radius: controls < cards < floating surfaces */
   --r-xs: 6px; --r-sm: 9px; --r: 12px; --r-lg: 18px; --r-xl: 24px; --r-pill: 999px;
   --sidebar: 248px; --sidebar-collapsed: 72px; --tabbar: 64px; --frame: 12px;
@@ -26,39 +31,81 @@
   --ease-drawer: cubic-bezier(.32, .72, 0, 1);   /* sheets, sidebar */
   --dur-press: 100ms; --dur-fast: 150ms; --dur: 200ms; --dur-slow: 280ms; --dur-enter: 420ms;
   --aurora-drift: 48s;
+}
+:root[data-density="compact"] { --card-pad: var(--s4); --gap: var(--s3); --row-pad: 7px; }
 
-  /* ---- dark (primary) ---- */
-  --bg: #05070d;
-  --bg-2: #080d19;
-  --surface: #101725;                         /* opaque: dialogs, menus, dense data */
-  --surface-2: #151e30;                       /* elevated / nested */
-  --card: rgba(16, 23, 37, .78);              /* translucent cards over the atmosphere */
-  --glass: rgba(14, 20, 34, .62);             /* floating chrome (sidebar, tab bar) */
-  --glass-strong: rgba(12, 17, 29, .86);      /* dialogs, toasts */
+/* ---------------------------------------------------------------- 2. Aurora dark base (fallback; prefs.ts overrides inline) */
+:root {
+  --bg: #05070d; --bg-2: #080d19; --surface: #101725; --surface-2: #151e30;
+  --ink: #f3f5fa; --ink-2: #a8b2c7; --ink-3: #8b97ae; --tint: #94aadc;
+  --primary: #5085ff; --secondary: #8b5cf6; --glint: #50c8ff; --ambient: #f5a86a;
+  --accent: #7ea6ff; --fill-1: #3a67e8; --fill-2: #5a55ec; --accent-ink: #ffffff;
+  --atmo-1: 30%; --atmo-2: 26%; --atmo-3: 13%; --atmo-4: 10%;
+}
+
+/* ---------------------------------------------------------------- 3. derived (dark) */
+:root, .theme-scope {
+  --glass-base: color-mix(in srgb, var(--surface) 85%, var(--bg));
+  --card: color-mix(in srgb, var(--surface) 78%, transparent);              /* translucent cards over the atmosphere */
+  --glass: color-mix(in srgb, var(--glass-base) 62%, transparent);          /* floating chrome (sidebar, tab bar) */
+  --glass-strong: color-mix(in srgb, var(--glass-base) 86%, transparent);   /* dialogs, toasts */
   --sheen: linear-gradient(180deg, rgba(255, 255, 255, .045), rgba(255, 255, 255, 0) 46%);
-  --sunken: rgba(3, 5, 10, .45);              /* inputs, segmented tracks */
-  --control: rgba(148, 170, 220, .08);        /* neutral buttons */
-  --control-hover: rgba(148, 170, 220, .14);
-  --hover: rgba(148, 170, 220, .08);
+  --sunken: rgba(0, 0, 0, .38);                                             /* inputs, segmented tracks */
+  --control: color-mix(in srgb, var(--tint) 8%, transparent);
+  --control-hover: color-mix(in srgb, var(--tint) 14%, transparent);
+  --hover: color-mix(in srgb, var(--tint) 8%, transparent);
+  --line: color-mix(in srgb, var(--tint) 11%, transparent);
+  --line-strong: color-mix(in srgb, var(--tint) 24%, transparent);
+  --highlight: rgba(255, 255, 255, .07);                                    /* 1px top inner light on surfaces */
   --sidebar-bg: var(--glass);
-  --ink: #f3f5fa;
-  --ink-2: #a8b2c7;
-  --ink-3: #8b97ae;                           /* 5.3:1 on #1a2438 */
-  --line: rgba(148, 170, 220, .11);
-  --line-strong: rgba(148, 170, 220, .24);
-  --highlight: rgba(255, 255, 255, .07);      /* 1px top inner light on surfaces */
 
-  --accent: #7ea6ff;                          /* text/icons, 6.9:1 */
-  --accent-ink: #ffffff;
-  --accent-strong: #3a67e8;                   /* filled controls with white text, 4.9:1 */
-  --accent-fill: linear-gradient(135deg, #3a67e8 0%, #5a55ec 100%);
-  --accent-soft: rgba(80, 133, 255, .16);
-  --accent-glow: rgba(80, 133, 255, .55);
-  --violet: #8b5cf6;
-  --cyan: #50c8ff;
-  --warm: #f5a86a;
-  --focus: #7ea6ff;
+  /* gradient layers: (1) ambient canvas = --aurora-*; (2) action; (3) selected; (4) prominent surface = .hero;
+     (5) data viz; (6) decorative illumination = --glow-arc + --sheen */
+  --accent-strong: var(--fill-1);
+  --accent-fill: linear-gradient(135deg, var(--fill-1) 0%, var(--fill-2) 100%);
+  --selected-fill: linear-gradient(100deg, color-mix(in srgb, var(--fill-1) 30%, transparent), color-mix(in srgb, var(--secondary) 10%, transparent));
+  --viz-peak: linear-gradient(180deg, var(--accent), var(--fill-2));
+  --glow-arc: color-mix(in srgb, var(--secondary) 32%, transparent);
+  --accent-soft: color-mix(in srgb, var(--primary) 16%, transparent);
+  --accent-glow: color-mix(in srgb, var(--primary) 55%, transparent);
+  --focus: var(--accent);
 
+  --aurora-1: color-mix(in srgb, var(--primary) var(--atmo-1), transparent);   /* top left */
+  --aurora-2: color-mix(in srgb, var(--secondary) var(--atmo-2), transparent); /* top right */
+  --aurora-3: color-mix(in srgb, var(--ambient) var(--atmo-3), transparent);   /* right edge, lower right */
+  --aurora-4: color-mix(in srgb, var(--glint) var(--atmo-4), transparent);     /* drifting wash */
+
+  --shadow-1: inset 0 1px 0 var(--highlight), 0 1px 2px rgba(0, 0, 0, .4), 0 12px 32px -16px rgba(0, 0, 0, .7);
+  --shadow-pop: inset 0 1px 0 var(--highlight), 0 24px 64px -12px rgba(0, 0, 0, .75), 0 0 0 1px var(--line-strong);
+  --scrim: rgba(2, 4, 9, .62);
+  color-scheme: dark;
+}
+
+/* ---------------------------------------------------------------- 3. derived (light) */
+[data-scheme="light"] {
+  --card: color-mix(in srgb, var(--surface) 80%, transparent);
+  --glass: color-mix(in srgb, var(--surface) 66%, transparent);
+  --glass-strong: color-mix(in srgb, var(--surface) 92%, transparent);
+  --sheen: linear-gradient(180deg, rgba(255, 255, 255, .7), rgba(255, 255, 255, 0) 50%);
+  --sunken: color-mix(in srgb, var(--tint) 4.5%, transparent);
+  --control: color-mix(in srgb, var(--tint) 5.5%, transparent);
+  --control-hover: color-mix(in srgb, var(--tint) 9%, transparent);
+  --hover: color-mix(in srgb, var(--tint) 5%, transparent);
+  --line: color-mix(in srgb, var(--tint) 9%, transparent);
+  --line-strong: color-mix(in srgb, var(--tint) 20%, transparent);
+  --highlight: rgba(255, 255, 255, .9);
+  --accent-soft: color-mix(in srgb, var(--fill-1) 10%, transparent);
+  --accent-glow: color-mix(in srgb, var(--fill-1) 35%, transparent);
+  --glow-arc: color-mix(in srgb, var(--secondary) 18%, transparent);
+  --shadow-1: inset 0 1px 0 var(--highlight), 0 1px 2px color-mix(in srgb, var(--tint) 6%, transparent),
+    0 10px 30px -18px color-mix(in srgb, color-mix(in srgb, var(--primary) 25%, #1e2d5a) 35%, transparent);
+  --shadow-pop: 0 24px 60px -16px color-mix(in srgb, color-mix(in srgb, var(--primary) 20%, #141e3c) 35%, transparent), 0 0 0 1px var(--line);
+  --scrim: color-mix(in srgb, var(--tint) 30%, transparent);
+  color-scheme: light;
+}
+
+/* ---------------------------------------------------------------- 4. semantic tones (theme-independent; checked by themes.test.ts) */
+:root, .theme-scope {
   --red: #f87171; --red-soft: rgba(248, 113, 113, .14);
   --orange: #f5a86a; --orange-soft: rgba(245, 168, 106, .14);
   --yellow: #f2b65b; --yellow-soft: rgba(242, 182, 91, .14);
@@ -68,48 +115,11 @@
   --indigo: #9aa5ff; --indigo-soft: rgba(154, 165, 255, .15);
   --purple: #b79bff; --purple-soft: rgba(139, 92, 246, .18);
   --pink: #f58ac0; --pink-soft: rgba(245, 138, 192, .14);
-  --gray: #8b97ae; --gray-soft: rgba(148, 170, 220, .1);
-
-  --shadow-1: inset 0 1px 0 var(--highlight), 0 1px 2px rgba(0, 0, 0, .4), 0 12px 32px -16px rgba(0, 0, 0, .7);
-  --shadow-pop: inset 0 1px 0 var(--highlight), 0 24px 64px -12px rgba(0, 0, 0, .75), 0 0 0 1px rgba(148, 170, 220, .14);
-  --scrim: rgba(2, 4, 9, .62);
-
-  /* atmosphere (fixed, behind content) */
-  --aurora-1: rgba(80, 133, 255, .30);   /* blue, top left */
-  --aurora-2: rgba(139, 92, 246, .26);   /* violet, top right */
-  --aurora-3: rgba(245, 168, 106, .13);  /* warm, lower right */
-  --aurora-4: rgba(80, 200, 255, .10);   /* cyan wash */
-  color-scheme: dark;
+  --gray: #8b97ae; --gray-soft: color-mix(in srgb, var(--tint) 10%, transparent);
 }
-
-:root[data-scheme="light"] {
-  --bg: #eef1f8;
-  --bg-2: #e6eaf5;
-  --surface: #ffffff;
-  --surface-2: #f6f8fc;
-  --card: rgba(255, 255, 255, .8);
-  --glass: rgba(255, 255, 255, .66);
-  --glass-strong: rgba(255, 255, 255, .92);
-  --sheen: linear-gradient(180deg, rgba(255, 255, 255, .7), rgba(255, 255, 255, 0) 50%);
-  --sunken: rgba(14, 20, 36, .045);
-  --control: rgba(14, 20, 36, .055);
-  --control-hover: rgba(14, 20, 36, .09);
-  --hover: rgba(14, 20, 36, .05);
-  --ink: #0e1424;
-  --ink-2: #3c4559;
-  --ink-3: #5a6478;                           /* 5.3:1 on #eef1f8 */
-  --line: rgba(14, 20, 36, .09);
-  --line-strong: rgba(14, 20, 36, .2);
-  --highlight: rgba(255, 255, 255, .9);
-
-  --accent: #2f5bd8;                          /* 5.8:1 on white */
-  --accent-strong: #3a67e8;
-  --accent-soft: rgba(58, 103, 232, .1);
-  --accent-glow: rgba(58, 103, 232, .35);
-  --focus: #2f5bd8;
-
+[data-scheme="light"] {
+  /* tone text must stay >= 4.5:1 on its own tint over a light card (axe, E2E, themes.test.ts) */
   --red: #b42318; --red-soft: rgba(180, 35, 24, .09);
-  /* tone text must stay >= 4.5:1 on its own tint over a light card (axe, E2E) */
   --orange: #a04a12; --orange-soft: rgba(180, 83, 26, .1);
   --yellow: #8a5a00; --yellow-soft: rgba(154, 91, 0, .1);
   --green: #0f6e45; --green-soft: rgba(20, 128, 79, .1);
@@ -118,20 +128,12 @@
   --indigo: #4f46e5; --indigo-soft: rgba(79, 70, 229, .1);
   --purple: #6d3fd9; --purple-soft: rgba(109, 63, 217, .1);
   --pink: #a8295e; --pink-soft: rgba(192, 51, 110, .1);
-  --gray: #5a6478; --gray-soft: rgba(14, 20, 36, .06);
-
-  --shadow-1: inset 0 1px 0 var(--highlight), 0 1px 2px rgba(14, 20, 36, .06), 0 10px 30px -18px rgba(30, 45, 90, .35);
-  --shadow-pop: 0 24px 60px -16px rgba(20, 30, 60, .35), 0 0 0 1px rgba(14, 20, 36, .08);
-  --scrim: rgba(14, 20, 36, .3);
-
-  --aurora-1: rgba(80, 133, 255, .22);
-  --aurora-2: rgba(139, 92, 246, .16);
-  --aurora-3: rgba(245, 168, 106, .16);
-  --aurora-4: rgba(80, 200, 255, .12);
-  color-scheme: light;
+  --gray: #5a6478; --gray-soft: color-mix(in srgb, var(--tint) 6%, transparent);
 }
 
+/* ---------------------------------------------------------------- motion preferences */
 @media (prefers-reduced-motion: reduce) {
   :root { --dur-press: 0ms; --dur-fast: 0ms; --dur: 0ms; --dur-slow: 0ms; --dur-enter: 0ms; }
 }
 :root[data-motion="reduced"] { --dur-press: 0ms; --dur-fast: 0ms; --dur: 0ms; --dur-slow: 0ms; --dur-enter: 0ms; }
+:root[data-motion="cinematic"] { --dur-slow: 320ms; --dur-enter: 560ms; --aurora-drift: 32s; }

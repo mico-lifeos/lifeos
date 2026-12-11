@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Download, Trash2, Upload } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useBackend, useSettings, useTables, useWrite } from '../data/store'
-import { applyAppearance } from '../app/prefs'
+import { storedAppearance } from '../app/prefs'
+import { AppearanceSettings } from '../features/AppearanceSettings'
 import { useSignOut } from '../app/Auth'
 import { today } from '../domain/dates'
 import { COLORS, PRIORITY_LABEL, TABLE_ORDER, type Color, type Priority, type TableName, type UserSettings } from '../domain/types'
@@ -29,16 +30,17 @@ export default function Settings() {
     e.preventDefault()
     const ladder = f.ladder.split(/[,\s]+/).filter(Boolean).map(Number)
     if (!ladder.length || ladder.some(n => !Number.isInteger(n) || n < 1 || n > 3650) || ladder.length > 12) return setErr('Review intervals: up to 12 whole numbers of days, e.g. 1, 3, 7, 14, 30.')
-    const row: Partial<UserSettings> = { display_name: f.display_name?.trim() || null, timezone: f.timezone, week_start: f.week_start, appearance: f.appearance,
+    const row: Partial<UserSettings> = { display_name: f.display_name?.trim() || null, timezone: f.timezone, week_start: f.week_start, appearance: storedAppearance(), // synced copy of this device's appearance
       default_calendar_view: f.default_calendar_view, default_priority: f.default_priority, review_ladder: ladder, reminders_enabled: f.reminders_enabled }
     setErr('')
     const ok = settings.exists ? await write.update('user_settings', settings.user_id!, row) : await write.insert('user_settings', [row])
-    if (ok) { applyAppearance(f.appearance); toast({ message: 'Settings saved' }) }
+    if (ok) toast({ message: 'Settings saved' })
   }
 
   return (
     <>
       <PageHead title="Settings" />
+      <AppearanceSettings />
       <div className="grid-2">
         <div className="stack">
           <Card title="Preferences">
@@ -48,8 +50,6 @@ export default function Settings() {
               <Field label="Time zone"><select className="select" value={f.timezone} onChange={e => setF({ ...f, timezone: e.target.value })}>{zones.map(z => <option key={z}>{z}</option>)}</select></Field>
               <Field label="Week starts on"><select className="select" value={f.week_start} onChange={e => setF({ ...f, week_start: Number(e.target.value) as 0 | 1 | 6 })}>
                 <option value={1}>Monday</option><option value={0}>Sunday</option><option value={6}>Saturday</option></select></Field>
-              <Field label="Appearance"><select className="select" value={f.appearance} onChange={e => { setF({ ...f, appearance: e.target.value as UserSettings['appearance'] }); applyAppearance(e.target.value as UserSettings['appearance']) }}>
-                <option value="system">Automatic (system)</option><option value="light">Light</option><option value="dark">Dark</option></select></Field>
               <Field label="Default calendar view"><select className="select" value={f.default_calendar_view} onChange={e => setF({ ...f, default_calendar_view: e.target.value as UserSettings['default_calendar_view'] })}>
                 <option value="day">Day</option><option value="week">Week</option><option value="month">Month</option><option value="agenda">Agenda</option></select></Field>
               <Field label="Default task priority"><select className="select" value={f.default_priority} onChange={e => setF({ ...f, default_priority: Number(e.target.value) as Priority })}>
@@ -73,7 +73,7 @@ export default function Settings() {
             <ul className="small" style={{ display: 'grid', gap: 6, listStyle: 'disc', paddingLeft: 18 }}>
               <li>Your records are stored in your private database and protected by row-level security. Only the one authorized account can read or change them.</li>
               <li>Public registration is disabled on the server. The app code is public; your data is not.</li>
-              <li>This device keeps only display preferences (appearance, sidebar) and an unsent quick-capture draft for the current tab. Your records are not stored offline.</li>
+              <li>This device keeps only display preferences (theme, appearance, motion, density, sidebar) and an unsent quick-capture draft for the current tab. Your records are not stored offline.</li>
               <li>Signing out clears all cached records from this browser tab.</li>
               <li>Exports contain your personal data. Store them privately.</li>
             </ul>

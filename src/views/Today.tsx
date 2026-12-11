@@ -97,7 +97,7 @@ export default function Today() {
             : <div className="stat"><b>0</b><span><i style={{ ['--k' as string]: 'var(--green)' }} />Overdue</span></div>}
           <div className="stat"><b>{v.plannedToday}</b><span><i style={{ ['--k' as string]: 'var(--accent)' }} />For today</span></div>
           <div className="stat"><b>{v.doneToday.length}</b><span><i style={{ ['--k' as string]: 'var(--green)' }} />Done today</span></div>
-          <a className="stat" href={href('/tasks')}><b>{v.upcoming.length}</b><span><i style={{ ['--k' as string]: 'var(--violet)' }} />Due this week</span></a>
+          <a className="stat" href={href('/tasks')}><b>{v.upcoming.length}</b><span><i style={{ ['--k' as string]: 'var(--secondary)' }} />Due this week</span></a>
         </div>
       </section>
 
@@ -221,7 +221,7 @@ function ProgressRing({ done, total }: { done: number; total: number }) {
   return (
     <div className="ring" role="img" aria-label={label}>
       <svg viewBox="0 0 120 120" aria-hidden="true">
-        <defs><linearGradient id={gid} x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#50c8ff" /><stop offset=".5" stopColor="#5085ff" /><stop offset="1" stopColor="#8b5cf6" /></linearGradient></defs>
+        <defs><linearGradient id={gid} x1="0" y1="0" x2="1" y2="1"><stop offset="0" style={{ stopColor: 'var(--glint)' }} /><stop offset=".5" style={{ stopColor: 'var(--primary)' }} /><stop offset="1" style={{ stopColor: 'var(--secondary)' }} /></linearGradient></defs>
         <circle className="track" cx="60" cy="60" r={r} fill="none" strokeWidth="9" />
         {pct > 0 && <circle className="value" cx="60" cy="60" r={r} fill="none" stroke={`url(#${gid})`} strokeWidth="9" strokeLinecap="round"
           strokeDasharray={c} strokeDashoffset={c * (1 - pct)} />}

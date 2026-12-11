@@ -58,6 +58,12 @@ export default function App() {
   }, [route.name, route.params.id])
 
   useEffect(() => {
+    const onSidebar = () => setCollapsed(sidebarCollapsed())
+    addEventListener('lifeos:sidebar', onSidebar)
+    return () => removeEventListener('lifeos:sidebar', onSidebar)
+  }, [])
+
+  useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setCapture(true) }
     }
