@@ -185,6 +185,33 @@ test.describe('review fixes', () => {
   })
 })
 
+test.describe('today', () => {
+  test('priorities, stars, overdue jump, schedule and reviews all work on the redesigned Today', async ({ app: page }) => {
+    await signIn(page)
+    const priorities = page.locator('section', { has: page.getByRole('heading', { name: 'Today’s priorities' }) })
+    await page.getByLabel('Add a priority for today').fill('E2E today priority')
+    await page.keyboard.press('Enter')
+    await expect(priorities.locator('li.task', { hasText: 'E2E today priority' })).toBeVisible()
+    await page.getByRole('button', { name: 'Remove E2E today priority from today’s priorities' }).click()
+    await expect(priorities.locator('li.task', { hasText: 'E2E today priority' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Add Pay electricity bill to today’s priorities' }).click()
+    await expect(priorities.locator('li.task', { hasText: 'Pay electricity bill' })).toBeVisible()
+    await page.getByRole('button', { name: 'Remove Pay electricity bill from today’s priorities' }).click()
+    await expect(page.getByRole('group', { name: 'Today at a glance' })).toBeVisible()
+    await expect(page.getByRole('img', { name: /tasks for today done|No tasks planned/ })).toBeVisible()
+    await expect(page.getByRole('img', { name: /^Deadlines over the next 7 days/ })).toBeVisible()
+    await page.getByRole('group', { name: 'Today at a glance' }).getByRole('button', { name: /Overdue/ }).click()
+    await expect(page.locator('#overdue')).toBeInViewport()
+    const schedule = page.locator('section', { has: page.getByRole('heading', { name: 'Schedule' }) })
+    await schedule.getByRole('button', { name: /Org meeting/ }).click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+    await page.keyboard.press('Escape')
+    const reviews = page.locator('section', { has: page.getByRole('heading', { name: 'Reviews due' }) })
+    await reviews.getByRole('button', { name: 'Reviewed' }).first().click()
+    await expect(reviews).toHaveCount(0)
+  })
+})
+
 test.describe('inbox and capture', () => {
   test('quick capture to inbox, then convert to a task', async ({ app: page }) => {
     await signIn(page)
