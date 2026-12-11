@@ -372,7 +372,7 @@ test.describe('weekly review and settings', () => {
 test.describe('layout and accessibility', () => {
   const routes = ['#/today', '#/tasks', '#/calendar', '#/inbox', '#/projects', '#/projects/00000000-0000-4000-9000-000000000200', '#/academics',
     '#/academics/subjects/00000000-0000-4000-9000-000000000101', '#/review', '#/settings']
-  test('every page: no horizontal overflow, no serious axe violations, screenshot', async ({ app: page }, info) => {
+  test('every page: no horizontal overflow, no serious axe violations, screenshot', async ({ app: page, browserName }, info) => {
     test.setTimeout(90_000)
     await signIn(page)
     for (const r of routes) {
@@ -382,7 +382,8 @@ test.describe('layout and accessibility', () => {
       const a11y = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
       const serious = a11y.violations.filter(v => v.impact === 'serious' || v.impact === 'critical')
       expect(serious.map(v => `${r} ${v.id}: ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | ')}`)).toEqual([])
-      await page.screenshot({ path: info.outputPath(`${info.project.name}-${r.replace(/[#/]+/g, '_').replace(/^_/, '')}.png`), fullPage: true })
+      // Playwright's WebKit screenshot injects a style that our CSP (style-src 'self') refuses, logging a console error.
+      if (browserName !== 'webkit') await page.screenshot({ path: info.outputPath(`${info.project.name}-${r.replace(/[#/]+/g, '_').replace(/^_/, '')}.png`), fullPage: true })
     }
   })
 
@@ -408,7 +409,7 @@ test.describe('layout and accessibility', () => {
   })
 
   test('mobile navigation through the More sheet', async ({ app: page }, info) => {
-    test.skip(info.project.name !== 'mobile', 'mobile layout only')
+    test.skip(!info.project.use.isMobile, 'mobile layout only')
     await signIn(page)
     await expect(page.getByRole('navigation', { name: 'Main (mobile)' })).toBeVisible()
     await page.getByRole('button', { name: /^More/ }).click()

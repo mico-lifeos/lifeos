@@ -38,7 +38,8 @@ export function applyLook(look: Look) {
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEMES[look.theme][scheme].bg)
 }
 
-/** Saves and applies a partial change. Colour changes cross-fade (View Transitions) unless motion is reduced. */
+/** Saves and applies a partial change immediately. Colour changes get a short CSS settle (not View Transitions:
+ *  WebKit's implementation injects a stylesheet that our CSP style-src 'self' blocks, and the change never lands). */
 export function setLook(change: Partial<Look>) {
   const next = { ...storedLook(), ...change }
   if (change.theme) localStorage.setItem(K.palette, next.theme)
@@ -48,9 +49,12 @@ export function setLook(change: Partial<Look>) {
   if (change.density) localStorage.setItem(K.density, next.density)
   const colours = 'theme' in change || 'appearance' in change
   const calm = next.motion === 'reduced' || matchMedia('(prefers-reduced-motion: reduce)').matches
-  const doc = document as Document & { startViewTransition?: (cb: () => void) => unknown }
-  if (colours && !calm && doc.startViewTransition) doc.startViewTransition(() => applyLook(next))
-  else applyLook(next)
+  applyLook(next)
+  if (colours && !calm) {
+    const root = document.documentElement
+    root.dataset.switching = ''
+    setTimeout(() => delete root.dataset.switching, 320)
+  }
   return next
 }
 

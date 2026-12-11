@@ -622,5 +622,6 @@ button.tl-body:hover { background: var(--hover); }
 /* cinematic motion: each page rises in when it mounts */
 :root[data-motion="cinematic"] #main > * { animation: rise var(--dur-enter) var(--ease) both; }
 @media (prefers-reduced-motion: reduce) { :root[data-motion="cinematic"] #main > * { animation: none; } }
-/* theme / appearance switch: one cross-fade of the whole page instead of per-element transitions */
-::view-transition-old(root), ::view-transition-new(root) { animation-duration: 280ms; animation-timing-function: var(--ease); }
+/* theme / appearance switch: one short settle of the page instead of per-element transitions (CSP-safe, all engines) */
+:root[data-switching] #root { animation: theme-settle 280ms var(--ease); }
+@keyframes theme-settle { from { opacity: .86; } }

@@ -84,7 +84,7 @@ test.describe('themes and appearance', () => {
   })
 
   test('no contrast violations in any theme x appearance (Today, Tasks, Calendar, Settings)', async ({ app: page }, info) => {
-    test.skip(info.project.name !== 'desktop', 'colour is viewport-independent; mobile layout is covered by the core suite')
+    test.skip(!!info.project.use.isMobile, 'colour is viewport-independent; mobile layout is covered by the core suite')
     test.setTimeout(240_000)
     await signIn(page)
     const issues: string[] = []
