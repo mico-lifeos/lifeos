@@ -142,7 +142,8 @@ button.focus-title { cursor: pointer; }
 .goal-projects { display: flex; flex-wrap: wrap; gap: 4px 14px; font: var(--t-small); }
 
 /* insights */
-.figures { margin-bottom: var(--gap); }
+.figures { margin-bottom: var(--gap); grid-template-columns: repeat(4, minmax(0, 1fr)); } /* four or two in a row, never three and one */
+@media (max-width: 1180px) { .figures { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .figure { display: grid; gap: 6px; align-content: start; }
 .figure h2 { color: var(--ink-2); font-weight: 500; }
 .figure .how { margin-top: 2px; }

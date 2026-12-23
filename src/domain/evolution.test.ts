@@ -87,7 +87,7 @@ describe('planning', () => {
     expect(order('2026-12-23T03:00:00Z')).toEqual(['soon', 'long']) // due 11:00: the long task would take its only time
     expect(order('2026-12-23T12:00:00Z')).toEqual(['long', 'soon']) // due 20:00: there is time for both
   })
-  it('explains the next action', () => expect(nextAction(tasks, items, now, tz)).toMatchObject({ task: { id: 'a' }, gap: 180, why: ['One of your priorities', 'Fits the 180 min before your next commitment'] }))
+  it('explains the next action', () => expect(nextAction(tasks, items, now, tz)).toMatchObject({ task: { id: 'a' }, gap: 180, why: ['One of your priorities', 'Fits the 3 h before your next commitment'] }))
 })
 
 describe('measurements', () => {

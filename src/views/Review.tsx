@@ -105,7 +105,7 @@ export default function Review() {
             {v.noNext.length ? <ul className="list">{v.noNext.map(p => <li key={p.id} className="task" style={{ gridTemplateColumns: '1fr' }}><a href={href(`/projects/${p.id}`)}>{p.name}</a></li>)}</ul>
               : <p className="small muted">Every active project has a next action.</p>}
           </Card>
-          <Card title="4. Next week" count={`${v.nextWeek.length} deadlines · ${v.nextEvents.length} events`}>
+          <Card title="4. Next week" count={`${v.nextWeek.length} deadline${v.nextWeek.length === 1 ? '' : 's'} · ${v.nextEvents.length} event${v.nextEvents.length === 1 ? '' : 's'}`}>
             {v.nextWeek.length ? <ul className="list">{v.nextWeek.map(t => <TaskRow key={t.id} task={t} {...rowProps} />)}</ul> : <Empty title="No deadlines next week" />}
             <div className="row" style={{ marginTop: 10 }}>
               <a className="btn btn-sm" href={href('/calendar')}>Open calendar</a>

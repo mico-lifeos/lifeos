@@ -21,8 +21,8 @@ export function DayStrip({ items, day, load, nowMin, settings }: { items: CalIte
       </div>
       <p className="ds-text">
         {over ? <span>Planning hours are over for today.</span> : <>
-          <strong className="num">{minutesLabel(load.free)}</strong> free until {clock(win.end)}
-          {load.demand > 0 && <span className={load.over ? 'text-orange' : 'muted'}> · {load.over ? `${minutesLabel(load.over)} more work than fits` : `${minutesLabel(load.demand)} of work has no time yet`}{load.assumed > 0 && ` (${load.assumed} without an estimate)`}</span>}
+          <strong className="num">{minutesLabel(load.free)}</strong> free until {clock(win.end)}.
+          {load.demand > 0 && <span className={load.over ? 'text-orange' : 'muted'}>{load.over ? `${minutesLabel(load.over)} more work than fits` : `${minutesLabel(load.demand)} of work has no time yet`}{load.assumed > 0 && ` (${load.assumed} without an estimate)`}.</span>}
         </>}
         <span className="ds-key" aria-hidden="true"><i className="ds-fixed" />Fixed<i className="ds-block" />Planned</span>
       </p>

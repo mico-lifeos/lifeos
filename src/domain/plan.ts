@@ -1,6 +1,6 @@
 // Capacity and day planning. Deterministic: fixed commitments never move, proposals never overlap them,
 // every proposal says why it is there, and nothing is saved until the user accepts it.
-import { formatDate, localDate, localMinutes, zoned } from './dates'
+import { formatDate, localDate, localMinutes, minutesLabel, zoned } from './dates'
 import { compareTasks, dueDay, isOpen, isOverdue } from './tasks'
 import type { CalItem } from './calendar'
 import type { ISODate, Task } from './types'
@@ -147,6 +147,6 @@ export function nextAction(tasks: Task[], items: CalItem[], now: Date, tz: strin
   const fits = (t: Task) => gap === null || gap <= 0 || !t.estimate_min || t.estimate_min <= gap
   const pick = pool.slice(0, Math.max(today.length, 3)).find(fits) ?? pool[0]
   const why = reasons(pick, day, now, tz)
-  if (gap !== null && gap > 0 && pick.estimate_min && pick.estimate_min <= gap) why.push(`Fits the ${gap} min before your next commitment`)
+  if (gap !== null && gap > 0 && pick.estimate_min && pick.estimate_min <= gap) why.push(`Fits the ${minutesLabel(gap)} before your next commitment`)
   return { task: pick, why: why.length ? why : ['Top of your list'], gap }
 }
