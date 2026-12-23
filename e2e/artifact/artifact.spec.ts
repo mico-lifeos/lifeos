@@ -147,6 +147,21 @@ test('Stop means stop: nothing is saved without asking after it', async ({ page 
   expect(Object.entries(await db(f)).filter(([k]) => k.startsWith('tasks/')).map(([, r]) => r.title)).toEqual(['Whole answer'])
 })
 
+test('a suggestion is checked against the records as they are when it is approved', async ({ page }) => {
+  const f = await open(page, {}), id = await seedTask(f, page, 'Draw plates')
+  const p2 = await page.context().newPage(), g = await open(p2, { answers: [{ text: 'Raise its priority.', tools: [{ name: 'propose', input: { actions: [{ type: 'update_task', task_id: id, priority: 4 }] } }] }] })
+  await g.locator('#main h1').waitFor()
+  await g.evaluate(() => { location.hash = '#/claude' })
+  await g.getByRole('button', { name: 'What am I likely to miss?' }).click()
+  await expect(g.getByRole('button', { name: 'Do it' })).toBeVisible()
+  await f.getByRole('checkbox', { name: /Draw plates/ }).first().click() // finished on the other device meanwhile
+  await expect.poll(async () => (await db(g))[`tasks/${id}`].status).toBe('completed')
+  await p2.waitForTimeout(200)
+  await g.getByRole('button', { name: 'Do it' }).click()
+  await expect(g.locator('.suggestion')).toContainText('is already finished')
+  expect((await db(g))[`tasks/${id}`].priority).not.toBe(4)
+})
+
 test('undoing a change that was worked on since asks first', async ({ page }) => {
   const f = await open(page, { answers: [{ text: 'Added.', tools: [{ name: 'propose', input: { actions: [{ type: 'create_task', title: 'Draft outline' }] } }] }] })
   await f.locator('#main h1').waitFor()
@@ -262,6 +277,16 @@ test('switching to the website’s database copies what is only here, once, and 
   await page.keyboard.press('Enter')
   await expect(toasts(f)).toContainText('did not answer')
   await expect(f.locator('li.task', { hasText: 'While offline' })).toHaveCount(0)
+})
+
+test('once connected, preferences can be saved again and again, in one row', async ({ page }) => {
+  const f = await open(page, { website })
+  await f.locator('#main h1').waitFor()
+  await toLink(f)
+  await f.getByRole('button', { name: 'Connect', exact: true }).click()
+  await expect(f.getByText('Connected. This artifact and the LifeOS website')).toBeVisible()
+  for (const label of ['Add a task', 'Add subtasks']) { await f.getByLabel(label, { exact: true }).click(); await expect(f.getByLabel(label, { exact: true })).toBeChecked(); await page.waitForTimeout(150) }
+  await expect.poll(async () => (await site(f)).user_settings?.map(r => [r.user_id, r.assistant_auto])).toEqual([['the-real-account', ['create_task', 'add_subtasks']]])
 })
 
 test('records that differ are never decided silently', async ({ page }) => {

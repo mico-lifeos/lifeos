@@ -13,7 +13,8 @@ import { nextTaskOccurrence } from './recurrence'
 import { stableId } from './ids'
 import { itemsInRange } from './calendar'
 import { DEFAULTS } from './defaults'
-import type { CalendarEvent, Habit, Task } from './types'
+import { brief, tools } from '../features/claude'
+import type { CalendarEvent, Habit, Task, UserSettings } from './types'
 
 const tz = 'Asia/Manila', now = new Date('2026-12-23T02:00:00Z'), d0 = '2026-12-23'
 const ctx: CaptureContext = { tz, now, categories: [], subjects: [{ id: 's1', code: 'CE 411', name: 'Structural Theory', archived: false }], projects: [{ id: 'p1', name: 'Truss bridge model', status: 'active' }] }
@@ -197,6 +198,18 @@ describe('Claude actions', () => {
   it('counts events of connected calendars as busy', () => {
     const external = toItems([{ id: 'g', summary: 'Dentist', start: { dateTime: '2026-12-24T14:00:00+08:00' }, end: { dateTime: '2026-12-24T15:00:00+08:00' } }], tz)
     expect(checkActions([{ type: 'schedule_task', task_id: 't1', date: '2026-12-24', start: '14:30', minutes: 60 }], { ...c, external }).ok[0].warnings).toEqual(['Overlaps “Dentist”.'])
+  })
+  it('is told the free time that connected calendars leave, and where they were not read', () => {
+    const external = toItems([{ id: 'g', summary: 'Site work', start: { dateTime: '2026-12-24T08:00:00+08:00' }, end: { dateTime: '2026-12-24T16:00:00+08:00' } }], tz)
+    const data = { tasks: c.tasks, events: [], projects: [], subjects: [], milestones: [], goals: [], study_topics: [], academic_requirements: [] }
+    const facts = { data, settings: { ...DEFAULTS.user_settings, ...settings, timezone: tz } as UserSettings, now, external, externalTo: '2026-12-25' }
+    const day = (date: string, f = facts) => String(tools(f, c, () => {}).find(t => t.name === 'day_schedule')!.execute({ date }))
+    expect(day('2026-12-24')).toBe('- 08:00-16:00 event: "Site work"\nFree: 360 min') // 14 planning hours less 8
+    expect(day('2026-12-26')).toMatch(/Free: 840 min\nGoogle Calendar was not read for 2026-12-26/)
+    expect(day('2026-12-24', { ...facts, external: [], externalTo: '' })).toMatch(/was not read/) // connected, but it did not answer
+    expect(day('2026-12-24', { ...facts, external: [], externalTo: null as never })).toBe('- nothing scheduled\nFree: 840 min') // none connected
+    expect(brief(facts)).toMatch(/Tomorrow:\n- 08:00-16:00 event: "Site work"/)
+    expect(String(tools(facts, c, () => {}).find(t => t.name === 'workload')!.execute({ days: 2 }))).toContain('2026-12-24: 0 min due (0 tasks, 0 assumed), 360 min free')
   })
   it('knows the way back, with the version it left behind', () => {
     const x = checkActions([{ type: 'update_task', task_id: 't1', priority: 4, due_date: '2026-12-26' }], c).ok[0], w = writeFor(x, c)
