@@ -117,8 +117,14 @@ export const CONTRACT: Check[] = [
   } },
 ]
 
-export async function runContract(b: Backend): Promise<{ name: string; ok: boolean; ms: number; error?: string }[]> {
+/** `trace`: what the store did during a check, kept only when it fails. */
+export async function runContract(b: Backend, trace?: string[]): Promise<{ name: string; ok: boolean; ms: number; error?: string; trace?: string[] }[]> {
   const out = []
-  for (const c of CONTRACT) { const t = performance.now(); try { await c.run(b); out.push({ name: c.name, ok: true, ms: Math.round(performance.now() - t) }) } catch (e) { out.push({ name: c.name, ok: false, ms: Math.round(performance.now() - t), error: e instanceof Error ? e.message : JSON.stringify(e) }) } }
+  for (const c of CONTRACT) {
+    const t = performance.now()
+    trace?.splice(0)
+    try { await c.run(b); out.push({ name: c.name, ok: true, ms: Math.round(performance.now() - t) }) }
+    catch (e) { out.push({ name: c.name, ok: false, ms: Math.round(performance.now() - t), error: (e instanceof Error ? e.message : JSON.stringify(e)).slice(0, 600), ...(trace && { trace: trace.slice(-60) }) }) }
+  }
   return out
 }

@@ -56,7 +56,7 @@ record readable and writable by the owner only, even if the page is shared by mi
 
 After changing `claudeStore.ts` or `docBackend.ts`, run the store contract in the real runtime:
 `npx vite build -c tests/contract/vite.selftest.ts`, publish `dist-selftest/` to a separate throwaway artifact (never to LifeOS), open
-it, and read the document `probe/contract`.
+it, and read the documents `probe/contract-…` (one per open view).
 
 Install as an app: open the artifact in Claude Desktop, use its title menu, **Install as app**. After an update, turn the
 tray icon, shortcut and notifications on again in Settings; Claude ties each permission to one version.

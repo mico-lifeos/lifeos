@@ -1,4 +1,5 @@
 // Workflows added in 0.2.0, on the synthetic demo data. The clock is fixed so results do not depend on when the tests run.
+import AxeBuilder from '@axe-core/playwright'
 import type { Page } from '@playwright/test'
 import { expect, go, signIn, test, toast } from './fixtures'
 
@@ -274,4 +275,29 @@ test.describe('a page that cannot be fetched', () => {
     await page.getByRole('button', { name: 'Reload LifeOS' }).click()
     await expect(page.getByRole('heading', { name: 'Goals and habits' }).first()).toBeVisible()
   })
+})
+
+test('the new dialogs have no serious accessibility problem, dark and light', async ({ app: page }) => {
+  await signIn(page)
+  const found: string[] = [], scan = async (what: string) => {
+    for (const x of (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations) if (x.impact === 'serious' || x.impact === 'critical') found.push(`${what}: ${x.id} ${x.nodes.map(n => n.target.join(' ')).slice(0, 3).join(' | ')}`)
+  }
+  for (const look of ['dark', 'light']) {
+    await page.evaluate(x => localStorage.setItem('lifeos.appearance', x), look)
+    await page.reload()
+    await page.getByRole('button', { name: 'Move Pay electricity bill' }).click()
+    await page.waitForTimeout(400)
+    await scan(`${look} move`)
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Control+k')
+    await page.getByLabel('What is on your mind?').fill('Print plates tomorrow\nsite visit jan 26-28')
+    await page.waitForTimeout(400)
+    await scan(`${look} capture`)
+    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Plan my day' }).click()
+    await page.waitForTimeout(400)
+    await scan(`${look} plan`)
+    await page.keyboard.press('Escape')
+  }
+  expect(found).toEqual([])
 })
