@@ -1,9 +1,10 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useMemo, useState } from 'react'
 import { Plus, Search } from 'lucide-react'
 import { useSettings, useTables, useWrite } from '../data/store'
 import { addDays, today } from '../domain/dates'
 import { dueDay, filterTasks, isOverdue, sortTasks, type SortKey, type TaskFilter } from '../domain/tasks'
 import { PRIORITY_LABEL, type Priority, type Task } from '../domain/types'
+import { QuickAdd } from '../features/QuickAdd'
 import { TaskRow } from '../features/TaskRow'
 import { openTask } from '../features/editors'
 import { useTaskActions } from '../features/actions'
@@ -26,7 +27,6 @@ export default function Tasks() {
   const [sort, setSort] = useState<SortKey>('smart')
   const [grouped, setGrouped] = useState(true)
   const [selected, setSelected] = useState<Set<string>>(new Set())
-  const [quick, setQuick] = useState('')
   const d0 = today(tz, now)
 
   const list = useMemo(() => sortTasks(filterTasks(data.tasks, { ...filter, status: view }, now, tz), sort, now, tz), [data.tasks, filter, view, sort, now, tz])
@@ -47,13 +47,7 @@ export default function Tasks() {
   }
   async function bulkComplete() { for (const t of chosen) if (t.status !== 'completed') await actions.complete(t); setSelected(new Set()) }
   async function bulkDelete() {
-    if (!confirm(`Delete ${chosen.length} task(s)? You can undo right after.`)) return
     if (await actions.remove(chosen)) setSelected(new Set())
-  }
-  async function quickAdd(e: FormEvent) {
-    e.preventDefault()
-    if (!quick.trim()) return
-    if (await write.insert('tasks', [{ title: quick.trim().slice(0, 300), status: 'todo' }])) setQuick('')
   }
 
   const groups: [string, Task[]][] = grouped && view === 'open' && sort === 'smart'
@@ -123,10 +117,7 @@ export default function Tasks() {
 
       <section className="card">
         {view === 'open' && (
-          <form className="quick-add" onSubmit={quickAdd}>
-            <input className="input" placeholder="Add a task and press Enter" aria-label="Add a task" value={quick} onChange={e => setQuick(e.target.value)} />
-            <button className="btn" disabled={!quick.trim()}>Add</button>
-          </form>
+          <QuickAdd label="Add a task" placeholder="Add a task, such as “Lab report fri 2h”, and press Enter" onAdd={async row => !!(await write.insert('tasks', [row]))} />
         )}
         {list.length === 0 ? (
           <Empty title={view === 'open' ? 'No open tasks match' : `No ${view} tasks`}>{filter.query || filter.due !== 'any' ? 'Try clearing a filter.' : undefined}</Empty>

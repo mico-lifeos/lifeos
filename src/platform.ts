@@ -1,0 +1,70 @@
+// What the surface around LifeOS offers. The website uses browser features; the Claude artifact replaces these at start-up
+// with the artifact's own capabilities. Views ask for a feature here and hide it when it is null.
+import { useSyncExternalStore } from 'react'
+import type { CalItem } from './domain/calendar'
+
+/** Asks Claude on the viewer's own account. Only inside the Claude artifact. */
+export interface AskOptions { onText?: (text: string) => void; signal?: AbortSignal; tools?: AskTool[]; fast?: boolean }
+export interface AskTool { name: string; description: string; inputSchema?: object; execute: (input: Record<string, unknown>) => unknown }
+export interface Ask {
+  text(prompt: string | { role: 'user' | 'assistant'; content: string }[], o?: AskOptions): Promise<{ text: string; truncated: boolean }>
+  json(prompt: string, o?: AskOptions): Promise<unknown>
+  tools: boolean
+}
+export interface ExternalCalendar {
+  /** Read-only. Calls back with the calendars found, or an error message. */
+  calendars(): Promise<{ id: string; name: string }[]>
+  watch(ids: string[], from: string, to: string, tz: string, cb: (r: { items: CalItem[]; at: number } | { error: string }) => void): () => void
+}
+export interface Desktop {
+  inApp: boolean
+  state: 'available' | 'installed' | 'unavailable'
+  install(): Promise<string>
+  /** Tray icon, global shortcut and notifications. Each asks for permission the first time. */
+  enable(part: 'tray' | 'shortcut' | 'notifications'): Promise<string | null>
+}
+export interface Platform {
+  surface: 'web' | 'claude'
+  /** Offers a file to save. False when the user declined. */
+  save(name: string, content: string, type: string): Promise<boolean>
+  /** A system notification; false when not allowed. */
+  notify(text: string): Promise<boolean>
+  ask: Ask | null
+  calendar: ExternalCalendar | null
+  desktop: Desktop | null
+}
+
+let current: Platform = {
+  surface: 'web',
+  async save(name, content, type) {
+    const url = URL.createObjectURL(new Blob([content], { type }))
+    const a = Object.assign(document.createElement('a'), { href: url, download: name })
+    document.body.append(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+    return true
+  },
+  async notify(text) {
+    if (!('Notification' in window) || Notification.permission !== 'granted' || document.visibilityState === 'visible') return false
+    const reg = await navigator.serviceWorker?.getRegistration()
+    if (!reg) return false
+    await reg.showNotification('LifeOS', { body: text, icon: `${import.meta.env.BASE_URL}icons/icon-192.png`, tag: text })
+    return true
+  },
+  ask: null, calendar: null, desktop: null,
+}
+const subs = new Set<() => void>()
+export const platform = () => current
+export function setPlatform(p: Partial<Platform>) { current = { ...current, ...p }; subs.forEach(f => f()) }
+export const usePlatform = () => useSyncExternalStore(cb => { subs.add(cb); return () => subs.delete(cb) }, () => current)
+
+/** Browser storage can be missing or refuse writes (private mode, embedded views). Preferences then last for the visit. */
+export const local = {
+  get(k: string) { try { return localStorage.getItem(k) } catch { return null } },
+  set(k: string, v: string) { try { localStorage.setItem(k, v) } catch { /* lasts for this visit only */ } },
+}
+export const session = {
+  get(k: string) { try { return sessionStorage.getItem(k) } catch { return null } },
+  set(k: string, v: string | null) { try { if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v) } catch { /* lasts for this view only */ } },
+}

@@ -12,7 +12,7 @@ const contrastIssues = async (page: import('@playwright/test').Page, label: stri
 test.describe('themes and appearance', () => {
   test('defaults to Aurora dark; every theme applies without reload and persists', async ({ app: page }) => {
     await signIn(page, '#/settings')
-    expect(await look(page)).toMatchObject({ palette: 'aurora', scheme: 'dark', theme: 'dark', primary: '#5085ff' })
+    expect(await look(page)).toMatchObject({ palette: 'aurora', scheme: 'dark', appearance: 'dark', primary: '#5085ff' })
     const seen = new Set<string>()
     for (const name of THEMES) {
       await pickTheme(page, name)
@@ -83,18 +83,19 @@ test.describe('themes and appearance', () => {
     await expect(page.locator('li.task', { hasText: 'E2E themed task' })).toBeVisible()
   })
 
-  test('no contrast violations in any theme x appearance (Today, Tasks, Calendar, Settings)', async ({ app: page }, info) => {
+  // One test per theme, so they run in parallel.
+  for (const name of THEMES) test(`no contrast violations: ${name}, dark and light`, async ({ app: page }, info) => {
     test.skip(!!info.project.use.isMobile, 'colour is viewport-independent; mobile layout is covered by the core suite')
-    test.setTimeout(240_000)
+    test.setTimeout(90_000)
     await signIn(page)
     const issues: string[] = []
-    for (const theme of THEMES.map(t => t.toLowerCase())) for (const scheme of ['dark', 'light']) {
-      await page.evaluate(([t, s]) => { localStorage.setItem('lifeos.theme', t); localStorage.setItem('lifeos.appearance', s) }, [theme, scheme])
+    for (const scheme of ['dark', 'light']) {
+      await page.evaluate(([t, s]) => { localStorage.setItem('lifeos.theme', t); localStorage.setItem('lifeos.appearance', s) }, [name.toLowerCase(), scheme])
       await page.reload()
-      for (const r of ['#/today', '#/tasks', '#/calendar', '#/settings']) {
+      for (const r of ['#/today', '#/tasks', '#/calendar', '#/goals', '#/insights', '#/settings']) {
         await go(page, r)
         await page.waitForTimeout(100)
-        issues.push(...await contrastIssues(page, `${theme}/${scheme} ${r}`))
+        issues.push(...await contrastIssues(page, `${name}/${scheme} ${r}`))
       }
     }
     expect(issues).toEqual([])

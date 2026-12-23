@@ -1,6 +1,7 @@
 // Deterministic recurrence: daily / weekly (weekday set) / monthly / yearly, with an interval and an
 // optional inclusive end date. Month-end anchors clamp (Jan 31 -> Feb 28/29 -> Mar 31), Feb 29 -> Feb 28.
 import { addDays, daysInMonth, diffDays, localDate, localTime, parts, today as todayIn, weekday, zoned } from './dates'
+import { stableId } from './ids'
 import type { ISODate, Recurrence, Task } from './types'
 
 const MAX_SCAN_DAYS = 366 * 5
@@ -64,13 +65,13 @@ export interface NextOccurrence { id: string; due_date?: ISODate; due_at?: strin
  * Fields for the occurrence that follows a completed recurring task.
  * Rule: the first occurrence after the current one; if that is already in the past (task completed late),
  * skip forward to the first occurrence on or after today, so completing late never creates an overdue copy.
- * Local times of day and block lengths are preserved.
+ * Local times of day and block lengths are preserved. The id is derived from the series and date, so completing the
+ * same task on two devices at once creates one next occurrence, not two.
  */
 export function nextTaskOccurrence(
-  t: Pick<Task, 'recurrence' | 'due_date' | 'due_at' | 'scheduled_start' | 'scheduled_end'>,
+  t: Pick<Task, 'recurrence' | 'due_date' | 'due_at' | 'scheduled_start' | 'scheduled_end'> & { id?: string; series_id?: string | null },
   tz: string,
   now: Date = new Date(),
-  newId: () => string = () => crypto.randomUUID(),
 ): NextOccurrence | null {
   const rule = t.recurrence
   if (!rule) return null
@@ -81,7 +82,8 @@ export function nextTaskOccurrence(
   if (next && next < todayDate) next = nextAfter(rule, anchor, addDays(todayDate, -1))
   if (!next) return null
   const shift = diffDays(base, next)
-  const out: NextOccurrence = { id: newId() }
+  const series = t.series_id ?? t.id
+  const out: NextOccurrence = { id: series ? stableId('occurrence', series, next) : crypto.randomUUID() }
   if (t.due_date) out.due_date = next
   if (t.due_at) out.due_at = zoned(next, localTime(t.due_at, tz), tz)
   if (t.scheduled_start && t.scheduled_end) {

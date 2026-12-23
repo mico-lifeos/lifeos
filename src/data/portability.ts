@@ -3,11 +3,11 @@
 import { z } from 'zod'
 import { isISODate, localTime, zoned } from '../domain/dates'
 import { toRRule } from '../domain/recurrence'
-import { KEY, TABLE_ORDER, type CalendarEvent, type TableName, type Task } from '../domain/types'
+import { FOREIGN_KEYS, KEY, TABLE_ORDER, type CalendarEvent, type TableName, type Task } from '../domain/types'
 import type { Backend } from './backend'
 
 export const FORMAT = 'lifeos-export'
-export const VERSION = 1
+export const VERSION = 2 // 2 adds goals, habits, habit_logs, focus_sessions and activity; version 1 files still import
 
 const uuid = z.uuid()
 const date = z.string().refine(isISODate, 'invalid date')
@@ -78,9 +78,18 @@ const CROSS: Partial<Record<TableName, (r: R) => string | null>> = {
     : r.status !== 'archived' && (r.status === 'completed') !== (r.completed_at != null) ? 'completed status and completion time disagree'
     : r.parent_id && r.recurrence ? 'a subtask cannot repeat' : null,
   assessments: r => (r.score != null && (r.score as number) > (r.max_score as number) * 2 ? 'score is more than twice the maximum' : null),
+  user_settings: r => ((r.plan_end as number) <= (r.plan_start as number) ? 'planning hours must end after they start' : null),
+  focus_sessions: r => (r.ended_at && Date.parse(r.ended_at as string) < Date.parse(r.started_at as string) ? 'ends before it starts' : null),
   events: r => r.all_day
     ? (!r.start_date || !r.end_date || (r.end_date as string) < (r.start_date as string) || r.start_at || r.end_at ? 'all-day event needs valid start and end dates only' : null)
     : (!after(r.end_at, r.start_at) || r.start_date || r.end_date ? 'timed event needs a start and a later end time only' : null),
+}
+
+/** Why the database would refuse this row, or null when it is fine. */
+export function rowProblem(table: TableName, row: Record<string, unknown>): string | null {
+  const p = SCHEMAS[table].safeParse(row)
+  if (!p.success) return `${p.error.issues[0].path.join('.')}: ${p.error.issues[0].message}`
+  return CROSS[table]?.(p.data as R) ?? null
 }
 
 export type Snapshot = { format: typeof FORMAT; version: number; exported_at: string; tables: Partial<Record<TableName, Record<string, unknown>[]>> }
@@ -137,27 +146,23 @@ export function planImport(raw: string, existing: Partial<Record<TableName, Reco
       }
     }
     if (t === 'user_settings' && ok.length > 1) ok.splice(1)
+    if (t === 'habit_logs') { // unique (habit_id, log_date)
+      const seen = new Set(mode === 'merge' ? (existing.habit_logs ?? []).map(r => `${r.habit_id}|${r.log_date}`) : [])
+      for (let k = 0; k < ok.length; k++) { const sig = `${ok[k].habit_id}|${ok[k].log_date}`; if (seen.has(sig)) { ok.splice(k--, 1); dup++ } seen.add(sig) }
+    }
+    if (t === 'focus_sessions') for (let k = ok.length - 1; k >= 0; k--) if (!ok[k].ended_at) { ok.splice(k, 1); invalid++; if (errors.length < 20) errors.push('A focus session that was still running is not imported.') }
     rows[t] = ok
     if (list.length) summary.push({ table: t, total: list.length, valid: ok.length, existing: dup, invalid })
   }
   // Referential sanity: children must point at parents present after import.
   const ids = (t: TableName) => new Set([...(mode === 'merge' ? (existing[t] ?? []).map(r => r[KEY[t]] as string) : []), ...(rows[t] ?? []).map(r => r[KEY[t]] as string)])
-  const checks: [TableName, string, TableName][] = [['subjects', 'term_id', 'terms'], ['grading_categories', 'subject_id', 'subjects'], ['study_topics', 'subject_id', 'subjects'],
-    ['milestones', 'project_id', 'projects'], ['tasks', 'project_id', 'projects'], ['tasks', 'subject_id', 'subjects'], ['tasks', 'parent_id', 'tasks'],
-    ['tasks', 'category_id', 'categories'], ['tasks', 'topic_id', 'study_topics'], ['academic_requirements', 'task_id', 'tasks'],
-    ['assessments', 'subject_id', 'subjects'], ['assessments', 'category_id', 'grading_categories'], ['assessments', 'task_id', 'tasks'],
-    ['events', 'subject_id', 'subjects'], ['events', 'category_id', 'categories'], ['projects', 'category_id', 'categories'], ['projects', 'subject_id', 'subjects']]
-  for (const [child, col, parent] of checks) {
+  for (const [child, col, parent, mode] of FOREIGN_KEYS) {
     const p = ids(parent)
     const bad = (rows[child] ?? []).filter(r => r[col] && !p.has(r[col] as string))
-    if (bad.length) errors.push(`${bad.length} ${child} row(s) reference a missing ${parent} record (${col}); that link will be cleared.`)
-    for (const r of bad) {
-      if (col === 'subject_id' && (child === 'grading_categories' || child === 'study_topics' || child === 'assessments')) r.__drop = true
-      else if (col === 'project_id' && child === 'milestones') r.__drop = true
-      else if (col === 'task_id' && child === 'academic_requirements') r.__drop = true
-      else r[col] = null
-    }
-    if (rows[child]) rows[child] = rows[child]!.filter(r => !r.__drop)
+    if (!bad.length) continue
+    errors.push(`${bad.length} ${child} row(s) reference a missing ${parent} record (${col}); ${mode === 'cascade' && col !== 'parent_id' ? 'skipped' : 'that link will be cleared'}.`)
+    if (mode === 'cascade' && col !== 'parent_id') rows[child] = rows[child]!.filter(r => !bad.includes(r))
+    else for (const r of bad) r[col] = null
   }
   return { rows, summary, errors }
 }
@@ -230,13 +235,4 @@ export function toICS(events: CalendarEvent[], tasks: Task[], tz: string) {
   }
   lines.push('END:VCALENDAR')
   return lines.map(fold).join('\r\n') + '\r\n'
-}
-
-export function download(name: string, content: string, type: string) {
-  const url = URL.createObjectURL(new Blob([content], { type }))
-  const a = Object.assign(document.createElement('a'), { href: url, download: name })
-  document.body.append(a)
-  a.click()
-  a.remove()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
 }

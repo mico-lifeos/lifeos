@@ -1,20 +1,24 @@
 // Task and event editors, opened from anywhere via openTask()/openEvent().
 import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from 'react'
-import { Plus, Trash2 } from 'lucide-react'
+import { Play, Plus, Trash2 } from 'lucide-react'
+import type { CalItem } from '../domain/calendar'
 import { useSettings, useTables, useWrite } from '../data/store'
 import { addDays, localDate, localTime, today, zoned } from '../domain/dates'
-import { safeUrl } from '../domain/tasks'
+import { isOpen, safeUrl } from '../domain/tasks'
 import type { CalendarEvent, EventKind, Link, Priority, Recurrence, RequirementType, SubmissionState, Task, TaskKind, TaskStatus } from '../domain/types'
 import { PRIORITY_LABEL, STATUS_LABEL } from '../domain/types'
-import { CheckButton, Dialog, Field } from '../ui/ui'
+import { CheckButton, Dialog, Field, ask, confirmDiscard } from '../ui/ui'
 import { toast } from '../ui/toast'
 import { useTaskActions } from './actions'
+import { ExternalDialog } from './External'
+import { useFocus } from './Focus'
 import { RecurrencePicker } from './RecurrencePicker'
 
 // ---------------------------------------------------------------- open/close store
 type Open =
   | { type: 'task'; id?: string; defaults?: Partial<Task> & { requirement_type?: RequirementType } }
   | { type: 'event'; id?: string; occurrence?: string; defaults?: Partial<CalendarEvent> }
+  | { type: 'external'; item: CalItem }
   | null
 let current: Open = null
 const subs = new Set<() => void>()
@@ -22,9 +26,12 @@ const set = (o: Open) => { current = o; subs.forEach(s => s()) }
 export const openTask = (id?: string, defaults?: Partial<Task> & { requirement_type?: RequirementType }) => set({ type: 'task', id, defaults })
 export const openEvent = (id?: string, defaults?: Partial<CalendarEvent>, occurrence?: string) => set({ type: 'event', id, defaults, occurrence })
 
+export const openExternal = (item: CalItem) => set({ type: 'external', item })
+
 export function EditorHost() {
   const o = useSyncExternalStore(cb => { subs.add(cb); return () => subs.delete(cb) }, () => current)
   if (!o) return null
+  if (o.type === 'external') return <ExternalDialog item={o.item} onClose={() => set(null)} />
   return o.type === 'task'
     ? <TaskEditor key={o.id ?? 'new-task'} id={o.id} defaults={o.defaults} onClose={() => set(null)} />
     : <EventEditor key={(o.id ?? 'new-event') + (o.occurrence ?? '')} id={o.id} defaults={o.defaults} occurrence={o.occurrence} onClose={() => set(null)} />
@@ -49,6 +56,7 @@ function TaskEditor({ id, defaults, onClose }: { id?: string; defaults?: Partial
   const tz = settings.timezone
   const write = useWrite()
   const actions = useTaskActions()
+  const focus = useFocus()
   const task = id ? data.tasks.find(t => t.id === id) : undefined
   const req = id ? data.academic_requirements.find(r => r.task_id === id) : undefined
   const src: Partial<Task> = task ?? defaults ?? {}
@@ -149,13 +157,14 @@ function TaskEditor({ id, defaults, onClose }: { id?: string; defaults?: Partial
       footer={<>
         {task && <div className="left">
           <button type="button" className="btn btn-danger" onClick={async () => { if (await actions.remove([task])) onClose() }}><Trash2 size={16} aria-hidden="true" />Delete</button>
+          {isOpen(task) && !task.parent_id && focus.running?.task_id !== task.id && <button type="button" className="btn" disabled={dirty} title={dirty ? 'Save your changes first' : undefined} onClick={() => { void focus.start(task); onClose() }}><Play size={15} aria-hidden="true" />Focus</button>}
         </div>}
-        <button type="button" className="btn" onClick={() => (!dirty || confirm('Discard unsaved changes?')) && onClose()}>Cancel</button>
+        <button type="button" className="btn" onClick={async () => { if (!dirty || await confirmDiscard()) onClose() }}>Cancel</button>
         <button type="submit" form="task-form" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
       </>}>
       <form id="task-form" onSubmit={save} className="form-grid" noValidate>
         {error && <p className="form-error full" role="alert">{error}</p>}
-        <Field label="Title" className="full"><input className="input" autoFocus value={f.title} maxLength={300} onChange={e => up('title', e.target.value)} aria-required="true" /></Field>
+        <Field label="Title" className="full"><input className="input" data-focus value={f.title} maxLength={300} onChange={e => up('title', e.target.value)} aria-required="true" /></Field>
         <Field label="Due date"><input className="input" type="date" value={f.dueDate} onChange={e => up('dueDate', e.target.value)} /></Field>
         <Field label="Due time" hint="Optional; leave empty for an all-day deadline."><input className="input" type="time" value={f.dueTime} onChange={e => up('dueTime', e.target.value)} /></Field>
         <Field label="Priority">
@@ -331,7 +340,7 @@ function EventEditor({ id, defaults, occurrence, onClose }: { id?: string; defau
       }
       return
     }
-    if (!confirm(ev.recurrence ? 'Delete every occurrence of this repeating event?' : `Delete “${ev.title}”?`)) return
+    if (ev.recurrence && !await ask({ title: 'Delete every occurrence?', body: `“${ev.title}” repeats. This removes the whole series.`, confirm: 'Delete all', danger: true })) return
     const snapshot = (({ user_id: _u, created_at: _c, updated_at: _m, ...r }) => r)(ev)
     if (await write.remove('events', [ev.id])) {
       toast({ message: 'Event deleted', action: { label: 'Undo', run: () => void write.insert('events', [snapshot]) } })
@@ -343,7 +352,7 @@ function EventEditor({ id, defaults, occurrence, onClose }: { id?: string; defau
     <Dialog open onClose={onClose} title={ev ? 'Edit event' : 'New event'} wide dirty={dirty}
       footer={<>
         {ev && <div className="left"><button type="button" className="btn btn-danger" onClick={remove}><Trash2 size={16} aria-hidden="true" />Delete</button></div>}
-        <button type="button" className="btn" onClick={() => (!dirty || confirm('Discard unsaved changes?')) && onClose()}>Cancel</button>
+        <button type="button" className="btn" onClick={async () => { if (!dirty || await confirmDiscard()) onClose() }}>Cancel</button>
         <button type="submit" form="event-form" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
       </>}>
       <form id="event-form" onSubmit={save} className="form-grid" noValidate>
@@ -357,7 +366,7 @@ function EventEditor({ id, defaults, occurrence, onClose }: { id?: string; defau
             </div>
           </fieldset>
         )}
-        <Field label="Title" className="full"><input className="input" autoFocus value={f.title} maxLength={300} onChange={e => up('title', e.target.value)} /></Field>
+        <Field label="Title" className="full"><input className="input" data-focus value={f.title} maxLength={300} onChange={e => up('title', e.target.value)} /></Field>
         <Field label="Type">
           <select className="select" value={f.kind} onChange={e => up('kind', e.target.value as EventKind)}>
             <option value="event">Event</option><option value="class">Class</option><option value="exam">Exam</option>

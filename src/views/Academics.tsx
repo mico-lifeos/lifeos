@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { ArrowLeft, BookOpen, CalendarPlus, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, BookOpen, CalendarPlus, ClipboardPaste, Plus, Trash2 } from 'lucide-react'
 import { useSettings, useTables, useWrite } from '../data/store'
 import { addDays, formatDate, formatTime, localDate, relativeDay, today, weekday, zoned } from '../domain/dates'
 import { computeGrades, weightedAverage } from '../domain/grades'
@@ -10,7 +10,8 @@ import { describe as describeRule } from '../domain/recurrence'
 import { COLORS, type AcademicRequirement, type Color, type Subject, type Task, type Term } from '../domain/types'
 import { href, navigate } from '../app/router'
 import { openEvent, openTask } from '../features/editors'
-import { Card, Dialog, Empty, ErrorState, Field, Loading, PageHead } from '../ui/ui'
+import { ScheduleImport } from '../features/ScheduleImport'
+import { Card, Dialog, Empty, ErrorState, Field, Loading, PageHead, ask } from '../ui/ui'
 import { toast } from '../ui/toast'
 import { useNow } from './useNow'
 
@@ -80,6 +81,7 @@ export default function Academics() {
   const [termsOpen, setTermsOpen] = useState(false)
   const [subjectOpen, setSubjectOpen] = useState(false)
   const [showDone, setShowDone] = useState(false)
+  const [pasting, setPasting] = useState(false)
   if (error) return <ErrorState error={error} onRetry={refetch} />
   if (!ready) return <Loading label="Loading academics" />
   const d0 = today(tz, now)
@@ -102,6 +104,7 @@ export default function Academics() {
           </select>
         )}
         <button className="btn" onClick={() => setTermsOpen(true)}>Terms</button>
+        {term && <button className="btn" onClick={() => setPasting(true)}><ClipboardPaste size={16} aria-hidden="true" />Paste schedule</button>}
         <button className="btn" onClick={() => setSubjectOpen(true)} disabled={!term}><Plus size={16} aria-hidden="true" />Subject</button>
         <button className="btn btn-primary" onClick={() => openTask(undefined, { kind: 'requirement' })}><Plus size={16} aria-hidden="true" />Requirement</button>
       </PageHead>
@@ -128,7 +131,7 @@ export default function Academics() {
               </a>
             )
           })}
-          {!subjects.length && <div className="card"><Empty title="No subjects in this term" action={<button className="btn btn-primary" onClick={() => setSubjectOpen(true)}>Add subject</button>} /></div>}
+          {!subjects.length && <div className="card"><Empty title="No subjects in this term" action={<button className="btn btn-primary" onClick={() => setPasting(true)}>Paste my schedule</button>}>Paste your registration form to add every subject and class time at once.</Empty></div>}
         </div>
 
         <div className="today-grid">
@@ -153,6 +156,7 @@ export default function Academics() {
         </div>
       </>}
       {termsOpen && <TermsDialog onClose={() => setTermsOpen(false)} />}
+      {pasting && term && <ScheduleImport term={term} onClose={() => setPasting(false)} />}
       {subjectOpen && term && <SubjectForm termId={term.id} onClose={() => setSubjectOpen(false)} />}
     </>
   )
@@ -185,7 +189,7 @@ function TermsDialog({ onClose }: { onClose: () => void }) {
             <span><span className="task-title">{t.name}</span> <span className="task-meta">{t.school_year} {t.start_date && `· ${t.start_date} – ${t.end_date ?? '…'}`}</span></span>
             <span className="row">
               {t.is_current ? <span className="badge tone-blue">Current</span> : <button className="btn btn-sm" onClick={() => makeCurrent(t)}>Make current</button>}
-              <button className="icon-btn sm" aria-label={`Delete ${t.name}`} onClick={() => confirm(`Delete ${t.name}? Its subjects are kept but unassigned.`) && write.remove('terms', [t.id])}><Trash2 size={15} /></button>
+              <button className="icon-btn sm" aria-label={`Delete ${t.name}`} onClick={async () => { if (await ask({ title: `Delete ${t.name}?`, body: 'Its subjects are kept without a term.', confirm: 'Delete', danger: true })) await write.remove('terms', [t.id]) }}><Trash2 size={15} /></button>
             </span>
           </li>
         ))}
@@ -226,7 +230,7 @@ function SubjectForm({ termId, subject, onClose }: { termId: string; subject?: S
         {err && <p className="form-error full" role="alert">{err}</p>}
         <Field label="Subject code"><input className="input" value={f.code} onChange={e => setF({ ...f, code: e.target.value })} /></Field>
         <Field label="Units"><input className="input" type="number" min={0} step={0.5} value={f.units} onChange={e => setF({ ...f, units: e.target.value })} /></Field>
-        <Field label="Subject name" className="full"><input className="input" autoFocus value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></Field>
+        <Field label="Subject name" className="full"><input className="input" data-focus value={f.name} onChange={e => setF({ ...f, name: e.target.value })} /></Field>
         <Field label="Professor"><input className="input" value={f.professor} onChange={e => setF({ ...f, professor: e.target.value })} /></Field>
         <Field label="Color"><select className="select" value={f.color} onChange={e => setF({ ...f, color: e.target.value as Color })}>{COLORS.map(c => <option key={c} value={c}>{c}</option>)}</select></Field>
         <Field label="Notes" className="full"><textarea className="textarea" value={f.notes} onChange={e => setF({ ...f, notes: e.target.value })} /></Field>
@@ -252,7 +256,7 @@ export function SubjectDetail({ id }: { id: string }) {
   const reqTasks = data.tasks.filter(t => t.subject_id === id && t.kind === 'requirement' && !t.parent_id).sort(compareTasks(now, tz))
 
   async function del() {
-    if (!confirm(`Delete ${s!.name}? Its grading setup, grades and study topics are deleted. Tasks and events are kept without a subject.`)) return
+    if (!await ask({ title: `Delete ${s!.name}?`, body: 'Its grading setup, grades and study topics are deleted. Tasks and events are kept without a subject. This cannot be undone.', confirm: 'Delete subject', danger: true })) return
     if (await write.remove('subjects', [id])) { toast({ message: 'Subject deleted' }); navigate('/academics') }
   }
 
@@ -330,7 +334,7 @@ function Grades({ subject: s }: { subject: Subject }) {
                     onSave={v => { const w = Number(v); return w >= 0 && w <= 100 ? write.update('grading_categories', c.id, { weight: w }) : toast({ tone: 'error', message: 'Weight must be 0–100.' }) }} /></td>
                   <td className="num">{r.average === null ? '—' : `${r.average.toFixed(2)}%`}</td>
                   <td className="num">{r.graded}/{r.total}</td>
-                  <td><button className="icon-btn sm" aria-label={`Delete category ${c.name}`} onClick={() => confirm(`Delete category ${c.name}? Its assessments become uncategorised.`) && write.remove('grading_categories', [c.id])}><Trash2 size={15} /></button></td>
+                  <td><button className="icon-btn sm" aria-label={`Delete category ${c.name}`} onClick={async () => { if (await ask({ title: `Delete ${c.name}?`, body: 'Its assessments stay, without a category.', confirm: 'Delete', danger: true })) await write.remove('grading_categories', [c.id]) }}><Trash2 size={15} /></button></td>
                 </tr>) })}
             </tbody>
           </table></div>

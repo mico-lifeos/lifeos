@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEven
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { useSettings, useTables, useWrite } from '../data/store'
 import { addDays, addMonths, formatDate, formatTime, localMinutes, startOfMonth, startOfWeek, today, zoned } from '../domain/dates'
-import { itemsInRange, itemsOn, layoutDay, type CalItem } from '../domain/calendar'
-import { openEvent, openTask } from '../features/editors'
+import { itemsInRange, itemsOn, layoutDay, markConflicts, type CalItem } from '../domain/calendar'
+import { openEvent, openExternal, openTask } from '../features/editors'
+import { useExternal } from '../features/External'
 import { Empty, ErrorState, Loading, PageHead, Segmented } from '../ui/ui'
 import { toast } from '../ui/toast'
 import { useNow } from './useNow'
@@ -13,7 +14,7 @@ const SNAP = 15
 const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
 const KIND_LABEL: Record<string, string> = { event: 'Event', class: 'Class', exam: 'Exam', block: 'Planned work', deadline: 'Deadline' }
 
-function open(i: CalItem) { if (i.source === 'task') openTask(i.sourceId); else openEvent(i.sourceId, undefined, i.occurrence) }
+function open(i: CalItem) { if (i.source === 'external') openExternal(i); else if (i.source === 'task') openTask(i.sourceId); else openEvent(i.sourceId, undefined, i.occurrence) }
 
 export default function Calendar() {
   const { data, ready, error, refetch } = useTables('events', 'tasks')
@@ -34,7 +35,8 @@ export default function Calendar() {
       case 'agenda': return [anchor, addDays(anchor, 30)]
     }
   }, [view, anchor, ws])
-  const items = useMemo(() => itemsInRange(data.events, data.tasks, from, to, tz), [data.events, data.tasks, from, to, tz])
+  const external = useExternal(from, to)
+  const items = useMemo(() => markConflicts([...itemsInRange(data.events, data.tasks, from, to, tz), ...external.items]), [data.events, data.tasks, external.items, from, to, tz])
 
   if (error) return <ErrorState error={error} onRetry={refetch} />
   if (!ready) return <Loading label="Loading calendar" />
@@ -62,6 +64,7 @@ export default function Calendar() {
         <Segmented label="Calendar view" value={view} onChange={setView} options={[['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['agenda', 'Agenda']]} />
       </div>
 
+      {external.error && <p className="note warn" role="status" style={{ marginBottom: 12 }}>{external.error}</p>}
       {view === 'month' ? <Month from={from} anchor={anchor} items={items} d0={d0} onPick={d => { setAnchor(d); setView('day') }} />
         : view === 'agenda' ? <Agenda from={from} to={to} items={items} d0={d0} tz={tz} />
         : <TimeGrid days={Array.from({ length: view === 'week' ? 7 : 1 }, (_, i) => addDays(from, i))} items={items} d0={d0} tz={tz} now={now} />}

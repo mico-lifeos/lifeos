@@ -3,7 +3,8 @@ import { as, createDb, INTRUDER, OWNER } from './harness'
 
 let db: Awaited<ReturnType<typeof createDb>>
 const TABLES = ['user_settings', 'categories', 'terms', 'subjects', 'grading_categories', 'study_topics', 'projects',
-  'milestones', 'tasks', 'academic_requirements', 'assessments', 'events', 'inbox_items']
+  'milestones', 'tasks', 'academic_requirements', 'assessments', 'events', 'inbox_items',
+  'goals', 'habits', 'habit_logs', 'focus_sessions', 'activity']
 
 beforeAll(async () => { db = await createDb() }, 60_000)
 
@@ -166,5 +167,55 @@ describe('constraints', () => {
     await as(db, OWNER, `delete from public.projects where id = $1`, [pr.id])
     const [row] = await as<{ project_id: string | null; user_id: string }>(db, OWNER, `select project_id, user_id from public.tasks where id = $1`, [t.id])
     expect(row).toEqual({ project_id: null, user_id: OWNER })
+  })
+})
+
+describe('OAuth clients (LifeOS connector)', () => {
+  const CLIENT = 'aaaaaaaa-0000-4000-8000-000000000001'
+  it.each(TABLES)('an unapproved client reads and writes nothing in %s', async t => {
+    expect(await as(db, OWNER, `select * from public.${t}`, [], CLIENT)).toHaveLength(0)
+  })
+  it('an unapproved client cannot insert, and is not the owner', async () => {
+    await expect(as(db, OWNER, `insert into public.tasks (title) values ('x')`, [], CLIENT)).rejects.toThrow(/row-level security/)
+    expect((await as<{ am_i_owner: boolean }>(db, OWNER, `select public.am_i_owner()`, [], CLIENT))[0].am_i_owner).toBe(false)
+  })
+  it('works once approved, only for the owner, and stops when removed', async () => {
+    await db.exec(`insert into private.oauth_client values ('${CLIENT}', 'LifeOS connector')`)
+    expect(await as(db, OWNER, `insert into public.tasks (title) values ('via connector') returning id`, [], CLIENT)).toHaveLength(1)
+    expect(await as(db, INTRUDER, `select * from public.tasks`, [], CLIENT)).toHaveLength(0)
+    await db.exec(`delete from private.oauth_client`)
+    expect(await as(db, OWNER, `select * from public.tasks`, [], CLIENT)).toHaveLength(0)
+  })
+  it('cannot read or extend the client list through the API', async () => {
+    await expect(as(db, OWNER, `select * from private.oauth_client`)).rejects.toThrow(/permission denied/)
+    await expect(as(db, OWNER, `insert into private.oauth_client values ('x', 'x')`)).rejects.toThrow(/permission denied/)
+  })
+})
+
+describe('goals, habits and focus sessions', () => {
+  it('keeps projects and habits when their goal is deleted', async () => {
+    const [g] = await as<{ id: string }>(db, OWNER, `insert into public.goals (title) values ('G') returning id`)
+    const [p] = await as<{ id: string }>(db, OWNER, `insert into public.projects (name, goal_id) values ('P', $1) returning id`, [g.id])
+    await as(db, OWNER, `insert into public.habits (name, goal_id, start_date) values ('H', $1, '2026-12-01')`, [g.id])
+    await as(db, OWNER, `delete from public.goals where id = $1`, [g.id])
+    expect(await as(db, OWNER, `select goal_id from public.projects where id = $1`, [p.id])).toEqual([{ goal_id: null }])
+    expect(await as(db, OWNER, `select goal_id from public.habits where name = 'H'`)).toEqual([{ goal_id: null }])
+  })
+  it('allows one log per habit and day, and removes logs with the habit', async () => {
+    const [h] = await as<{ id: string }>(db, OWNER, `insert into public.habits (name, start_date) values ('Run', '2026-12-01') returning id`)
+    await as(db, OWNER, `insert into public.habit_logs (habit_id, log_date) values ($1, '2026-12-02')`, [h.id])
+    await expect(as(db, OWNER, `insert into public.habit_logs (habit_id, log_date) values ($1, '2026-12-02')`, [h.id])).rejects.toThrow(/duplicate key/)
+    await as(db, OWNER, `delete from public.habits where id = $1`, [h.id])
+    expect(await as(db, OWNER, `select 1 from public.habit_logs where habit_id = $1`, [h.id])).toHaveLength(0)
+  })
+  it('allows one running session at a time', async () => {
+    await as(db, OWNER, `insert into public.focus_sessions (started_at) values (now())`)
+    await expect(as(db, OWNER, `insert into public.focus_sessions (started_at) values (now())`)).rejects.toThrow(/focus_sessions_one_running/)
+    await as(db, OWNER, `update public.focus_sessions set ended_at = now()`)
+    await as(db, OWNER, `insert into public.focus_sessions (started_at) values (now())`)
+  })
+  it('rejects an empty planning window and out-of-range weekdays', async () => {
+    await expect(as(db, OWNER, `insert into public.user_settings (plan_start, plan_end) values (600, 600)`)).rejects.toThrow(/user_settings_plan_window/)
+    await expect(as(db, OWNER, `insert into public.habits (name, start_date, weekdays) values ('x', '2026-12-01', '{7}')`)).rejects.toThrow(/check constraint/)
   })
 })

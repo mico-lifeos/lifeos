@@ -1,4 +1,5 @@
 // Non-sensitive device preferences only (appearance, theme, motion, density, sidebar). No personal records in browser storage.
+import { local } from '../platform'
 import { THEMES, isThemeId, themeVars, type Scheme, type ThemeId } from './themes'
 
 const K = {
@@ -14,11 +15,11 @@ export interface Look { theme: ThemeId; appearance: Appearance; motion: Motion; 
 
 // Unknown or obsolete stored values fall back to the defaults (Aurora, dark, standard, ambient, comfortable).
 const pick = <T extends string>(key: string, allowed: readonly T[], fallback: T): T => {
-  const v = localStorage.getItem(key)
+  const v = local.get(key)
   return (allowed as readonly string[]).includes(v ?? '') ? (v as T) : fallback
 }
 export const storedLook = (): Look => ({
-  theme: (v => (isThemeId(v) ? v : 'aurora'))(localStorage.getItem(K.palette)),
+  theme: (v => (isThemeId(v) ? v : 'aurora'))(local.get(K.palette)),
   appearance: pick(K.theme, ['system', 'light', 'dark'], 'dark'),
   motion: pick(K.motion, ['reduced', 'standard', 'cinematic'], 'standard'),
   background: pick(K.ambient, ['ambient', 'static'], 'ambient'),
@@ -26,7 +27,8 @@ export const storedLook = (): Look => ({
 })
 export const storedAppearance = (): Appearance => storedLook().appearance
 
-const systemDark = () => matchMedia('(prefers-color-scheme: dark)').matches
+// Inside Claude the viewer sets data-theme on the page; it wins over the device setting for "System".
+const systemDark = () => { const host = document.documentElement.dataset.theme; return host ? host === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches }
 export const resolveScheme = (a: Appearance): Scheme => (a === 'dark' || (a === 'system' && systemDark()) ? 'dark' : 'light')
 
 /** Applies a look to <html>: theme base colours (inline custom properties), scheme, motion, background and density. */
@@ -34,7 +36,7 @@ export function applyLook(look: Look) {
   const root = document.documentElement
   const scheme = resolveScheme(look.appearance)
   for (const [k, v] of Object.entries(themeVars(look.theme, scheme))) root.style.setProperty(k, v)
-  Object.assign(root.dataset, { theme: look.appearance, scheme, palette: look.theme, motion: look.motion, ambient: look.background, density: look.density })
+  Object.assign(root.dataset, { appearance: look.appearance, scheme, palette: look.theme, motion: look.motion, ambient: look.background, density: look.density })
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEMES[look.theme][scheme].bg)
 }
 
@@ -42,11 +44,11 @@ export function applyLook(look: Look) {
  *  WebKit's implementation injects a stylesheet that our CSP style-src 'self' blocks, and the change never lands). */
 export function setLook(change: Partial<Look>) {
   const next = { ...storedLook(), ...change }
-  if (change.theme) localStorage.setItem(K.palette, next.theme)
-  if (change.appearance) localStorage.setItem(K.theme, next.appearance)
-  if (change.motion) localStorage.setItem(K.motion, next.motion)
-  if (change.background) localStorage.setItem(K.ambient, next.background)
-  if (change.density) localStorage.setItem(K.density, next.density)
+  if (change.theme) local.set(K.palette, next.theme)
+  if (change.appearance) local.set(K.theme, next.appearance)
+  if (change.motion) local.set(K.motion, next.motion)
+  if (change.background) local.set(K.ambient, next.background)
+  if (change.density) local.set(K.density, next.density)
   const colours = 'theme' in change || 'appearance' in change
   const calm = next.motion === 'reduced' || matchMedia('(prefers-reduced-motion: reduce)').matches
   applyLook(next)
@@ -58,5 +60,5 @@ export function setLook(change: Partial<Look>) {
   return next
 }
 
-export const sidebarCollapsed = () => localStorage.getItem(K.sidebar) === '1'
-export const setSidebarCollapsed = (v: boolean) => localStorage.setItem(K.sidebar, v ? '1' : '0')
+export const sidebarCollapsed = () => local.get(K.sidebar) === '1'
+export const setSidebarCollapsed = (v: boolean) => local.set(K.sidebar, v ? '1' : '0')

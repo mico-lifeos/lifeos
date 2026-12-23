@@ -4,10 +4,12 @@ import { defineConfig, devices } from '@playwright/test'
 // Live Supabase checks are in tests/live and run only when dev-project credentials are configured.
 export default defineConfig({
   testDir: 'e2e',
+  testIgnore: 'artifact/**',
   timeout: 30_000,
   expect: { timeout: 7_000 },
   fullyParallel: true,
   retries: 0,
+  workers: process.env.CI ? 2 : 9,
   reporter: [['list']],
   use: {
     baseURL: 'http://localhost:4176/lifeos/',
@@ -21,7 +23,7 @@ export default defineConfig({
     { name: 'mobile', use: { ...devices['Pixel 7'] } },
   ],
   webServer: {
-    command: 'npx vite build --mode e2e && npx vite preview --port 4176 --strictPort',
+    command: 'npx vite build --mode e2e --outDir dist-e2e && npx vite preview --outDir dist-e2e --port 4176 --strictPort',
     url: 'http://localhost:4176/lifeos/',
     reuseExistingServer: false,
     timeout: 120_000,

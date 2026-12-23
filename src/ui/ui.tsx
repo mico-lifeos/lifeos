@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Check, X } from 'lucide-react'
 import { registerToastHost } from './toast'
 
@@ -13,18 +13,22 @@ export function Dialog({ open, onClose, title, children, footer, wide, dirty }: 
   useEffect(() => {
     const d = ref.current
     if (!d) return
-    if (open && !d.open) d.showModal()
+    if (open && !d.open) {
+      d.showModal()
+      // showModal() focuses the first control, which is Close. Mark the field to type in with data-focus instead.
+      d.querySelector<HTMLElement>('[data-focus]')?.focus()
+    }
     if (!open && d.open) d.close()
     return open && toastHost.current ? registerToastHost(toastHost.current) : undefined
   }, [open])
-  const close = () => { if (!dirty || window.confirm('Discard unsaved changes?')) onClose() }
+  const close = async () => { if (!dirty || await confirmDiscard()) onClose() }
   return (
     <dialog ref={ref} className={`dialog ${wide ? 'wide' : ''}`} aria-labelledby={id}
-      onCancel={e => { e.preventDefault(); close() }}>
+      onCancel={e => { if (e.target !== ref.current) return; e.preventDefault(); void close() }}>
       {open && <>
         <div className="dialog-head">
           <h2 id={id}>{title}</h2>
-          <button type="button" className="icon-btn sm" aria-label="Close" onClick={close}><X size={18} /></button>
+          <button type="button" className="icon-btn sm" aria-label="Close" onClick={() => void close()}><X size={18} /></button>
         </div>
         <div className="dialog-body">{children}</div>
         {footer && <div className="dialog-foot">{footer}</div>}
@@ -102,7 +106,33 @@ export function PageHead({ title, sub, children }: { title: string; sub?: ReactN
   )
 }
 
-/** Confirmation for destructive actions. `typed` requires typing a word (large replacements). */
-export function confirmTyped(message: string, word: string) {
-  return window.prompt(`${message}\n\nType ${word} to confirm.`)?.trim().toUpperCase() === word
+// ---------------------------------------------------------------- confirmation
+// In-app instead of window.confirm(): that is blocked inside a Claude artifact (it always answers no) and cannot be styled or described.
+interface Question { title: string; body?: string; confirm: string; danger?: boolean; /** A word to type before a large replacement. */ typed?: string }
+let question: (Question & { answer: (yes: boolean) => void }) | null = null
+const questionSubs = new Set<() => void>()
+const setQuestion = (q: typeof question) => { question = q; questionSubs.forEach(f => f()) }
+export function ask(q: Question): Promise<boolean> {
+  question?.answer(false)
+  return new Promise(resolve => setQuestion({ ...q, answer: yes => { setQuestion(null); resolve(yes) } }))
+}
+export const confirmDiscard = () => ask({ title: 'Discard unsaved changes?', body: 'What you typed here has not been saved.', confirm: 'Discard', danger: true })
+
+export function ConfirmHost() {
+  const q = useSyncExternalStore(cb => { questionSubs.add(cb); return () => questionSubs.delete(cb) }, () => question)
+  const [typed, setTyped] = useState('')
+  useEffect(() => setTyped(''), [q])
+  if (!q) return null
+  const ready = !q.typed || typed.trim().toUpperCase() === q.typed
+  return (
+    <Dialog open onClose={() => q.answer(false)} title={q.title} footer={<>
+      <button type="button" className="btn" data-focus={(q.danger && !q.typed) || undefined} onClick={() => q.answer(false)}>Cancel</button>
+      <button type="submit" form="confirm-form" className={`btn ${q.danger ? 'btn-danger' : 'btn-primary'}`} data-focus={(!q.danger) || undefined} disabled={!ready}>{q.confirm}</button>
+    </>}>
+      <form id="confirm-form" style={{ display: 'grid', gap: 16 }} onSubmit={e => { e.preventDefault(); if (ready) q.answer(true) }}>
+        {q.body && <p>{q.body}</p>}
+        {q.typed && <Field label={`Type ${q.typed} to confirm`}><input className="input" data-focus autoComplete="off" value={typed} onChange={e => setTyped(e.target.value)} /></Field>}
+      </form>
+    </Dialog>
+  )
 }

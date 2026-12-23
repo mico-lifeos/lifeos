@@ -17,7 +17,7 @@ test.describe('authentication', () => {
   test('sign-out clears cached records and the capture draft', async ({ app: page }) => {
     await signIn(page)
     await page.keyboard.press('Control+k')
-    await page.getByLabel('Note, idea or link').fill('draft text that must not survive sign-out')
+    await page.getByLabel('What is on your mind?').fill('draft text that must not survive sign-out')
     await page.keyboard.press('Escape')
     expect(await page.evaluate(() => sessionStorage.getItem('lifeos.draft'))).not.toBeNull()
     await go(page, '#/settings')
@@ -189,11 +189,11 @@ test.describe('today', () => {
   test('priorities, stars, overdue jump, schedule and reviews all work on the redesigned Today', async ({ app: page }) => {
     await signIn(page)
     const priorities = page.locator('section', { has: page.getByRole('heading', { name: 'Today’s priorities' }) })
-    await page.getByLabel('Add a priority for today').fill('E2E today priority')
+    await page.getByLabel('Add a priority for today').fill('E2E top priority')
     await page.keyboard.press('Enter')
-    await expect(priorities.locator('li.task', { hasText: 'E2E today priority' })).toBeVisible()
-    await page.getByRole('button', { name: 'Remove E2E today priority from today’s priorities' }).click()
-    await expect(priorities.locator('li.task', { hasText: 'E2E today priority' })).toHaveCount(0)
+    await expect(priorities.locator('li.task', { hasText: 'E2E top priority' })).toBeVisible()
+    await page.getByRole('button', { name: 'Remove E2E top priority from today’s priorities' }).click()
+    await expect(priorities.locator('li.task', { hasText: 'E2E top priority' })).toHaveCount(0)
     await page.getByRole('button', { name: 'Add Pay electricity bill to today’s priorities' }).click()
     await expect(priorities.locator('li.task', { hasText: 'Pay electricity bill' })).toBeVisible()
     await page.getByRole('button', { name: 'Remove Pay electricity bill from today’s priorities' }).click()
@@ -207,7 +207,7 @@ test.describe('today', () => {
     await expect(page.getByRole('dialog')).toBeVisible()
     await page.keyboard.press('Escape')
     const reviews = page.locator('section', { has: page.getByRole('heading', { name: 'Reviews due' }) })
-    await reviews.getByRole('button', { name: 'Reviewed' }).first().click()
+    await reviews.getByRole('button', { name: /^Reviewed/ }).first().click()
     await expect(reviews).toHaveCount(0)
   })
 })
@@ -217,7 +217,8 @@ test.describe('inbox and capture', () => {
     await signIn(page)
     await page.keyboard.press('Control+k')
     const dlg = page.getByRole('dialog', { name: 'Quick capture' })
-    await dlg.getByLabel('Note, idea or link').fill('E2E idea to process')
+    await expect(dlg.getByLabel('What is on your mind?')).toBeFocused() // typing works at once
+    await page.keyboard.type('E2E idea to process')
     await page.keyboard.press('Enter')
     await expect(toast(page)).toContainText('Captured to Inbox')
     await go(page, '#/inbox')
@@ -254,7 +255,6 @@ test.describe('calendar', () => {
     const ev2 = page.getByRole('button', { name: /^Event: E2E study group \(moved\)/ })
     await expect(ev2).toBeVisible()
     await ev2.press('Enter')
-    page.once('dialog', d => d.accept())
     await page.getByRole('dialog', { name: 'Edit event' }).getByRole('button', { name: 'Delete' }).click()
     await expect(ev2).toHaveCount(0)
     await toast(page).getByRole('button', { name: 'Undo' }).click()
@@ -360,9 +360,12 @@ test.describe('weekly review and settings', () => {
     await expect(page.locator('#main h1')).toBeVisible()
     await page.getByLabel('Import mode').selectOption('replace')
     await page.locator('input[type=file]').setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(original)) })
-    page.once('dialog', d => d.accept('REPLACE'))
     const dlg = page.getByRole('dialog', { name: 'Review import' })
-    await Promise.all([page.waitForEvent('download'), dlg.getByRole('button', { name: /Replace with \d+ records/ }).click()])
+    await dlg.getByRole('button', { name: /Replace with \d+ records/ }).click()
+    const sure = page.getByRole('dialog', { name: 'Replace all LifeOS data?' })
+    await expect(sure.getByRole('button', { name: 'Replace everything' })).toBeDisabled() // until the word is typed
+    await sure.getByLabel('Type REPLACE to confirm').fill('replace')
+    await Promise.all([page.waitForEvent('download'), sure.getByRole('button', { name: 'Replace everything' }).click()])
     await expect(toast(page)).toContainText('Imported')
     const counts = await page.evaluate(() => { const raw = JSON.parse(sessionStorage.getItem('lifeos-demo-db')!); return Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, (v as unknown[]).length])) })
     for (const [t, rows] of Object.entries(original.tables as Record<string, unknown[]>)) expect(counts[t], t).toBe(rows.length)
@@ -371,7 +374,7 @@ test.describe('weekly review and settings', () => {
 
 test.describe('layout and accessibility', () => {
   const routes = ['#/today', '#/tasks', '#/calendar', '#/inbox', '#/projects', '#/projects/00000000-0000-4000-9000-000000000200', '#/academics',
-    '#/academics/subjects/00000000-0000-4000-9000-000000000101', '#/review', '#/settings']
+    '#/academics/subjects/00000000-0000-4000-9000-000000000101', '#/review', '#/goals', '#/insights', '#/settings']
   test('every page: no horizontal overflow, no serious axe violations, screenshot', async ({ app: page, browserName }, info) => {
     test.setTimeout(90_000)
     await signIn(page)

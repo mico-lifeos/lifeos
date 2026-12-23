@@ -1,0 +1,181 @@
+// Workflows added in 0.2.0, on the synthetic demo data. The clock is fixed so results do not depend on when the tests run.
+import type { Page } from '@playwright/test'
+import { expect, go, signIn, test, toast } from './fixtures'
+
+type Row = Record<string, unknown>
+const rows = (page: Page, table: string) => page.evaluate(t => (window as never as { __lifeosDemo: { rows: (t: string) => Row[] } }).__lifeosDemo.rows(t), table)
+const NOW = new Date('2026-12-23T02:00:00Z') // Wednesday 10:00 in Manila
+
+test.beforeEach(async ({ page }) => { await page.clock.install({ time: NOW }) })
+
+test('capture reads a line, shows what it understood, and lets a fragment stay as text', async ({ app: page }) => {
+  await signIn(page)
+  await page.keyboard.press('Control+k')
+  const dlg = page.getByRole('dialog', { name: 'Quick capture' })
+  await page.keyboard.type('Quiz 3 #DEMO101 fri 9am p1 45m')
+  await expect(dlg.locator('.chip-field')).toHaveCount(5)
+  await expect(dlg.getByRole('button', { name: 'Requirement' })).toHaveAttribute('aria-pressed', 'true')
+  await dlg.getByRole('button', { name: 'Keep “45m” as plain text' }).click()
+  await dlg.getByRole('button', { name: 'Save' }).click()
+  await expect(toast(page)).toContainText('Requirement added')
+  const t = (await rows(page, 'tasks')).find(r => r.title === 'Quiz 3 45m')!
+  expect(t).toMatchObject({ kind: 'requirement', due_at: '2026-12-25T01:00:00.000Z', priority: 4, estimate_min: null, subject_id: '00000000-0000-4000-9000-000000000101' })
+  expect((await rows(page, 'academic_requirements')).find(r => r.task_id === t.id)).toMatchObject({ requirement_type: 'quiz' })
+})
+
+test('several lines become several items; an open task with the same title is pointed out', async ({ app: page }) => {
+  await signIn(page)
+  await page.keyboard.press('Control+k')
+  const dlg = page.getByRole('dialog', { name: 'Quick capture' }), box = dlg.getByLabel('What is on your mind?')
+  await box.fill('pay electricity bill')
+  await expect(dlg.getByRole('status')).toContainText('You already have “Pay electricity bill” open')
+  await box.fill('Print plates tomorrow\nOrg dinner sat 6-8pm\nidea for the bridge')
+  await dlg.getByRole('button', { name: 'Add 3 items' }).click()
+  await expect(toast(page)).toContainText('3 items added')
+  expect((await rows(page, 'tasks')).find(r => r.title === 'Print plates')).toMatchObject({ due_date: '2026-12-24' })
+  expect((await rows(page, 'events')).find(r => r.title === 'Org dinner')).toMatchObject({ start_at: '2026-12-26T10:00:00.000Z', end_at: '2026-12-26T12:00:00.000Z' })
+  expect((await rows(page, 'inbox_items')).some(r => r.content === 'idea for the bridge')).toBe(true)
+})
+
+test('plan my day proposes free time only, saves on approval, and undoes', async ({ app: page }) => {
+  await signIn(page)
+  await page.getByRole('button', { name: 'Plan my day' }).click()
+  const dlg = page.getByRole('dialog', { name: 'Plan today' })
+  await expect(dlg.locator('.plan-list li')).toHaveCount(2)
+  await dlg.getByRole('button', { name: /Leave out Pay electricity bill/ }).click()
+  await dlg.getByRole('button', { name: 'Add 1 to schedule' }).click()
+  await expect(toast(page)).toContainText('1 block added')
+  const t = async () => (await rows(page, 'tasks')).find(r => r.title === 'Review lecture notes on beam deflection')!
+  const planned = await t()
+  expect(planned.scheduled_start).toBe('2026-12-23T02:00:00.000Z')
+  for (const e of [['2026-12-23T07:00:00.000Z', '2026-12-23T08:00:00.000Z']]) expect(String(planned.scheduled_end) <= e[0] || String(planned.scheduled_start) >= e[1]).toBe(true) // clear of the 3 PM meeting
+  await toast(page).getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(async () => (await t()).scheduled_start).toBeNull()
+})
+
+test('focus session: survives a reload, records minutes, and Done completes the task', async ({ app: page }) => {
+  await signIn(page)
+  const card = page.locator('section', { has: page.getByRole('heading', { name: 'Next up' }) })
+  const title = await card.locator('.next-title').textContent()
+  await card.getByRole('button', { name: 'Start focus' }).click()
+  const bar = page.getByRole('region', { name: 'Focus session' })
+  await expect(bar).toContainText(title!)
+  await expect.poll(async () => (await rows(page, 'focus_sessions')).filter(r => !r.ended_at).length).toBe(1)
+  await page.reload()
+  await expect(bar).toBeVisible()
+  await page.clock.fastForward('25:00')
+  await expect(bar.getByRole('timer')).toHaveAttribute('aria-label', /^25 of/)
+  await bar.getByRole('button', { name: 'Done' }).click()
+  await expect(bar).toHaveCount(0)
+  const mine = async () => (await rows(page, 'focus_sessions')).find(r => String(r.started_at) >= NOW.toISOString())!
+  await expect.poll(async () => { const s = await mine(); return Math.round((Date.parse(String(s.ended_at)) - Date.parse(String(s.started_at))) / 60000) }).toBe(25)
+  const id = (await mine()).task_id
+  await expect.poll(async () => (await rows(page, 'tasks')).find(r => r.id === id)?.status).toBe('completed')
+})
+
+test('an overdue task moves in one step and back', async ({ app: page }) => {
+  await signIn(page)
+  await page.getByLabel('Move Pay electricity bill').selectOption({ index: 2 })
+  await expect(toast(page)).toContainText('moved to Tomorrow')
+  await expect(page.locator('#overdue')).toHaveCount(0)
+  await toast(page).getByRole('button', { name: 'Undo' }).click()
+  await expect(page.locator('#overdue')).toContainText('Pay electricity bill')
+})
+
+test('Today can be rearranged, keeps the arrangement, and resets', async ({ app: page }) => {
+  await signIn(page)
+  const heads = () => page.locator('.main-col > section h2').allTextContents()
+  await page.getByRole('button', { name: 'Customize Today' }).click()
+  const dlg = page.getByRole('dialog', { name: 'Customize Today' })
+  await dlg.getByRole('button', { name: 'Move Today’s priorities up' }).click()
+  await dlg.getByRole('checkbox', { name: 'Upcoming deadlines' }).uncheck()
+  await dlg.getByRole('button', { name: 'Save' }).click()
+  await expect(dlg).toBeHidden()
+  await page.reload()
+  await expect(page.locator('#main h1')).toBeVisible()
+  expect((await heads()).slice(0, 2)).toEqual(['Today’s priorities', 'Next up'])
+  await expect(page.getByRole('heading', { name: 'Upcoming deadlines' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Customize Today' }).click()
+  await dlg.getByRole('button', { name: 'Reset to default' }).click()
+  await expect(page.getByRole('heading', { name: 'Upcoming deadlines' })).toBeVisible()
+})
+
+test('search finds records and pages from the keyboard', async ({ app: page }) => {
+  await signIn(page)
+  await page.locator('body').press('/')
+  const box = page.getByRole('combobox', { name: 'Search' })
+  await expect(box).toBeFocused()
+  await page.keyboard.type('beam')
+  await expect(page.getByRole('option').first()).not.toContainText('Done') // open work before finished work
+  await box.fill('insi')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('#main h1')).toHaveText('Insights')
+})
+
+test('goals and habits: create, link, log once per day, archive', async ({ app: page }) => {
+  await signIn(page, '#/goals')
+  await page.getByRole('button', { name: 'Goal', exact: true }).click()
+  const g = page.getByRole('dialog', { name: 'New goal' })
+  await expect(g.getByLabel('Goal', { exact: true })).toBeFocused()
+  await page.keyboard.type('E2E goal')
+  await g.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('article', { name: 'E2E goal' })).toContainText('No measure yet')
+  await page.getByRole('button', { name: 'Habit', exact: true }).click()
+  const h = page.getByRole('dialog', { name: 'New habit' })
+  await page.keyboard.type('E2E habit')
+  await h.getByRole('button', { name: 'Set weekdays' }).click()
+  await h.getByRole('button', { name: 'Save' }).click()
+  await expect(h.getByRole('alert')).toContainText('Pick at least one weekday')
+  await h.getByRole('button', { name: 'Wed' }).click()
+  await h.getByRole('button', { name: 'Save' }).click()
+  await go(page, '#/today')
+  const box = page.getByRole('checkbox', { name: 'E2E habit, today' })
+  await box.click()
+  await expect(box).toHaveAttribute('aria-checked', 'true')
+  const id = (await rows(page, 'habits')).find(r => r.name === 'E2E habit')!.id
+  await expect.poll(async () => (await rows(page, 'habit_logs')).filter(r => r.habit_id === id).length).toBe(1)
+  await box.click()
+  await expect.poll(async () => (await rows(page, 'habit_logs')).filter(r => r.habit_id === id).length).toBe(0)
+})
+
+test('a pasted schedule sets up subjects and classes, and pasting it again adds nothing', async ({ app: page }) => {
+  await signIn(page, '#/academics')
+  const paste = async () => {
+    await page.getByRole('button', { name: 'Paste schedule' }).click()
+    const dlg = page.getByRole('dialog', { name: 'Paste a class schedule' })
+    await dlg.getByLabel(/Your registration form/).fill('CE 411\tStructural Theory\t3\tMWF 7:00AM-8:00AM\tRM 301\nMATH 101 | Calculus | 4 | TTH 1:00-2:30 PM | LB 204')
+    await dlg.getByRole('button', { name: 'Add 2 subjects' }).click()
+    await expect(dlg).toBeHidden()
+  }
+  const count = async () => [(await rows(page, 'subjects')).length, (await rows(page, 'events')).length]
+  const before = await count()
+  await paste()
+  expect(await count()).toEqual([before[0] + 2, before[1] + 2])
+  const e = (await rows(page, 'events')).find(r => r.title === 'CE 411 class')!
+  expect(e).toMatchObject({ kind: 'class', location: 'RM 301', recurrence: { freq: 'weekly', byWeekday: [1, 3, 5] } })
+  await paste()
+  expect(await count()).toEqual([before[0] + 2, before[1] + 2])
+})
+
+test('insights match the known demo records', async ({ app: page }) => {
+  await signIn(page, '#/insights')
+  // Demo: 7 tasks finished in the last 30 days; 485 tracked minutes; 6 tasks with estimate and tracked time, median 1.33.
+  await expect(page.getByRole('region', { name: 'Tasks completed' }).locator('.big-num')).toHaveText('7')
+  await expect(page.getByRole('region', { name: 'Tracked focus' }).locator('.big-num')).toHaveText('8 h 5 min')
+  await expect(page.getByRole('region', { name: 'Finished on time' })).toContainText('6 of 8 deadlines')
+  await expect(page.locator('section', { has: page.getByRole('heading', { name: 'Estimates against real time' }) })).toContainText('1.33×')
+})
+
+test('leaving a form with changes asks first, inside the app', async ({ app: page }) => {
+  await signIn(page, '#/tasks')
+  await page.getByRole('button', { name: 'New task' }).click()
+  await page.keyboard.type('Half-written')
+  await page.keyboard.press('Escape')
+  const sure = page.getByRole('dialog', { name: 'Discard unsaved changes?' })
+  await expect(sure.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog', { name: 'New task' }).getByLabel('Title')).toHaveValue('Half-written')
+  await page.keyboard.press('Escape')
+  await sure.getByRole('button', { name: 'Discard' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})

@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/geist/wght.css' // self-hosted (CSP font-src 'self'), OFL-1.1
 import './styles/tokens.css'
 import './styles/app.css'
+import './styles/modules.css'
 import App from './app/App'
 import { AuthGate } from './app/Auth'
 import { applyLook, storedLook } from './app/prefs'
@@ -12,6 +13,7 @@ import { DataProvider, makeQueryClient } from './data/store'
 import { supabaseBackend } from './data/supabaseBackend'
 import { registerServiceWorker } from './app/pwa'
 import type { Backend } from './data/backend'
+import { ConfirmHost } from './ui/ui'
 
 applyLook(storedLook())
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyLook(storedLook()))
@@ -38,6 +40,7 @@ pickBackend().then(backend => {
     <StrictMode>
       <DataProvider backend={backend} client={makeQueryClient()}>
         <AuthGate>{() => <App />}</AuthGate>
+        <ConfirmHost />
       </DataProvider>
     </StrictMode>,
   )

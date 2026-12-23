@@ -10,7 +10,7 @@ export interface PlanSettings { plan_start: number; plan_end: number; default_es
 
 /** Merged busy time on a day, clipped to a window. Deadlines and finished items take no time. */
 export function busySlots(items: CalItem[], day: ISODate, win: Slot): Slot[] {
-  const raw = items.filter(i => !i.allDay && i.kind !== 'deadline' && !i.done && i.startMin !== undefined && i.endMin !== undefined)
+  const raw = items.filter(i => !i.allDay && i.kind !== 'deadline' && !i.done && !i.free && i.startMin !== undefined && i.endMin !== undefined)
     .map(i => { const shift = (Date.parse(day) - Date.parse(i.date)) / 60_000; return { start: i.startMin! - shift, end: i.endMin! - shift } }) // items that began the day before
     .map(s => ({ start: Math.max(win.start, s.start), end: Math.min(win.end, s.end) }))
     .filter(s => s.end > s.start).sort((a, b) => a.start - b.start)

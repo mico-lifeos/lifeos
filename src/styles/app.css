@@ -238,7 +238,7 @@ dialog.dialog[open]::backdrop { animation: fade var(--dur) var(--ease); }
 .dialog-head h2 { font: 600 1.0625rem/1.3 var(--font-display); letter-spacing: -.015em; }
 .dialog-head .icon-btn { margin-left: auto; }
 .dialog-body { padding: var(--s5); overflow-y: auto; display: grid; gap: var(--s4); }
-.dialog-foot { display: flex; gap: var(--s2); padding: var(--s3) var(--s5); border-top: 1px solid var(--line); align-items: center; flex-wrap: wrap; }
+.dialog-foot { display: flex; justify-content: flex-end; gap: var(--s2); padding: var(--s3) var(--s5); border-top: 1px solid var(--line); align-items: center; flex-wrap: wrap; }
 .dialog-foot .left { margin-right: auto; display: flex; gap: var(--s2); }
 .form-error { background: var(--red-soft); color: var(--red); border: 1px solid color-mix(in srgb, var(--red) 25%, transparent); border-radius: var(--r-sm);
   padding: var(--s2) var(--s3); font: var(--t-small); }

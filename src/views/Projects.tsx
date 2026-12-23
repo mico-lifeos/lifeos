@@ -3,26 +3,18 @@ import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
 import { useSettings, useTables, useWrite } from '../data/store'
 import { formatDate, relativeDay, today } from '../domain/dates'
 import { compareTasks, isOpen, safeUrl } from '../domain/tasks'
-import type { Link, Milestone, Priority, Project, ProjectStatus, Task } from '../domain/types'
+import { projectProgress } from '../domain/insights'
+import type { Link, Priority, Project, ProjectStatus } from '../domain/types'
 import { PRIORITY_LABEL } from '../domain/types'
 import { href, navigate } from '../app/router'
 import { TaskRow } from '../features/TaskRow'
 import { openTask } from '../features/editors'
-import { Card, CheckButton, Dialog, Empty, ErrorState, Field, Loading, PageHead, Progress, Segmented } from '../ui/ui'
+import { Card, CheckButton, Dialog, Empty, ErrorState, Field, Loading, PageHead, Progress, Segmented, ask } from '../ui/ui'
 import { toast } from '../ui/toast'
 import { useNow } from './useNow'
 
 const STATUS: [ProjectStatus, string][] = [['active', 'Active'], ['planned', 'Planned'], ['on_hold', 'On hold'], ['completed', 'Completed'], ['archived', 'Archived']]
 const STATUS_TONE: Record<ProjectStatus, string> = { active: 'tone-blue', planned: 'tone-gray', on_hold: 'tone-yellow', completed: 'tone-green', archived: 'tone-gray' }
-
-/** Progress from completion records: milestones when defined, otherwise tasks. */
-export function projectProgress(p: Project, milestones: Milestone[], tasks: Task[]): { pct: number; label: string } | null {
-  const ms = milestones.filter(m => m.project_id === p.id)
-  if (ms.length) { const d = ms.filter(m => m.completed_at).length; return { pct: (d / ms.length) * 100, label: `${d} of ${ms.length} milestones` } }
-  const ts = tasks.filter(t => t.project_id === p.id && !t.parent_id && t.status !== 'archived')
-  if (ts.length) { const d = ts.filter(t => t.status === 'completed').length; return { pct: (d / ts.length) * 100, label: `${d} of ${ts.length} tasks` } }
-  return null
-}
 
 export default function Projects() {
   const { data, ready, error, refetch } = useTables('projects', 'milestones', 'tasks', 'categories')
@@ -67,11 +59,11 @@ export default function Projects() {
 }
 
 function ProjectForm({ project, onClose }: { project?: Project; onClose: () => void }) {
-  const { data } = useTables('categories', 'subjects')
+  const { data } = useTables('categories', 'subjects', 'goals')
   const write = useWrite()
   const init = useMemo(() => ({
     name: project?.name ?? '', objective: project?.objective ?? '', description: project?.description ?? '', status: project?.status ?? 'active' as ProjectStatus,
-    priority: (project?.priority ?? 2) as Priority, deadline: project?.deadline ?? '', category: project?.category_id ?? '', subject: project?.subject_id ?? '',
+    priority: (project?.priority ?? 2) as Priority, deadline: project?.deadline ?? '', category: project?.category_id ?? '', subject: project?.subject_id ?? '', goal: project?.goal_id ?? '',
     links: (project?.links ?? []).map(l => (l.label ? `${l.label} | ${l.url}` : l.url)).join('\n'), notes: project?.notes ?? '',
   }), [project?.updated_at]) // eslint-disable-line react-hooks/exhaustive-deps
   const [f, setF] = useState(init)
@@ -91,7 +83,7 @@ function ProjectForm({ project, onClose }: { project?: Project; onClose: () => v
       links.push(a ? { label: a, url } : { url })
     }
     const row: Partial<Project> = { name: f.name.trim(), objective: f.objective.trim() || null, description: f.description.trim() || null, status: f.status,
-      priority: f.priority, deadline: f.deadline || null, category_id: f.category || null, subject_id: f.subject || null, links, notes: f.notes.trim() || null,
+      priority: f.priority, deadline: f.deadline || null, category_id: f.category || null, subject_id: f.subject || null, goal_id: f.goal || null, links, notes: f.notes.trim() || null,
       completed_at: f.status === 'completed' ? (project?.completed_at ?? new Date().toISOString()) : null }
     setBusy(true)
     const id = project?.id ?? crypto.randomUUID()
@@ -107,13 +99,14 @@ function ProjectForm({ project, onClose }: { project?: Project; onClose: () => v
       footer={<><button className="btn" type="button" onClick={onClose}>Cancel</button><button className="btn btn-primary" form="project-form" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></>}>
       <form id="project-form" className="form-grid" onSubmit={save} noValidate>
         {err && <p className="form-error full" role="alert">{err}</p>}
-        <Field label="Name" className="full"><input className="input" autoFocus value={f.name} onChange={e => up('name', e.target.value)} /></Field>
+        <Field label="Name" className="full"><input className="input" data-focus value={f.name} onChange={e => up('name', e.target.value)} /></Field>
         <Field label="Objective" className="full" hint="What does done look like?"><input className="input" value={f.objective} onChange={e => up('objective', e.target.value)} /></Field>
         <Field label="Status"><select className="select" value={f.status} onChange={e => up('status', e.target.value as ProjectStatus)}>{STATUS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>
         <Field label="Priority"><select className="select" value={f.priority} onChange={e => up('priority', Number(e.target.value) as Priority)}>{([4, 3, 2, 1, 0] as Priority[]).map(p => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}</select></Field>
         <Field label="Deadline"><input className="input" type="date" value={f.deadline} onChange={e => up('deadline', e.target.value)} /></Field>
         <Field label="Category"><select className="select" value={f.category} onChange={e => up('category', e.target.value)}><option value="">None</option>{data.categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
         <Field label="Subject (academic project)"><select className="select" value={f.subject} onChange={e => up('subject', e.target.value)}><option value="">None</option>{data.subjects.map(s => <option key={s.id} value={s.id}>{s.code ?? s.name}</option>)}</select></Field>
+        {data.goals.length > 0 && <Field label="Goal" hint="What this project moves forward."><select className="select" value={f.goal} onChange={e => up('goal', e.target.value)}><option value="">None</option>{data.goals.filter(g => g.status === 'active' || g.id === f.goal).map(g => <option key={g.id} value={g.id}>{g.title}</option>)}</select></Field>}
         <Field label="Description" className="full"><textarea className="textarea" value={f.description} onChange={e => up('description', e.target.value)} /></Field>
         <Field label="Links and resources" className="full" hint="One per line. Optional label: Drive | https://…"><textarea className="textarea" style={{ minHeight: 60 }} value={f.links} onChange={e => up('links', e.target.value)} /></Field>
         <Field label="Notes" className="full"><textarea className="textarea" value={f.notes} onChange={e => up('notes', e.target.value)} /></Field>
@@ -148,7 +141,7 @@ export function ProjectDetail({ id }: { id: string }) {
     if (await write.insert('milestones', [{ project_id: id, title: ms.trim(), sort_order: milestones.length + 1 }])) setMs('')
   }
   async function del() {
-    if (!confirm(`Delete project “${p!.name}”? Its milestones are deleted; its tasks are kept without a project.`)) return
+    if (!await ask({ title: `Delete “${p!.name}”?`, body: 'Its milestones are deleted. Its tasks are kept without a project. This cannot be undone.', confirm: 'Delete project', danger: true })) return
     if (await write.remove('projects', [id])) { toast({ message: 'Project deleted' }); navigate('/projects') }
   }
 

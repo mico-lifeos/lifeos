@@ -62,12 +62,14 @@ function clock(h: string, m: string | undefined, ap: string | undefined): string
 const minutesOf = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3))
 export const formatClock = (t: string) => { const h = Number(t.slice(0, 2)); return `${h % 12 || 12}:${t.slice(3)} ${h < 12 ? 'AM' : 'PM'}` }
 
-export function parseCapture(input: string, ctx: CaptureContext): Capture {
+/** `literal`: fragments the user asked to keep as plain text (removed chips). */
+export function parseCapture(input: string, ctx: CaptureContext, literal: string[] = []): Capture {
   const today = localDate(ctx.now, ctx.tz)
   const out: Capture = { kind: 'inbox', title: '', date: null, time: null, endTime: null, deadline: false, estimate: null, priority: null, recurrence: null,
     subject_id: null, project_id: null, category_id: null, requirement_type: null, spans: [], notes: [] }
   // Same length as the input at every step, so span positions stay valid. Recognised or quoted text is masked out.
   let rest = input.replace(/"[^"]*"/g, m => '\u0001'.repeat(m.length))
+  for (const l of literal) rest = rest.replace(l, () => '\u0001'.repeat(l.length))
   const take = (re: RegExp, field: CaptureField, use: (m: RegExpMatchArray) => string | null) => {
     const m = rest.match(re)
     if (!m || m.index === undefined) return false

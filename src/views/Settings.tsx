@@ -1,24 +1,26 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Download, Trash2, Upload } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useBackend, useSettings, useTables, useWrite } from '../data/store'
+import { useBackend, useSaveSettings, useSettings, useTables, useWrite } from '../data/store'
 import { storedAppearance } from '../app/prefs'
+import { platform } from '../platform'
 import { AppearanceSettings } from '../features/AppearanceSettings'
+import { CalendarSettings, ClaudeSettings, DeviceSettings } from '../features/SurfaceSettings'
 import { useSignOut } from '../app/Auth'
 import { today } from '../domain/dates'
 import { COLORS, PRIORITY_LABEL, TABLE_ORDER, type Color, type Priority, type TableName, type UserSettings } from '../domain/types'
-import { ASSESSMENT_COLUMNS, EVENT_COLUMNS, TASK_COLUMNS, applyImport, download, exportAll, planImport, toCSV, toICS, type ImportPlan } from '../data/portability'
-import { Card, Dialog, Field, Loading, PageHead, confirmTyped } from '../ui/ui'
+import { ASSESSMENT_COLUMNS, EVENT_COLUMNS, TASK_COLUMNS, applyImport, exportAll, planImport, toCSV, toICS, type ImportPlan } from '../data/portability'
+import { Card, Dialog, Field, Loading, PageHead, ask } from '../ui/ui'
 import { toast } from '../ui/toast'
 
 export default function Settings() {
   const settings = useSettings()
-  const write = useWrite()
+  const save_ = useSaveSettings()
   const backend = useBackend()
   const signOut = useSignOut()
   const { data, ready } = useTables('categories', 'tasks', 'events', 'assessments')
   const zones = useMemo(() => { try { return Intl.supportedValuesOf('timeZone') } catch { return ['Asia/Manila', 'UTC'] } }, [])
-  const init = useMemo(() => ({ ...settings, ladder: settings.review_ladder.join(', ') }), [settings.updated_at]) // eslint-disable-line react-hooks/exhaustive-deps
+  const init = useMemo(() => ({ ...settings, ladder: settings.review_ladder.join(', '), from: hhmm(settings.plan_start), to: hhmm(settings.plan_end), estimate: String(settings.default_estimate) }), [settings.updated_at]) // eslint-disable-line react-hooks/exhaustive-deps
   const [f, setF] = useState(init)
   const [err, setErr] = useState('')
   const [email, setEmail] = useState<string | null>(null)
@@ -30,11 +32,13 @@ export default function Settings() {
     e.preventDefault()
     const ladder = f.ladder.split(/[,\s]+/).filter(Boolean).map(Number)
     if (!ladder.length || ladder.some(n => !Number.isInteger(n) || n < 1 || n > 3650) || ladder.length > 12) return setErr('Review intervals: up to 12 whole numbers of days, e.g. 1, 3, 7, 14, 30.')
-    const row: Partial<UserSettings> = { display_name: f.display_name?.trim() || null, timezone: f.timezone, week_start: f.week_start, appearance: storedAppearance(), // synced copy of this device's appearance
+    const plan_start = mins(f.from), plan_end = f.to === '00:00' ? 1440 : mins(f.to), default_estimate = Number(f.estimate)
+    if (!(plan_end > plan_start)) return setErr('Planning hours must end after they start.')
+    if (!Number.isInteger(default_estimate) || default_estimate < 5 || default_estimate > 600) return setErr('The usual task length must be 5 to 600 minutes.')
+    const row: Partial<UserSettings> = { plan_start, plan_end, default_estimate, display_name: f.display_name?.trim() || null, timezone: f.timezone, week_start: f.week_start, appearance: storedAppearance(), // synced copy of this device's appearance
       default_calendar_view: f.default_calendar_view, default_priority: f.default_priority, review_ladder: ladder, reminders_enabled: f.reminders_enabled }
     setErr('')
-    const ok = settings.exists ? await write.update('user_settings', settings.user_id!, row) : await write.insert('user_settings', [row])
-    if (ok) toast({ message: 'Settings saved' })
+    if (await save_(row)) toast({ message: 'Settings saved' })
   }
 
   return (
@@ -54,9 +58,12 @@ export default function Settings() {
                 <option value="day">Day</option><option value="week">Week</option><option value="month">Month</option><option value="agenda">Agenda</option></select></Field>
               <Field label="Default task priority"><select className="select" value={f.default_priority} onChange={e => setF({ ...f, default_priority: Number(e.target.value) as Priority })}>
                 {([4, 3, 2, 1, 0] as Priority[]).map(p => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}</select></Field>
+              <Field label="Planning hours start" hint="“Plan my day” and free time stay within these hours."><input className="input" type="time" step={300} value={f.from} onChange={e => setF({ ...f, from: e.target.value })} /></Field>
+              <Field label="Planning hours end"><input className="input" type="time" step={300} value={f.to} onChange={e => setF({ ...f, to: e.target.value })} /></Field>
+              <Field label="Usual task length (minutes)" hint="Assumed when a task has no estimate."><input className="input" type="number" min={5} max={600} step={5} value={f.estimate} onChange={e => setF({ ...f, estimate: e.target.value })} /></Field>
               <Field label="Study review intervals (days)" hint="Used for spaced review of study topics."><input className="input" value={f.ladder} onChange={e => setF({ ...f, ladder: e.target.value })} /></Field>
               <label className="check full"><input type="checkbox" checked={f.reminders_enabled} onChange={e => setF({ ...f, reminders_enabled: e.target.checked })} />
-                In-app reminders: a notice 15 minutes before timed deadlines and events while LifeOS is open</label>
+                Reminders: a notice 15 minutes before timed deadlines and events while LifeOS is open</label>
               <button className="btn btn-primary" style={{ justifySelf: 'start' }}>Save preferences</button>
             </form>
           </Card>
@@ -68,24 +75,35 @@ export default function Settings() {
         </div>
         <div className="stack">
           <DataCard data={data} tz={settings.timezone} />
-          <Account email={email} onSignOut={signOut} />
+          <ClaudeSettings />
+          <CalendarSettings />
+          <DeviceSettings />
+          {backend.accounts && <Account email={email} onSignOut={signOut} />}
           <Card title="Privacy and security">
             <ul className="small" style={{ display: 'grid', gap: 6, listStyle: 'disc', paddingLeft: 18 }}>
-              <li>Your records are stored in your private database and protected by row-level security. Only the one authorized account can read or change them.</li>
+              {backend.kind === 'claude' ? <>
+                <li>Your records are stored in this artifact’s private database, on Claude’s servers under your account. Its rules let only you, the owner, read or change them, even if the page were shared.</li>
+                <li>Deleting the artifact deletes these records. Keep a backup.</li>
+                <li>This is separate from the LifeOS website. Move records between them with a JSON backup: import skips what is already there.</li>
+                <li>This device keeps display preferences, the calendars you picked and an unsent quick-capture draft.</li>
+              </> : <><li>Your records are stored in your private database and protected by row-level security. Only the one authorized account can read or change them.</li>
               <li>Public registration is disabled on the server. The app code is public; your data is not.</li>
               <li>This device keeps only display preferences (theme, appearance, motion, density, sidebar), an unsent quick-capture draft and a once-per-session flag for the Today entrance animation, for the current tab. Your records are not stored offline.</li>
-              <li>Signing out clears all cached records from this browser tab.</li>
+              <li>Signing out clears all cached records from this browser tab.</li></>}
               <li>Exports contain your personal data. Store them privately.</li>
             </ul>
           </Card>
           <Card title="About">
-            <dl className="kv"><dt>Version</dt><dd>{__APP_VERSION__}</dd><dt>Data</dt><dd>{backend.kind === 'memory' ? 'Demo data (this tab only)' : 'Synced database'}</dd></dl>
+            <dl className="kv"><dt>Version</dt><dd>{__APP_VERSION__}</dd><dt>Data</dt><dd>{{ memory: 'Sample data (not saved)', supabase: 'Synced database', claude: 'Private Claude storage, synced between your devices', linked: 'Synced database, through Claude' }[backend.kind]}</dd></dl>
           </Card>
         </div>
       </div>
     </>
   )
 }
+
+const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+const mins = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5))
 
 function Categories({ categories }: { categories: { id: string; name: string; color: Color; sort_order: number }[] }) {
   const write = useWrite()
@@ -105,7 +123,7 @@ function Categories({ categories }: { categories: { id: string; name: string; co
             <input className="input" aria-label={`Rename ${c.name}`} defaultValue={c.name} onBlur={e => e.target.value.trim() && e.target.value !== c.name && write.update('categories', c.id, { name: e.target.value.trim() })} />
             <select className="select" aria-label={`Color of ${c.name}`} style={{ width: 'auto' }} value={c.color} onChange={e => write.update('categories', c.id, { color: e.target.value as Color })}>
               {COLORS.map(x => <option key={x}>{x}</option>)}</select>
-            <button className="icon-btn sm" aria-label={`Delete category ${c.name}`} onClick={() => confirm(`Delete category ${c.name}? Items keep existing without a category.`) && write.remove('categories', [c.id])}><Trash2 size={15} /></button>
+            <button className="icon-btn sm" aria-label={`Delete category ${c.name}`} onClick={async () => { if (await ask({ title: `Delete ${c.name}?`, body: 'Its items stay, without a category.', confirm: 'Delete', danger: true })) await write.remove('categories', [c.id]) }}><Trash2 size={15} /></button>
           </li>
         ))}
       </ul>
@@ -129,7 +147,7 @@ function DataCard({ data, tz }: { data: { tasks: never[] | import('../domain/typ
 
   async function exportJson() {
     setBusy(true)
-    try { download(`lifeos-export-${d0}.json`, JSON.stringify(await exportAll(backend), null, 2), 'application/json'); toast({ message: 'Export downloaded. Keep it private.' }) }
+    try { if (await platform().save(`lifeos-export-${d0}.json`, JSON.stringify(await exportAll(backend), null, 2), 'application/json')) toast({ message: 'Backup saved. Keep it private.' }) }
     catch (e) { toast({ tone: 'error', message: `Export failed: ${e instanceof Error ? e.message : e}` }) }
     finally { setBusy(false) }
   }
@@ -147,10 +165,12 @@ function DataCard({ data, tz }: { data: { tasks: never[] | import('../domain/typ
   }
   async function apply() {
     if (!plan) return
-    if (mode === 'replace' && !confirmTyped('Replace ALL current LifeOS data with this file? A backup of the current data downloads first.', 'REPLACE')) return
+    if (mode === 'replace' && !await ask({ title: 'Replace all LifeOS data?', body: 'Every current record is deleted, then the file is restored. A backup of the current data is saved first.', confirm: 'Replace everything', danger: true, typed: 'REPLACE' })) return
     setBusy(true)
     try {
-      if (mode === 'replace') download(`lifeos-backup-before-restore-${d0}.json`, JSON.stringify(await exportAll(backend), null, 2), 'application/json')
+      if (mode === 'replace' && !await platform().save(`lifeos-backup-before-restore-${d0}.json`, JSON.stringify(await exportAll(backend), null, 2), 'application/json')) {
+        return toast({ tone: 'error', message: 'Nothing was replaced: the safety backup was not saved.' })
+      }
       const n = await applyImport(backend, plan, mode, existing)
       toast({ message: `Imported ${n} records.` })
       setPlan(null)
@@ -165,12 +185,12 @@ function DataCard({ data, tz }: { data: { tasks: never[] | import('../domain/typ
       <div style={{ display: 'grid', gap: 10 }}>
         <div className="row">
           <button className="btn btn-primary" onClick={exportJson} disabled={busy}><Download size={16} aria-hidden="true" />Full backup (JSON)</button>
-          <button className="btn" onClick={() => download(`lifeos-calendar-${d0}.ics`, toICS(data.events, data.tasks as never, tz), 'text/calendar')}>Calendar (ICS)</button>
+          <button className="btn" onClick={() => void platform().save(`lifeos-calendar-${d0}.ics`, toICS(data.events, data.tasks as never, tz), 'text/calendar')}>Calendar (ICS)</button>
         </div>
         <div className="row">
-          <button className="btn btn-sm" onClick={() => download(`lifeos-tasks-${d0}.csv`, toCSV(data.tasks as never, TASK_COLUMNS), 'text/csv')}>Tasks CSV</button>
-          <button className="btn btn-sm" onClick={() => download(`lifeos-events-${d0}.csv`, toCSV(data.events as never, EVENT_COLUMNS), 'text/csv')}>Events CSV</button>
-          <button className="btn btn-sm" onClick={() => download(`lifeos-grades-${d0}.csv`, toCSV(data.assessments as never, ASSESSMENT_COLUMNS), 'text/csv')}>Grades CSV</button>
+          <button className="btn btn-sm" onClick={() => void platform().save(`lifeos-tasks-${d0}.csv`, toCSV(data.tasks as never, TASK_COLUMNS), 'text/csv')}>Tasks CSV</button>
+          <button className="btn btn-sm" onClick={() => void platform().save(`lifeos-events-${d0}.csv`, toCSV(data.events as never, EVENT_COLUMNS), 'text/csv')}>Events CSV</button>
+          <button className="btn btn-sm" onClick={() => void platform().save(`lifeos-grades-${d0}.csv`, toCSV(data.assessments as never, ASSESSMENT_COLUMNS), 'text/csv')}>Grades CSV</button>
         </div>
         <hr style={{ border: 0, borderTop: '1px solid var(--line)', width: '100%' }} />
         <Field label="Restore from a LifeOS JSON backup" hint={mode === 'merge' ? 'Merge adds records that are not already here (matched by id) and skips the rest.' : 'Replace deletes all current records first, then restores the file.'}>

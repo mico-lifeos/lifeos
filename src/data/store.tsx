@@ -2,7 +2,7 @@
 // Writes are optimistic: the cache changes at once, the server confirms, and a failure rolls the cache back
 // with a visible error. Nothing is reported as saved until the server confirms it.
 // Updates carry the row's updated_at; a row changed on another device raises a conflict instead of overwriting.
-import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react'
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query'
 import { KEY, type TableName, type Tables, type UserSettings } from '../domain/types'
 import { DEFAULT_TZ } from '../domain/dates'
@@ -22,7 +22,17 @@ export function makeQueryClient() {
   })
 }
 
+// Changes that arrive from outside wait until this page's own writes to that table are done, so they cannot undo an optimistic edit.
+const busy = new Map<TableName, number>()
+const stale = new Set<TableName>()
+let refresh: (t: TableName) => void = () => {}
+const working = (t: TableName, n: 1 | -1) => { const v = (busy.get(t) ?? 0) + n; busy.set(t, v); if (!v && stale.delete(t)) refresh(t) }
+
 export function DataProvider({ backend, client, children }: { backend: Backend; client: QueryClient; children: ReactNode }) {
+  useEffect(() => {
+    refresh = t => void client.invalidateQueries({ queryKey: qk(t) })
+    return backend.onChange?.(t => { if (busy.get(t)) stale.add(t); else refresh(t) })
+  }, [backend, client])
   return <BackendCtx.Provider value={backend}><QueryClientProvider client={client}>{children}</QueryClientProvider></BackendCtx.Provider>
 }
 
@@ -57,7 +67,7 @@ export const useOnline = () => useSyncExternalStore(
 
 function describeError(e: unknown) {
   if (e instanceof TypeError || (e instanceof Error && /fetch|network/i.test(e.message))) return 'Could not reach the server. Your change was not saved.'
-  if (e instanceof Error) return `Not saved: ${e.message}`
+  if (e instanceof Error) return /not saved\.$/.test(e.message) ? e.message : `Not saved: ${e.message}`
   return 'Not saved.'
 }
 
@@ -78,13 +88,14 @@ export function useWrite() {
     const set = <T extends TableName>(t: T, rows: Row<T>[]) => { void qc.cancelQueries({ queryKey: qk(t) }); qc.setQueryData(qk(t), rows) }
     const keyOf = <T extends TableName>(t: T, r: Row<T>) => (r as unknown as Record<string, unknown>)[KEY[t]] as string
 
-    async function run<R>(op: () => Promise<R>, rollback: () => void, retry?: () => Promise<unknown>): Promise<R | null> {
+    async function run<R>(table: TableName, op: () => Promise<R>, rollback: () => void, retry?: () => Promise<unknown>): Promise<R | null> {
       if (!navigator.onLine) {
         rollback()
         toast({ tone: 'error', message: 'You are offline. This change was not saved.' })
         return null
       }
       setSync({ pending: sync.pending + 1 })
+      working(table, 1)
       try {
         const r = await op()
         setSync({ pending: sync.pending - 1, failed: false, lastSaved: Date.now() })
@@ -95,7 +106,7 @@ export function useWrite() {
         if (e instanceof ConflictError) throw e
         toast({ tone: 'error', message: describeError(e), action: retry ? { label: 'Retry', run: () => void retry() } : undefined })
         return null
-      }
+      } finally { setTimeout(() => working(table, -1)) } // after the caller has put the saved row in the cache
     }
 
     const api = {
@@ -107,7 +118,7 @@ export function useWrite() {
         const withIds = rows.map(r => ({ ...r, [KEY[table]]: (r as Record<string, unknown>)[KEY[table]] ?? own ?? crypto.randomUUID() })) as Partial<Row<T>>[]
         const before = get(table)
         set(table, [...before, ...withIds.map(r => ({ ...DEFAULTS[table], created_at: ts, updated_at: ts, ...r }) as Row<T>)])
-        const pending = run(() => backend.insert(table, withIds), () => set(table, get(table).filter(x => !withIds.some(w => keyOf(table, w as Row<T>) === keyOf(table, x)))),
+        const pending = run(table, () => backend.insert(table, withIds), () => set(table, get(table).filter(x => !withIds.some(w => keyOf(table, w as Row<T>) === keyOf(table, x)))),
           () => api.insert(table, withIds))
         for (const w of withIds) { const id = keyOf(table, w as Row<T>); track(`${table}:${id}`, pending.then(r => r?.find(s => keyOf(table, s) === id) ?? null, () => null)) }
         const saved = await pending
@@ -138,7 +149,7 @@ export function useWrite() {
             set(table, apply(get(table))) // keep this edit visible over the previous save
           }
           const expected = opts.force ? undefined : (prev as { updated_at?: string } | undefined)?.updated_at
-          result = await run(() => backend.update(table, key, patch, expected),
+          result = await run(table, () => backend.update(table, key, patch, expected),
             () => set(table, get(table).map(r => (keyOf(table, r) === key && prev ? prev : r))),
             () => api.update(table, key, patch, opts))
           if (result) { const saved = result; set(table, get(table).map(r => (keyOf(table, r) === key ? saved : r))) }
@@ -164,7 +175,7 @@ export function useWrite() {
       async remove<T extends TableName>(table: T, keys: string[]): Promise<boolean> {
         const before = get(table)
         set(table, before.filter(r => !keys.includes(keyOf(table, r))))
-        const ok = await run(() => backend.remove(table, keys).then(() => true), () => set(table, before), () => api.remove(table, keys))
+        const ok = await run(table, () => backend.remove(table, keys).then(() => true), () => set(table, before), () => api.remove(table, keys))
         if (ok) {
           set(table, get(table).filter(r => !keys.includes(keyOf(table, r)))) // a read during the delete may have brought rows back
           qc.invalidateQueries({ queryKey: ['table'] }) // cascades (subtasks, detail rows) and set-null links
@@ -177,7 +188,7 @@ export function useWrite() {
         const prev = get('tasks').find(t => t.id === taskId)
         const ts = new Date().toISOString()
         set('tasks', get('tasks').map(t => (t.id === taskId ? { ...t, status: 'completed', completed_at: ts } : t)))
-        const pending = run(() => backend.completeTask(taskId, next), () => set('tasks', get('tasks').map(t => (t.id === taskId && prev ? prev : t))), () => api.complete(taskId, next))
+        const pending = run('tasks', () => backend.completeTask(taskId, next), () => set('tasks', get('tasks').map(t => (t.id === taskId && prev ? prev : t))), () => api.complete(taskId, next))
         track(`tasks:${taskId}`, pending.then(r => r?.task ?? null, () => null))
         const r = await pending
         if (r) {
@@ -196,6 +207,12 @@ export const SETTINGS_DEFAULTS: UserSettings = {
   display_name: null, timezone: DEFAULT_TZ, week_start: 1, appearance: 'system', default_calendar_view: 'week', default_priority: 0,
   review_ladder: [1, 3, 7, 14, 30], reminders_enabled: true, plan_start: 480, plan_end: 1320, default_estimate: 45, today_layout: null,
   assistant_auto: [], created_at: '', updated_at: '',
+}
+/** Saves preferences; the first save creates the row. */
+export function useSaveSettings() {
+  const { exists, user_id } = useSettings()
+  const write = useWrite()
+  return async (row: Partial<UserSettings>) => !!(exists ? await write.update('user_settings', user_id!, row) : await write.insert('user_settings', [row]))
 }
 export function useSettings(): UserSettings & { exists: boolean } {
   const { data } = useTable('user_settings')

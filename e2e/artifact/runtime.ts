@@ -1,0 +1,75 @@
+// A stand-in for the Claude artifact runtime (contract 0.2.x), written from its published types and the behaviour measured in a real artifact:
+// database reads about 320 ms and writes about 350 ms there; confirm() answers false; outside requests are blocked.
+// It runs inside the page before LifeOS starts. Storage lives in localStorage so a reload behaves like reopening the artifact.
+export interface FakeOptions { owner?: boolean; without?: string[]; answers?: { text?: string; tools?: { name: string; input: unknown }[]; json?: unknown; error?: string }[]; calendar?: 'ok' | 'denied'; latency?: number }
+
+export function fakeRuntime(o: FakeOptions) {
+  const w = window as any
+  if (window === window.top && !w.__allowTop) return // only inside the artifact frame
+  w.confirm = () => false
+  w.prompt = () => null
+  const KEY = 'fake-claude-db', wait = (ms = o.latency ?? 15) => new Promise(r => setTimeout(r, ms))
+  const load = (): Record<string, any> => JSON.parse(localStorage.getItem(KEY) ?? '{}')
+  const subs = new Set<{ col: string; next: (s: any) => void }>()
+  const meta = { fromCache: false, hasPendingWrites: false }
+  const freeze = (x: any): any => { if (x && typeof x === 'object') { Object.values(x).forEach(freeze); Object.freeze(x) } return x }
+  const snap = (col: string) => { const db = load(); const docs = Object.keys(db).filter(p => p.startsWith(`${col}/`) && p.split('/').length === col.split('/').length + 1).sort().map(p => ({ id: p.split('/').pop(), exists: true, data: () => freeze(structuredClone(db[p])), metadata: meta })); return { docs, size: docs.length, empty: !docs.length, metadata: meta, docChanges: () => [] } }
+  const emit = (path: string) => { const col = path.split('/').slice(0, -1).join('/'); subs.forEach(s => s.col === col && setTimeout(() => s.next(snap(col)))) }
+  const check = (path: string, even: boolean) => { const n = path.split('/').length; if ((n % 2 === 0) !== even || !/^[\w\-.~:@+/]+$/.test(path)) throw new TypeError(`bad path ${path}`) }
+  const put = (path: string, data: any) => { const db = load(); if (data === undefined) delete db[path]; else db[path] = data; localStorage.setItem(KEY, JSON.stringify(db)); emit(path) }
+  w.__fake = {
+    writes: 0, calls: [] as string[], prompts: [] as string[], saved: [] as { filename: string; data: string }[], fail: '' as string,
+    /** Another device writes. */
+    remote: (path: string, data: any) => put(path, data), db: load,
+  }
+  const db = {
+    doc(path: string) {
+      check(path, true)
+      return {
+        async get() { await wait(); const d = load()[path]; return { id: path.split('/').pop(), exists: d !== undefined, data: () => freeze(d), metadata: meta } },
+        async set(data: any) {
+          await wait(); w.__fake.writes++
+          if (w.__fake.fail) throw { code: w.__fake.fail, message: 'simulated' }
+          const body = JSON.stringify(data)
+          if (Array.isArray(data) || body.length > 256 * 1024 || /:undefined/.test(body)) throw { code: 'invalid_argument', message: 'bad body' }
+          put(path, JSON.parse(body))
+        },
+        async delete() { await wait(); if (w.__fake.fail) throw { code: w.__fake.fail, message: 'simulated' }; put(path, undefined) },
+      }
+    },
+    collection(col: string) { check(col, false); return { onSnapshot(next: (s: any) => void) { const s = { col, next }; subs.add(s); wait().then(() => subs.has(s) && next(snap(col))); return () => subs.delete(s) } } },
+  }
+  const answers = [...(o.answers ?? [])]
+  const sample: any = async (input: any, opts: any = {}) => {
+    const prompt = typeof input === 'string' ? input : input.map((t: any) => `${t.role}: ${t.content}`).join('\n')
+    w.__fake.prompts.push(prompt)
+    if (opts.tools && opts.cache) throw { code: 'invalid_request', message: 'cache with tools' }
+    const a = answers.shift() ?? { text: 'No scripted answer.' }
+    await wait(30)
+    if (a.error) throw { code: a.error, message: a.error }
+    for (const t of a.tools ?? []) { const tool = (opts.tools ?? []).find((x: any) => x.name === t.name); w.__fake.calls.push(`${t.name}:${JSON.stringify(await tool.execute(t.input, { signal: new AbortController().signal }))}`) }
+    if (opts.signal?.aborted) throw { code: 'cancelled', message: '' }
+    opts.onText?.({ text: a.text ?? '', delta: a.text ?? '' })
+    return { text: a.text ?? '', truncated: false, modelTierApplied: 'default' }
+  }
+  sample.json = async (input: string) => { w.__fake.prompts.push(input); await wait(); const a = answers.shift(); if (!a || a.error) throw { code: a?.error ?? 'invalid_json', message: '' }; return a.json }
+  sample.limits = async () => ({ maxPromptBytes: 262144, tools: { maxCount: 16 } })
+  const caps: Record<string, any> = {
+    db, sample,
+    user: { isOwner: async () => o.owner ?? true, id: async () => 'u_test' },
+    downloads: { async save(r: any) { if (!/\.(json|csv|ics)$/.test(r.filename)) throw { code: 'rejected_extension', message: '' }; w.__fake.saved.push({ filename: r.filename, data: String(r.data) }); return { status: 'saved' } } },
+    desktop: { install: { state: async () => 'available', request: async () => 'installed' } },
+    mcp: {
+      async callTool(server: string, tool: string) { w.__fake.calls.push(`${server}/${tool}`); if (o.calendar === 'denied') throw { code: 'not_in_manifest', message: '' }; return { payload: { calendars: [{ id: 'primary', summary: 'Personal (test)' }] } } },
+      watchTool(server: string, tool: string, input: any, cb: (e: any) => void) {
+        w.__fake.calls.push(`${server}/${tool}`)
+        const day = input.startTime.slice(0, 10)
+        wait().then(() => cb({ type: 'data', result: { payload: { events: [
+          { id: 'g1', status: 'confirmed', summary: '<img src=x onerror=alert(1)> Dentist', htmlLink: 'javascript:alert(1)', start: { dateTime: `${day}T14:00:00+08:00` }, end: { dateTime: `${day}T15:30:00+08:00` } },
+          { id: 'g2', status: 'cancelled', summary: 'Cancelled thing', start: { date: day }, end: { date: day } }] } } }))
+        return () => {}
+      },
+    },
+  }
+  Object.defineProperty(w, 'claude', { value: Object.freeze({ use: async (n: string) => (o.without?.includes(n) ? null : caps[n] ? Object.freeze(caps[n]) : null) }) })
+}

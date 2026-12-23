@@ -3,6 +3,7 @@ import { KEY, type TableName } from '../domain/types'
 import { AuthError, ConflictError, type Backend, type CompleteResult, type Row, type Session } from './backend'
 
 const PAGE = 1000 // PostgREST max_rows default
+const ADDED: TableName[] = ['goals', 'habits', 'habit_logs', 'focus_sessions', 'activity']
 
 function fail(error: { message: string; code?: string } | null): never | void {
   if (!error) return
@@ -23,6 +24,7 @@ export function supabaseBackend(url: string, publishableKey: string): Backend {
 
   return {
     kind: 'supabase',
+    accounts: true,
     async getSession() {
       const { data, error } = await sb.auth.getSession()
       fail(error)
@@ -59,6 +61,8 @@ export function supabaseBackend(url: string, publishableKey: string): Backend {
       const out: Row<T>[] = []
       for (let offset = 0; ; offset += PAGE) {
         const { data, error } = await from(table).select('*').order(pk(table)).range(offset, offset + PAGE - 1)
+        // Tables added in 0.2.0 read as empty until their migration is applied, so a mistimed release never blocks the app.
+        if (error?.code === 'PGRST205' && ADDED.includes(table)) return out
         fail(error)
         out.push(...((data ?? []) as Row<T>[]))
         if (!data || data.length < PAGE) return out

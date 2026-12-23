@@ -73,30 +73,34 @@ describe('recurrence', () => {
 })
 
 describe('next task occurrence', () => {
-  const id = () => 'new-id'
   const now = at('2026-12-11T02:00:00Z') // 10:00 Manila, Fri 11 Dec
   it('advances a date-only deadline', () => {
-    const n = nextTaskOccurrence({ recurrence: { freq: 'weekly', interval: 1 }, due_date: '2026-12-11', due_at: null, scheduled_start: null, scheduled_end: null }, TZ, now, id)
-    expect(n).toEqual({ id: 'new-id', due_date: '2026-12-18' })
+    const n = nextTaskOccurrence({ recurrence: { freq: 'weekly', interval: 1 }, due_date: '2026-12-11', due_at: null, scheduled_start: null, scheduled_end: null }, TZ, now)
+    expect(n).toMatchObject({ due_date: '2026-12-18' })
   })
   it('keeps the local time of a timed deadline', () => {
-    const n = nextTaskOccurrence({ recurrence: { freq: 'daily', interval: 1 }, due_date: null, due_at: '2026-12-11T15:00:00Z', scheduled_start: null, scheduled_end: null }, TZ, now, id)
+    const n = nextTaskOccurrence({ recurrence: { freq: 'daily', interval: 1 }, due_date: null, due_at: '2026-12-11T15:00:00Z', scheduled_start: null, scheduled_end: null }, TZ, now)
     expect(n?.due_at).toBe('2026-12-12T15:00:00.000Z') // 23:00 Manila next day
   })
   it('moves a scheduled block by whole days and keeps its length', () => {
     const n = nextTaskOccurrence({ recurrence: { freq: 'daily', interval: 1 }, due_date: '2026-12-11', due_at: null,
-      scheduled_start: '2026-12-11T00:00:00Z', scheduled_end: '2026-12-11T01:30:00Z' }, TZ, now, id)
+      scheduled_start: '2026-12-11T00:00:00Z', scheduled_end: '2026-12-11T01:30:00Z' }, TZ, now)
     expect(n).toMatchObject({ due_date: '2026-12-12', scheduled_start: '2026-12-12T00:00:00.000Z', scheduled_end: '2026-12-12T01:30:00.000Z' })
   })
   it('skips missed occurrences when completed late', () => {
-    const n = nextTaskOccurrence({ recurrence: { freq: 'daily', interval: 1 }, due_date: '2026-12-01', due_at: null, scheduled_start: null, scheduled_end: null }, TZ, now, id)
+    const n = nextTaskOccurrence({ recurrence: { freq: 'daily', interval: 1 }, due_date: '2026-12-01', due_at: null, scheduled_start: null, scheduled_end: null }, TZ, now)
     expect(n?.due_date).toBe('2026-12-11')
   })
   it('stops at the end of the series', () => {
-    expect(nextTaskOccurrence({ recurrence: { freq: 'daily', interval: 1, until: '2026-12-11' }, due_date: '2026-12-11', due_at: null, scheduled_start: null, scheduled_end: null }, TZ, now, id)).toBeNull()
+    expect(nextTaskOccurrence({ recurrence: { freq: 'daily', interval: 1, until: '2026-12-11' }, due_date: '2026-12-11', due_at: null, scheduled_start: null, scheduled_end: null }, TZ, now)).toBeNull()
+  })
+  it('gives the same id on every device for the same series and date', () => {
+    const t = { id: 'a', series_id: null, recurrence: { freq: 'weekly' as const, interval: 1 }, due_date: '2026-12-11', due_at: null, scheduled_start: null, scheduled_end: null }
+    expect(nextTaskOccurrence(t, TZ, now)!.id).toBe(nextTaskOccurrence({ ...t, id: 'later-copy', series_id: 'a' }, TZ, now)!.id)
+    expect(nextTaskOccurrence(t, TZ, now)!.id).not.toBe(nextTaskOccurrence({ ...t, id: 'b' }, TZ, now)!.id)
   })
   it('returns null for non-recurring tasks', () => {
-    expect(nextTaskOccurrence({ recurrence: null, due_date: '2026-12-11', due_at: null, scheduled_start: null, scheduled_end: null }, TZ, now, id)).toBeNull()
+    expect(nextTaskOccurrence({ recurrence: null, due_date: '2026-12-11', due_at: null, scheduled_start: null, scheduled_end: null }, TZ, now)).toBeNull()
   })
 })
 

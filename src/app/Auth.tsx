@@ -2,7 +2,8 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { pendingWrites, useBackend } from '../data/store'
 import type { Session } from '../data/backend'
-import { Field, Loading } from '../ui/ui'
+import { session } from '../platform'
+import { Field, Loading, ask } from '../ui/ui'
 import { clearToasts } from '../ui/toast'
 
 type State =
@@ -15,11 +16,11 @@ export function useSignOut() {
   const backend = useBackend()
   const qc = useQueryClient()
   return async () => {
-    if (pendingWrites() > 0 && !confirm('A change is still being saved. Sign out anyway? It may be lost.')) return
+    if (pendingWrites() > 0 && !await ask({ title: 'Sign out now?', body: 'A change is still being saved and may be lost.', confirm: 'Sign out', danger: true })) return
     await backend.signOut()
     qc.clear()
     clearToasts()
-    sessionStorage.removeItem('lifeos.draft')
+    session.set('lifeos.draft', null)
     location.hash = ''
   }
 }

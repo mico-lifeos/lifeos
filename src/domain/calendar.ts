@@ -20,8 +20,12 @@ export interface CalItem {
   end?: string
   startMin?: number          // minutes from local midnight on `date`
   endMin?: number            // may exceed 1440 for items running past midnight
-  source: 'event' | 'task'
+  /** external = read-only from a connected calendar; never saved in LifeOS. */
+  source: 'event' | 'task' | 'external'
   sourceId: string
+  url?: string
+  /** Marked "free" in the connected calendar: shown, but not counted as busy. */
+  free?: boolean
   occurrence?: ISODate       // recurring event instance date
   recurring: boolean
   subjectId: string | null
@@ -93,7 +97,7 @@ export function taskItems(tasks: Task[], from: ISODate, to: ISODate, tz: string)
 
 /** Marks overlapping timed commitments and execution blocks on the same day. Deadlines never conflict. */
 export function markConflicts(items: CalItem[]): CalItem[] {
-  const timed = items.filter(i => !i.allDay && i.kind !== 'deadline' && !i.done && i.start && i.end)
+  const timed = items.filter(i => !i.allDay && i.kind !== 'deadline' && !i.done && !i.free && i.start && i.end)
     .sort((a, b) => a.start!.localeCompare(b.start!))
   const hit = new Set<string>()
   for (let i = 0; i < timed.length; i++) {

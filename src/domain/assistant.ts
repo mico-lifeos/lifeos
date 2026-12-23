@@ -3,7 +3,7 @@
 // whatever it says, the most it can cause is one of the reversible actions below, validated here.
 import { z } from 'zod'
 import { addDays, isISODate, localDate, zoned } from './dates'
-import { dueDay, isOpen } from './tasks'
+import { duplicates, isOpen } from './tasks'
 import type { Priority, Project, Subject, Task } from './types'
 
 const day = z.string().refine(isISODate, 'not a calendar date')
@@ -36,11 +36,6 @@ export const mayApply = (type: ActionType, allowed: string[]) => PREAUTHORISABLE
 export interface AssistantContext { tasks: Task[]; subjects: Subject[]; projects: Project[]; now: Date; tz: string }
 export interface Checked { action: Action; summary: string; warnings: string[]; task?: Task }
 export const MAX_ACTIONS = 20
-
-const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
-/** Open tasks with the same title (ignoring case and punctuation) and, when given, the same due day. */
-export const duplicates = (t: string, due: string | null, tasks: Task[], tz: string) =>
-  norm(t) ? tasks.filter(x => isOpen(x) && !x.parent_id && norm(x.title) === norm(t) && (!due || !dueDay(x, tz) || dueDay(x, tz) === due)) : []
 
 /** Validates raw model output. Bad entries are dropped with a reason; nothing is coerced into something the model did not say. */
 export function checkActions(raw: unknown, ctx: AssistantContext): { ok: Checked[]; rejected: string[] } {

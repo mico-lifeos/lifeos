@@ -15,7 +15,10 @@ const AUTH_STUB = `
   create table auth.users (id uuid primary key, email text);
   create function auth.uid() returns uuid language sql stable
     as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+  create function auth.jwt() returns jsonb language sql stable
+    as $$ select coalesce(nullif(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
   grant usage on schema auth to anon, authenticated;
+  grant execute on function auth.jwt() to anon, authenticated;
   grant execute on function auth.uid() to anon, authenticated;
   grant usage on schema public to anon, authenticated;
   -- Supabase grants everything on new public objects to the API roles by default; mirror that so revokes are really tested.
@@ -40,12 +43,13 @@ export async function createDb() {
 
 type Db = Awaited<ReturnType<typeof createDb>>
 
-/** Run statements as a given role/user inside one transaction, like a PostgREST request. */
-export async function as<T = Record<string, unknown>>(db: Db, who: string | 'anon', sql: string, params: unknown[] = []) {
+/** Run statements as a given role/user inside one transaction, like a PostgREST request. `client` adds the OAuth client_id claim. */
+export async function as<T = Record<string, unknown>>(db: Db, who: string | 'anon', sql: string, params: unknown[] = [], client?: string) {
   return db.transaction(async tx => {
     if (who === 'anon') await tx.exec(`set local role anon`)
     else {
       await tx.query(`select set_config('request.jwt.claim.sub', $1, true)`, [who])
+      if (client) await tx.query(`select set_config('request.jwt.claims', $1, true)`, [JSON.stringify({ sub: who, client_id: client })])
       await tx.exec(`set local role authenticated`)
     }
     return (await tx.query<T>(sql, params)).rows

@@ -13,6 +13,9 @@ const PATTERNS: [string, RegExp][] = [
   ['academics', /^\/academics$/],
   ['subject', /^\/academics\/subjects\/(?<id>[\w-]+)$/],
   ['review', /^\/review$/],
+  ['goals', /^\/goals$/],
+  ['insights', /^\/insights$/],
+  ['claude', /^\/claude$/],
   ['settings', /^\/settings$/],
 ]
 

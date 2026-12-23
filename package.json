@@ -1,15 +1,17 @@
 {
   "name": "lifeos",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite --port 5176 --strictPort",
     "build": "tsc -b && vite build",
+    "build:artifact": "tsc -b && vite build --mode artifact",
     "preview": "vite preview --port 4176 --strictPort",
     "typecheck": "tsc -b",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "test:artifact": "playwright test -c playwright.artifact.config.ts",
     "test:live": "vitest run tests/live",
     "test:live:ui": "playwright test -c playwright.live.config.ts",
     "scan": "node scripts/scan-private.mjs"

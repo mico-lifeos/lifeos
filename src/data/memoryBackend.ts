@@ -1,83 +1,36 @@
-// Development / end-to-end test backend with SYNTHETIC data only. Never included in a production build
-// (vite.config.ts refuses VITE_DATA_BACKEND=memory for production, and main.ts only imports it in that mode).
-// It mirrors the database contract the app relies on: defaults, updated_at conflict checks, cascades,
-// and idempotent complete_task. Data lives in sessionStorage so a page refresh keeps it within the tab.
+// Synthetic demo and end-to-end test backend: the shared document-store contract over sessionStorage.
+// The website's production build never includes it (vite.config.ts refuses VITE_DATA_BACKEND=memory, and main.tsx only imports it in that mode).
+// The Claude artifact uses it for "Try with sample data", in memory only.
 import { KEY, TABLE_ORDER, type TableName } from '../domain/types'
-import { AuthError, ConflictError, type Backend, type Row, type Session } from './backend'
-import { seed } from './demoSeed'
 import { DEFAULTS } from '../domain/defaults'
+import { AuthError, type Backend, type Session } from './backend'
+import { seed } from './demoSeed'
+import { docBackend, type Doc, type DocStore } from './docBackend'
 
 const STORE = 'lifeos-demo-db'
 const SESSION = 'lifeos-demo-session'
 const DEMO_USER = '00000000-0000-4000-8000-0000000000d0'
-type DB = { [T in TableName]: Row<T>[] }
 
-const now = () => new Date().toISOString()
-// Foreign keys the app depends on: [child table, column, parent table, on delete]
-const FKS: [TableName, string, TableName, 'cascade' | 'null'][] = [
-  ['subjects', 'term_id', 'terms', 'null'], ['grading_categories', 'subject_id', 'subjects', 'cascade'],
-  ['study_topics', 'subject_id', 'subjects', 'cascade'], ['projects', 'category_id', 'categories', 'null'],
-  ['projects', 'subject_id', 'subjects', 'null'], ['milestones', 'project_id', 'projects', 'cascade'],
-  ['tasks', 'category_id', 'categories', 'null'], ['tasks', 'project_id', 'projects', 'null'], ['tasks', 'subject_id', 'subjects', 'null'],
-  ['tasks', 'topic_id', 'study_topics', 'null'], ['tasks', 'parent_id', 'tasks', 'cascade'],
-  ['academic_requirements', 'task_id', 'tasks', 'cascade'], ['assessments', 'subject_id', 'subjects', 'cascade'],
-  ['assessments', 'category_id', 'grading_categories', 'null'], ['assessments', 'task_id', 'tasks', 'null'],
-  ['events', 'category_id', 'categories', 'null'], ['events', 'subject_id', 'subjects', 'null'],
-]
-
-export function memoryBackend(): Backend {
-  const empty = () => Object.fromEntries(TABLE_ORDER.map(t => [t, []])) as unknown as DB
-  const load = (): DB => {
-    const raw = sessionStorage.getItem(STORE)
-    if (raw) return { ...empty(), ...JSON.parse(raw) }
-    const db = empty()
-    for (const [t, rows] of Object.entries(seed(DEMO_USER))) (db as Record<string, unknown[]>)[t] = rows
-    return db
-  }
-  let db = load()
-  const save = () => sessionStorage.setItem(STORE, JSON.stringify(db))
+/** `sample`: no sign-in, nothing written to the browser, no simulated latency. */
+export function memoryBackend({ sample = false } = {}): Backend {
+  const db = new Map<TableName, Map<string, Doc>>()
+  const load = (rows: Record<string, unknown[]>) => TABLE_ORDER.forEach(t => db.set(t, new Map(((rows[t] ?? []) as Doc[]).map(r => [r[KEY[t]] as string, { ...DEFAULTS[t], ...r }]))))
+  const saved = sample ? null : sessionStorage.getItem(STORE)
+  load(saved ? JSON.parse(saved) : seed(DEMO_USER))
+  const save = () => { if (!sample) sessionStorage.setItem(STORE, JSON.stringify(Object.fromEntries([...db].map(([t, m]) => [t, [...m.values()]])))) }
   save()
+
   const listeners = new Set<(e: string, s: Session | null) => void>()
-  const session = (): Session | null => (sessionStorage.getItem(SESSION) ? { userId: DEMO_USER, email: 'demo@example.test' } : null)
+  const session = (): Session | null => (sample || sessionStorage.getItem(SESSION) ? { userId: DEMO_USER, email: sample ? null : 'demo@example.test' } : null)
   const params = new URLSearchParams(location.search)
-  const latency = () => new Promise(r => setTimeout(r, params.has('slow') ? 1200 : 60))
-  const failWrites = () => params.get('fail') === 'write' || sessionStorage.getItem('lifeos-demo-fail') === 'write'
-  const writeGuard = async () => {
-    await latency()
-    if (!navigator.onLine) throw new TypeError('Failed to fetch')
-    if (failWrites()) throw new Error('The server rejected the change (simulated failure).')
+  const latency = () => (sample ? Promise.resolve() : new Promise(r => setTimeout(r, params.has('slow') ? 1200 : 60)))
+  const store: DocStore = {
+    async read(t) { return db.get(t)! },
+    async put(t, k, row) { db.get(t)!.set(k, structuredClone(row)); save() },
+    async remove(t, k) { db.get(t)!.delete(k); save() },
   }
-
-  // Test hooks for end-to-end tests (demo backend only).
-  ;(window as unknown as { __lifeosDemo: object }).__lifeosDemo = {
-    /** Simulate another device editing a row. */
-    touch(table: TableName, key: string, patch: object) {
-      const row = (db[table] as unknown as Record<string, unknown>[]).find(r => r[KEY[table]] === key)
-      if (row) Object.assign(row, patch, { updated_at: now() })
-      save()
-    },
-    rows: (table: TableName) => structuredClone(db[table]),
-    /** Replay an auth event, e.g. the SIGNED_IN that supabase-js emits when a tab becomes visible again. */
-    emitAuth: (event: string) => listeners.forEach(l => l(event, session())),
-    /** Replace a table's rows (e.g. [] to simulate a brand-new account). */
-    setRows(table: TableName, rows: unknown[]) { (db as Record<string, unknown[]>)[table] = rows; save() },
-  }
-
-  function removeCascade(table: TableName, keys: Set<string>) {
-    ;(db as Record<string, unknown[]>)[table] = (db[table] as unknown as Record<string, unknown>[]).filter(r => !keys.has(r[KEY[table]] as string))
-    for (const [child, col, parent, mode] of FKS) {
-      if (parent !== table) continue
-      const rows = db[child] as unknown as Record<string, unknown>[]
-      if (mode === 'null') rows.forEach(r => { if (keys.has(r[col] as string)) { r[col] = null; r.updated_at = now() } })
-      else {
-        const gone = new Set(rows.filter(r => keys.has(r[col] as string)).map(r => r[KEY[child]] as string))
-        if (gone.size) removeCascade(child, gone)
-      }
-    }
-  }
-
-  return {
-    kind: 'memory',
+  const base = docBackend('memory', store, DEMO_USER, {
+    accounts: !sample,
     async getSession() { return session() },
     onAuthChange(cb) { listeners.add(cb); return () => listeners.delete(cb) },
     async signIn(email, password) {
@@ -89,56 +42,35 @@ export function memoryBackend(): Backend {
     async signOut() { sessionStorage.removeItem(SESSION); listeners.forEach(l => l('SIGNED_OUT', null)) },
     async sendPasswordReset() { await latency() },
     async updatePassword() { await latency() },
-    async isOwner() { await new Promise(r => setTimeout(r, 50)); return session() !== null }, // a real network round trip
-    async list(table) { await latency(); if (params.get('fail') === 'read') throw new Error('Could not reach the server (simulated).'); return structuredClone(db[table]) },
-    async insert<T extends TableName>(table: T, rows: Partial<Row<T>>[]) {
-      await writeGuard()
-      const out = rows.map(r => {
-        const supplied = (r as Record<string, unknown>).user_id
-        if (supplied !== undefined && supplied !== DEMO_USER) throw Object.assign(new Error('new row violates row-level security policy'), { code: '42501' })
-        const key = KEY[table]
-        const row = { ...DEFAULTS[table], [key]: crypto.randomUUID(), ...r, user_id: DEMO_USER, created_at: now(), updated_at: now() } as Row<T>
-        if ((db[table] as unknown as Record<string, unknown>[]).some(x => x[key] === (row as unknown as Record<string, unknown>)[key])) {
-          throw Object.assign(new Error('duplicate key value violates unique constraint'), { code: '23505' })
-        }
-        return row
-      })
-      ;(db[table] as Row<T>[]).push(...out)
+    async isOwner() { await new Promise(r => setTimeout(r, sample ? 0 : 50)); return session() !== null }, // a real network round trip
+  })
+  if (sample) return base
+
+  // Test hooks for end-to-end tests.
+  ;(window as unknown as { __lifeosDemo: object }).__lifeosDemo = {
+    /** Simulate another device editing a row. */
+    touch(table: TableName, key: string, patch: object) {
+      const row = db.get(table)!.get(key)
+      if (row) db.get(table)!.set(key, { ...row, ...patch, updated_at: new Date().toISOString() })
       save()
-      return structuredClone(out)
     },
-    async update<T extends TableName>(table: T, key: string, patch: Partial<Row<T>>, expected?: string) {
-      await writeGuard()
-      const row = (db[table] as unknown as Record<string, unknown>[]).find(r => r[KEY[table]] === key)
-      if (!row || (expected && row.updated_at !== expected)) throw new ConflictError(row ? structuredClone(row) : null)
-      const { user_id: _u, created_at: _c, ...safe } = patch as Record<string, unknown>
-      Object.assign(row, safe, { updated_at: now() })
-      save()
-      return structuredClone(row) as unknown as Row<T>
-    },
-    async remove(table, keys) { await writeGuard(); removeCascade(table, new Set(keys)); save() },
-    async completeTask(id, next) {
-      await writeGuard()
-      const t = db.tasks.find(r => r.id === id)
-      if (!t) throw new Error('task not found')
-      if (t.status === 'completed') return { task: structuredClone(t), next: null, changed: false }
-      Object.assign(t, { status: 'completed', completed_at: now(), updated_at: now(), series_id: t.recurrence ? (t.series_id ?? t.id) : t.series_id })
-      let n: Row<'tasks'> | null = null
-      if (t.recurrence && next) {
-        const nx = next as Record<string, string>
-        const day = nx.due_date ?? nx.due_at?.slice(0, 10)
-        const dup = db.tasks.some(r => r.series_id === t.series_id && (r.due_date ?? r.due_at?.slice(0, 10)) === day)
-        if (!dup) {
-          n = { ...t, ...DEFAULTS.tasks, kind: t.kind, title: t.title, notes: t.notes, priority: t.priority, category_id: t.category_id,
-            project_id: t.project_id, subject_id: t.subject_id, topic_id: t.topic_id, estimate_min: t.estimate_min, recurrence: t.recurrence,
-            series_id: t.series_id, links: t.links, sort_order: t.sort_order, id: nx.id ?? crypto.randomUUID(), status: 'todo',
-            due_date: nx.due_date ?? null, due_at: nx.due_at ?? null, scheduled_start: nx.scheduled_start ?? null,
-            scheduled_end: nx.scheduled_end ?? null, completed_at: null, created_at: now(), updated_at: now() }
-          db.tasks.push(n)
-        }
-      }
-      save()
-      return { task: structuredClone(t), next: n && structuredClone(n), changed: true, next_skipped: !!(t.recurrence && next && !n) }
-    },
+    rows: (table: TableName) => structuredClone([...db.get(table)!.values()]),
+    /** Replay an auth event, e.g. the SIGNED_IN that supabase-js emits when a tab becomes visible again. */
+    emitAuth: (event: string) => listeners.forEach(l => l(event, session())),
+    /** Replace a table's rows (e.g. [] to simulate a brand-new account). */
+    setRows(table: TableName, rows: Doc[]) { db.set(table, new Map(rows.map(r => [r[KEY[table]] as string, r]))); save() },
+  }
+  const guard = async () => {
+    await latency()
+    if (!navigator.onLine) throw new TypeError('Failed to fetch')
+    if (params.get('fail') === 'write' || sessionStorage.getItem('lifeos-demo-fail') === 'write') throw new Error('The server rejected the change (simulated failure).')
+  }
+  return {
+    ...base,
+    async list(t) { await latency(); if (params.get('fail') === 'read') throw new Error('Could not reach the server (simulated).'); return base.list(t) },
+    async insert(t, rows) { await guard(); return base.insert(t, rows) },
+    async update(t, k, patch, expected) { await guard(); return base.update(t, k, patch, expected) },
+    async remove(t, keys) { await guard(); return base.remove(t, keys) },
+    async completeTask(id, next) { await guard(); return base.completeTask(id, next) },
   }
 }

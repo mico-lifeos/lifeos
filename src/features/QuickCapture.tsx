@@ -1,81 +1,111 @@
-// Global fast capture (Ctrl/⌘+K, sidebar "New", mobile +). Enter saves; nothing typed is lost on failure.
-import { useEffect, useState, type FormEvent } from 'react'
-import { useSettings, useWrite } from '../data/store'
-import { today } from '../domain/dates'
-import { safeUrl } from '../domain/tasks'
-import type { InboxKind, Priority } from '../domain/types'
-import { Dialog, Field, Segmented } from '../ui/ui'
+// Global fast capture (Ctrl/⌘+K, sidebar "New", mobile +). One line of plain text; what was understood is shown before saving.
+// Enter saves, Shift+Enter starts another item. Nothing typed is lost on failure or when the window closes.
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { CalendarDays, Clock, Flag, FolderKanban, GraduationCap, Hourglass, Repeat, Tag, TriangleAlert } from 'lucide-react'
+import { useSettings, useTables, useWrite } from '../data/store'
+import { captureRows, type Capture, type CaptureField, type CaptureKind } from '../domain/capture'
+import { duplicates, safeUrl } from '../domain/tasks'
+import { session } from '../platform'
+import { Dialog, Segmented } from '../ui/ui'
 import { toast } from '../ui/toast'
 import { openEvent, openTask } from './editors'
+import { CaptureChips, useCaptureReader } from './QuickAdd'
 
-type Kind = 'inbox' | 'task' | 'event' | 'requirement'
-const DRAFT = 'lifeos.draft' // sessionStorage: unsent capture text only, cleared on save and sign-out
+const DRAFT = 'lifeos.draft' // unsent capture text only, for this tab; cleared on save and sign-out
+const KINDS: [CaptureKind, string][] = [['task', 'Task'], ['requirement', 'Requirement'], ['event', 'Event'], ['inbox', 'Inbox']]
+const ICON: Record<CaptureField, typeof Clock> = { date: CalendarDays, time: Clock, estimate: Hourglass, priority: Flag, repeat: Repeat, subject: GraduationCap, project: FolderKanban, category: Tag, kind: Tag }
 
 export function QuickCapture({ open, onClose }: { open: boolean; onClose: () => void }) {
   const write = useWrite()
-  const { timezone, default_priority } = useSettings()
-  const [kind, setKind] = useState<Kind>('inbox')
+  const { data } = useTables('subjects', 'tasks')
+  const { timezone: tz, default_priority } = useSettings()
   const [text, setText] = useState('')
-  const [due, setDue] = useState('')
-  const [priority, setPriority] = useState<Priority>(default_priority)
-  const [inboxKind, setInboxKind] = useState<InboxKind>('note')
+  const [kind, setKind] = useState<CaptureKind | null>(null) // null = follow what the text says
+  const [literal, setLiteral] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  useEffect(() => { if (open) { setText(sessionStorage.getItem(DRAFT) ?? ''); setError('') } }, [open])
-  useEffect(() => { if (open) { if (text) sessionStorage.setItem(DRAFT, text); else sessionStorage.removeItem(DRAFT) } }, [text, open])
+  useEffect(() => { if (open) { setText(session.get(DRAFT) ?? ''); setKind(null); setLiteral([]); setError('') } }, [open])
+  useEffect(() => { if (open) session.set(DRAFT, text || null) }, [text, open])
 
-  async function submit(e: FormEvent) {
-    e.preventDefault()
-    const value = text.trim()
-    if (!value) return setError('Type something to capture.')
-    if (kind === 'event') { close(); return openEvent(undefined, { title: value, start_date: null, start_at: null }) }
-    if (kind === 'requirement') { close(); return openTask(undefined, { title: value, kind: 'requirement', due_date: due || null }) }
-    setBusy(true); setError('')
-    const ok = kind === 'task'
-      ? await write.insert('tasks', [{ title: value.slice(0, 300), due_date: due || null, priority, status: 'todo' }])
-      : await write.insert('inbox_items', [{ content: value.slice(0, 10000), kind: safeUrl(value) ? 'url' : inboxKind, url: safeUrl(value) }])
-    setBusy(false)
-    if (!ok) return setError('Not saved. Your text is kept; try again.')
-    toast({ message: kind === 'task' ? 'Task added' : 'Captured to Inbox' })
-    sessionStorage.removeItem(DRAFT)
-    setText(''); setDue('')
-    onClose()
+  const lines = text.split('\n').map(l => l.trim()).filter(Boolean)
+  const many = lines.length > 1
+  const reader = useCaptureReader()
+  const read = (line: string) => reader(line, literal)
+  const cap = useMemo(() => reader(lines[0] ?? '', literal), [reader, text, literal]) // eslint-disable-line react-hooks/exhaustive-deps
+  const chosen = kind ?? cap.kind
+  const twin = !many && chosen !== 'event' ? duplicates(cap.title, cap.date, data.tasks, tz)[0] : undefined
+
+  async function save(line: string, c: Capture, as: CaptureKind): Promise<{ id: string; as: CaptureKind } | string | null> {
+    const r = captureRows(c, as, line, tz, default_priority, safeUrl)
+    if (typeof r === 'string') return r
+    const id = crypto.randomUUID()
+    if (!(await write.insert(r.table, [{ ...r.row, id }] as never))) return null
+    if (r.table === 'tasks' && r.requirement) await write.insert('academic_requirements', [{ task_id: id, ...r.requirement }])
+    return { id, as }
   }
-  const close = () => { sessionStorage.removeItem(DRAFT); setText(''); setDue(''); onClose() }
 
+  async function submit(e?: FormEvent) {
+    e?.preventDefault()
+    if (busy) return
+    if (!lines.length) return setError('Type something to capture.')
+    setBusy(true); setError('')
+    const left: string[] = []
+    let last: { id: string; as: CaptureKind } | null = null, problem = ''
+    for (const line of lines) {
+      const c = many ? read(line) : cap
+      const r = await save(line, c, kind ?? c.kind)
+      if (r && typeof r === 'object') last = r
+      else { left.push(line); problem = r ?? 'Not saved. Your text is kept; try again.' }
+    }
+    setBusy(false)
+    if (left.length) { setText(left.join('\n')); return setError(left.length < lines.length ? `${lines.length - left.length} saved. ${problem}` : problem) }
+    const done = last!
+    toast(many ? { message: `${lines.length} items added` } : {
+      message: { task: 'Task added', requirement: 'Requirement added', event: 'Event added', inbox: 'Captured to Inbox' }[done.as],
+      action: done.as === 'inbox' ? undefined : { label: 'Edit', run: () => (done.as === 'event' ? openEvent(done.id) : openTask(done.id)) },
+    })
+    finish()
+  }
+  const finish = () => { session.set(DRAFT, null); setText(''); onClose() }
+
+  /** Hands what was understood to the full editor, unsaved. */
+  function details() {
+    const as = chosen === 'inbox' ? 'task' : chosen
+    const r = captureRows(cap, as, lines[0] ?? '', tz, default_priority, safeUrl)
+    finish()
+    if (typeof r === 'string' || r.table === 'inbox_items') return as === 'event' ? openEvent(undefined, { title: cap.title }) : openTask(undefined, { title: cap.title })
+    if (r.table === 'events') openEvent(undefined, r.row)
+    else openTask(undefined, { ...r.row, ...r.requirement })
+  }
+
+  const example = data.subjects.find(s => s.code && !s.archived)?.code?.replace(/\s+/g, '') ?? 'CE411'
   return (
     <Dialog open={open} onClose={onClose} title="Quick capture" footer={<>
-      <span className="small muted left">Enter to save</span>
-      <button type="button" className="btn" onClick={onClose}>Cancel</button>
-      <button type="submit" form="capture" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : kind === 'event' || kind === 'requirement' ? 'Continue' : 'Save'}</button>
+      <span className="small muted left">{many ? 'One item per line' : 'Enter to save'}</span>
+      {!many && <button type="button" className="btn" onClick={details} disabled={!lines.length}>More details</button>}
+      <button type="submit" form="capture" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : many ? `Add ${lines.length} items` : 'Save'}</button>
     </>}>
-      <form id="capture" onSubmit={submit} style={{ display: 'grid', gap: 16 }}>
-        <Segmented label="Capture as" value={kind} onChange={setKind}
-          options={[['inbox', 'Inbox'], ['task', 'Task'], ['requirement', 'Requirement'], ['event', 'Event']]} />
+      <form id="capture" onSubmit={submit} className="capture">
         {error && <p className="form-error" role="alert">{error}</p>}
-        <Field label={kind === 'inbox' ? 'Note, idea or link' : 'Title'}>
-          <input className="input" autoFocus value={text} onChange={e => setText(e.target.value)} placeholder={kind === 'inbox' ? 'Anything on your mind…' : ''} />
-        </Field>
-        {kind === 'inbox' && (
-          <Field label="Kind">
-            <select className="select" value={inboxKind} onChange={e => setInboxKind(e.target.value as InboxKind)}>
-              {[['note', 'Note'], ['task', 'Task'], ['idea', 'Idea'], ['url', 'Link'], ['academic', 'Academic'], ['project', 'Project'], ['reminder', 'Reminder']]
-                .map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-            </select>
-          </Field>
-        )}
-        {(kind === 'task' || kind === 'requirement') && (
-          <div className="form-grid">
-            <Field label="Due date (optional)"><input className="input" type="date" value={due} onChange={e => setDue(e.target.value)} /></Field>
-            {kind === 'task' && <Field label="Priority">
-              <select className="select" value={priority} onChange={e => setPriority(Number(e.target.value) as Priority)}>
-                <option value={4}>Urgent</option><option value={3}>High</option><option value={2}>Medium</option><option value={1}>Low</option><option value={0}>No priority</option>
-              </select>
-            </Field>}
+        <textarea className="textarea capture-text" data-focus rows={Math.min(8, Math.max(1, text.split('\n').length))} value={text} aria-label="What is on your mind?"
+          placeholder={`Quiz 3 #${example} fri 9am p1`} onChange={e => { setText(e.target.value); setError('') }}
+          onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submit() } }} />
+        {many ? (
+          <ul className="capture-many" aria-label="Items to add">
+            {lines.slice(0, 12).map((l, i) => { const c = read(l); return <li key={i}><span className="badge">{KINDS.find(k => k[0] === (kind ?? c.kind))![1]}</span> <span>{c.title || l}</span> <span className="muted small">{c.spans.map(s => s.label).join(' · ')}</span></li> })}
+            {lines.length > 12 && <li className="muted small">and {lines.length - 12} more</li>}
+          </ul>
+        ) : (
+          <div className="capture-read" aria-live="polite">
+            <CaptureChips capture={cap} text={lines[0] ?? ''} icons={ICON} onKeep={raw => setLiteral(l => [...l, raw])} />
+            {!cap.spans.length && <span className="small muted">Add a day, time, <code>45m</code>, <code>p1</code> to <code>p4</code>, <code>#subject</code> or <code>every mon</code>. The rest becomes the title.</span>}
           </div>
         )}
-        {kind === 'task' && <div className="row"><button type="button" className="btn btn-sm btn-ghost" onClick={() => setDue(today(timezone))}>Due today</button></div>}
+        <Segmented label="Save as" value={many ? kind ?? ('' as CaptureKind) : chosen} onChange={setKind} options={KINDS} />
+        {!many && cap.notes.map(n => <p key={n} className="small muted">{n}</p>)}
+        {twin && <p className="note warn capture-twin" role="status"><TriangleAlert size={15} aria-hidden="true" /><span>You already have “{twin.title}” open.</span>
+          <button type="button" className="btn btn-sm" onClick={() => { finish(); openTask(twin.id) }}>Open it</button></p>}
       </form>
     </Dialog>
   )

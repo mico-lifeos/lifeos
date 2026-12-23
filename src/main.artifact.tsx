@@ -1,0 +1,49 @@
+// Entry for LifeOS as a private Claude artifact: same app, stored in the artifact's own database, no sign-in screen.
+import { StrictMode, type ReactNode } from 'react'
+import { createRoot } from 'react-dom/client'
+import '@fontsource-variable/geist/wght.css'
+import './styles/tokens.css'
+import './styles/app.css'
+import './styles/modules.css'
+import App from './app/App'
+import { AuthGate } from './app/Auth'
+import { applyLook, storedLook } from './app/prefs'
+import { connectHost } from './claude/runtime'
+import { claudeStore } from './data/claudeStore'
+import { docBackend } from './data/docBackend'
+import { DataProvider, makeQueryClient } from './data/store'
+import type { Backend } from './data/backend'
+import { session } from './platform'
+import { ConfirmHost, Loading } from './ui/ui'
+
+const relook = () => applyLook(storedLook())
+relook()
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', relook)
+new MutationObserver(relook).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] }) // the viewer's theme
+
+const root = createRoot(document.getElementById('root')!)
+const show = (n: ReactNode) => root.render(<StrictMode>{n}</StrictMode>)
+const SAMPLE = 'lifeos.sample'
+const startSample = () => { session.set(SAMPLE, '1'); location.reload() }
+
+function Message({ title, children, retry }: { title: string; children: ReactNode; retry?: boolean }) {
+  return <main className="auth"><div className="card auth-card" role="alert"><div className="brand"><span className="brand-mark" aria-hidden="true" /><span>LifeOS</span></div>
+    <h1 className="small" style={{ textAlign: 'center', fontWeight: 600 }}>{title}</h1><p className="small muted">{children}</p>
+    {retry && <button className="btn btn-primary" onClick={() => location.reload()}>Try again</button>}<button className="btn btn-ghost" onClick={startSample}>Look around with sample data</button></div></main>
+}
+
+async function boot() {
+  show(<div className="auth"><Loading label="Opening LifeOS" /></div>)
+  const host = await connectHost(() => dispatchEvent(new Event('lifeos:capture')))
+  let backend: Backend
+  if (session.get(SAMPLE)) backend = (await import('./data/memoryBackend')).memoryBackend({ sample: true })
+  else if (!host.db) return show(<Message title="Storage is not available here" retry>Open LifeOS on claude.ai in a browser or in Claude Desktop while signed in. This view cannot save data, so nothing is shown.</Message>)
+  else if (!host.isOwner) return show(<Message title="This LifeOS belongs to someone else">Its records are private to its owner. You can still look around with made-up data.</Message>)
+  else {
+    const owner = { userId: 'owner', email: null }
+    const none = async () => { throw new Error('There is no separate LifeOS account inside Claude.') }
+    backend = docBackend('claude', claudeStore(host.db), owner.userId, { accounts: false, getSession: async () => owner, onAuthChange: () => () => {}, isOwner: async () => true, signIn: none, signOut: none, sendPasswordReset: none, updatePassword: none })
+  }
+  show(<DataProvider backend={backend} client={makeQueryClient()}><AuthGate>{() => <App />}</AuthGate><ConfirmHost /></DataProvider>)
+}
+boot().catch(() => show(<Message title="LifeOS could not start" retry>Reload the page. Your data is safe: nothing was changed.</Message>))

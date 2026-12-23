@@ -12,7 +12,10 @@ export interface CompleteResult { task: Tables['tasks']; next: Tables['tasks'] |
 export interface Session { userId: string; email: string | null }
 
 export interface Backend {
-  readonly kind: 'supabase' | 'memory'
+  /** supabase = website; memory = synthetic demo; claude = the artifact's own database; linked = the artifact reading and writing Supabase through the connector. */
+  readonly kind: 'supabase' | 'memory' | 'claude' | 'linked'
+  /** False where the host already knows who the viewer is (Claude artifact): no sign-in, sign-out or password screens. */
+  readonly accounts: boolean
   // auth
   getSession(): Promise<Session | null>
   onAuthChange(cb: (event: string, s: Session | null) => void): () => void
@@ -28,4 +31,6 @@ export interface Backend {
   update<T extends TableName>(table: T, key: string, patch: Partial<Row<T>>, expectedUpdatedAt?: string): Promise<Row<T>>
   remove<T extends TableName>(table: T, keys: string[]): Promise<void>
   completeTask(id: string, next: object | null): Promise<CompleteResult>
+  /** Calls back when a table changed outside this page. Backends without it are polled. */
+  onChange?(cb: (table: TableName) => void): () => void
 }
