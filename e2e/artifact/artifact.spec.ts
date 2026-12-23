@@ -71,6 +71,11 @@ test('only the owner sees data; a view without storage says so', async ({ page }
   await expect((await inner(p2)).getByText('Sample data. Nothing you do here is saved.')).toBeVisible()
 })
 
+test('opens at once even when optional features never answer', async ({ page }) => {
+  const f = await open(page, { silent: ['sample', 'mcp', 'downloads', 'desktop'] })
+  await expect(f.getByRole('heading', { name: 'Set up LifeOS' })).toBeVisible({ timeout: 4000 })
+})
+
 test('works without Claude, connectors, downloads or desktop features', async ({ page }) => {
   const f = await open(page, { without: ['sample', 'mcp', 'downloads', 'desktop'] })
   await expect(f.getByRole('heading', { name: 'Set up LifeOS' })).toBeVisible()

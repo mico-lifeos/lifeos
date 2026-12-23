@@ -35,7 +35,8 @@ function Message({ title, children, retry }: { title: string; children: ReactNod
 
 async function boot() {
   show(<div className="auth"><Loading label="Opening LifeOS" /></div>)
-  const host = await connectHost(() => dispatchEvent(new Event('lifeos:capture')))
+  const slow = setTimeout(() => show(<Message title="Still waiting for Claude" retry>Claude has not opened LifeOS’s storage yet. It keeps trying; check your connection if this stays.</Message>), 12_000)
+  const host = await connectHost(() => dispatchEvent(new Event('lifeos:capture'))).finally(() => clearTimeout(slow))
   let backend: Backend
   if (session.get(SAMPLE)) backend = (await import('./data/memoryBackend')).memoryBackend({ sample: true })
   else if (!host.db) return show(<Message title="Storage is not available here" retry>Open LifeOS on claude.ai in a browser or in Claude Desktop while signed in. This view cannot save data, so nothing is shown.</Message>)

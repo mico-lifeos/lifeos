@@ -12,23 +12,32 @@ const use: Use = name => { const c = (window as any).claude; return c?.use ? c.u
 
 export interface Host { db: ClaudeDb | null; isOwner: boolean; mode: 'linked' | 'local' }
 
+/** Waits only for storage and ownership. A capability that a view lacks can take a minute to say so; its feature appears if and when it answers. */
 export async function connectHost(onCapture: () => void): Promise<Host> {
-  const [db, user, sample, mcp, downloads, desktop] = await Promise.all(['db', 'user', 'sample', 'mcp', 'downloads', 'desktop'].map(use))
+  const downloads = use('downloads'), desktop = use('desktop'), mcp = use('mcp')
   setPlatform({
     surface: 'claude',
-    async save(filename, data) { if (!downloads) throw new Error('this view cannot save files. Open LifeOS on claude.ai or in Claude Desktop.')
-      try { return (await downloads.save({ filename, data })).status === 'saved' } catch (e: any) { if (e?.code === 'declined') return false; throw new Error(e?.message ?? 'the file could not be saved') } },
-    ask: sample ? await makeAsk(sample) : null,
-    calendar: mcp ? makeCalendar(mcp) : null,
-    desktop: desktop ? await makeDesktop(desktop, onCapture) : null,
-    async notify(body) { if (!desktop?.notification || !parts().includes('notifications')) return false; try { await desktop.notification.show({ body: body.slice(0, 300) }); return true } catch { return false } },
+    async save(filename, data) {
+      const d = await downloads
+      if (!d) throw new Error('this view cannot save files. Open LifeOS on claude.ai or in Claude Desktop.')
+      try { return (await d.save({ filename, data })).status === 'saved' } catch (e: any) { if (e?.code === 'declined') return false; throw new Error(e?.message ?? 'the file could not be saved') }
+    },
+    async notify(body) { const d = await desktop; if (!d?.notification || !parts().includes('notifications')) return false; try { await d.notification.show({ body: body.slice(0, 300) }); return true } catch { return false } },
   })
+  void use('sample').then(async s => { if (s) setPlatform({ ask: await makeAsk(s) }) })
+  void mcp.then(m => { if (m) setPlatform({ calendar: makeCalendar(m) }) })
+  void desktop.then(async d => { if (d) setPlatform({ desktop: await makeDesktop(d, onCapture) }) })
+  const [db, user] = await Promise.all([use('db'), use('user')])
   const isOwner = user ? await user.isOwner() === true : false
   if (!db || !isOwner) return { db, isOwner, mode: 'local' }
-  const call = mcp ? await makeLink(mcp) : null
-  if (call) setPlatform({ link: { call, use: async mode => { await db.doc('meta/source').set({ mode, at: new Date().toISOString() }) } } })
+  const link = mcp.then(async m => { // only once the LifeOS connector is declared and set up
+    const call = m ? await makeLink(m) : null
+    if (call) setPlatform({ link: { call, use: async mode => { await db.doc('meta/source').set({ mode, at: new Date().toISOString() }) } } })
+  })
   const source = await db.doc('meta/source').get()
-  return { db, isOwner, mode: source.exists && source.data().mode === 'linked' ? 'linked' : 'local' }
+  const mode = source.exists && source.data().mode === 'linked' ? 'linked' as const : 'local' as const
+  if (mode === 'linked') await link
+  return { db, isOwner, mode }
 }
 
 // ---------------------------------------------------------------- the website's database, through the LifeOS connector

@@ -1,7 +1,7 @@
 // A stand-in for the Claude artifact runtime (contract 0.2.x), written from its published types and the behaviour measured in a real artifact:
 // database reads about 320 ms and writes about 350 ms there; confirm() answers false; outside requests are blocked.
 // It runs inside the page before LifeOS starts. Storage lives in localStorage so a reload behaves like reopening the artifact.
-export interface FakeOptions { owner?: boolean; without?: string[]; answers?: { text?: string; tools?: { name: string; input: unknown }[]; json?: unknown; error?: string }[]; calendar?: 'ok' | 'denied'; latency?: number; /** Rows of the website's database behind the LifeOS connector. */ website?: Record<string, any[]> }
+export interface FakeOptions { owner?: boolean; without?: string[]; /** Capabilities that never answer. */ silent?: string[]; answers?: { text?: string; tools?: { name: string; input: unknown }[]; json?: unknown; error?: string }[]; calendar?: 'ok' | 'denied'; latency?: number; /** Rows of the website's database behind the LifeOS connector. */ website?: Record<string, any[]> }
 
 export function fakeRuntime(o: FakeOptions) {
   const w = window as any
@@ -85,5 +85,5 @@ export function fakeRuntime(o: FakeOptions) {
       },
     },
   }
-  Object.defineProperty(w, 'claude', { value: Object.freeze({ use: async (n: string) => (o.without?.includes(n) ? null : caps[n] ? Object.freeze(caps[n]) : null) }) })
+  Object.defineProperty(w, 'claude', { value: Object.freeze({ use: async (n: string) => { if (o.silent?.includes(n)) return new Promise(() => {}); return o.without?.includes(n) ? null : caps[n] ? Object.freeze(caps[n]) : null } }) })
 }
