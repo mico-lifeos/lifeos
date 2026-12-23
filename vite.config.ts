@@ -1,7 +1,7 @@
 /// <reference types="vitest/config" />
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }
@@ -17,6 +17,9 @@ function stampServiceWorker(): Plugin {
     closeBundle() {
       const f = resolve(out, 'sw.js')
       writeFileSync(f, readFileSync(f, 'utf8').replace('__BUILD_ID__', BUILD_ID))
+      // A real page at the address Supabase's OAuth server sends the browser to (GitHub Pages has no rewrites).
+      mkdirSync(resolve(out, 'oauth/consent'), { recursive: true })
+      copyFileSync(resolve(out, 'index.html'), resolve(out, 'oauth/consent/index.html'))
     },
   }
 }
@@ -64,7 +67,7 @@ export default defineConfig(({ mode, command }) => {
     // Shell = React + supabase-js (~570 kB raw); every page except Today/Tasks is lazy-loaded.
     chunkSizeWarningLimit: 650, target: 'es2022', sourcemap: false },
     test: {
-      include: ['src/**/*.test.ts', 'tests/db/**/*.test.ts', 'tests/live/**/*.test.ts'],
+      include: ['src/**/*.test.ts', 'tests/db/**/*.test.ts', 'tests/contract/**/*.test.ts', 'tests/connector/**/*.test.ts', 'tests/live/**/*.test.ts'],
       environment: 'node',
       testTimeout: 20_000,
     },

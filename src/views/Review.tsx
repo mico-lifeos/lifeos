@@ -77,12 +77,12 @@ export default function Review() {
       </PageHead>
 
       <div className="summary" aria-label="Week in numbers">
-        <span className="badge tone-green">{v.completed.length} tasks completed</span>
-        <span className="badge tone-green">{v.milestones.length} milestones reached</span>
+        <span className="badge tone-green">{v.completed.length} task{v.completed.length === 1 ? '' : 's'} completed</span>
+        <span className="badge tone-green">{v.milestones.length} milestone{v.milestones.length === 1 ? '' : 's'} reached</span>
         {v.onTime.total > 0 && <span className="badge">{v.onTime.met} of {v.onTime.total} deadlines met</span>}
         {v.focus > 0 && <span className="badge">{minutesLabel(v.focus)} of tracked focus</span>}
         {v.habits.planned > 0 && <span className="badge">Habits {v.habits.done} of {v.habits.planned}</span>}
-        <span className="badge">{v.study.length} study sessions · {v.reviewed.length} topic reviews</span>
+        <span className="badge">{v.study.length} study session{v.study.length === 1 ? '' : 's'} · {v.reviewed.length} topic review{v.reviewed.length === 1 ? '' : 's'}</span>
         <span className={`badge ${v.overdue.length ? 'tone-red' : ''}`}>{v.overdue.length} overdue now</span>
         <span className={`badge ${v.inbox.length ? 'tone-orange' : ''}`}>{v.inbox.length} in inbox</span>
       </div>
@@ -93,7 +93,7 @@ export default function Review() {
       <div className="grid-2">
         <div className="stack">
           <Card title="1. Clear the inbox" count={v.inbox.length}>
-            {v.inbox.length ? <p className="small">{v.inbox.length} item(s) still to process. <a href={href('/inbox')}>Open Inbox</a></p> : <p className="small muted">Inbox is empty.</p>}
+            {v.inbox.length ? <p className="small">{v.inbox.length} item{v.inbox.length === 1 ? '' : 's'} still to process. <a href={href('/inbox')}>Open Inbox</a></p> : <p className="small muted">Inbox is empty.</p>}
           </Card>
           <Card title="2. Deal with overdue work" count={v.overdue.length} actions={v.overdue.length > 1 && <Reschedule tasks={v.overdue} label="Move all overdue tasks" />}>
             {v.overdue.length ? <ul className="list">{v.overdue.map(t => <TaskRow key={t.id} task={t} {...rowProps} side={<Reschedule tasks={[t]} label={`Move ${t.title}`} compact />} />)}</ul> : <Empty title="Nothing overdue" />}

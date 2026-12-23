@@ -168,7 +168,8 @@ button.focus-title { cursor: pointer; }
 .turn { display: grid; gap: var(--s2); }
 .turn.user .turn-text { justify-self: end; max-width: 85%; background: var(--accent-soft); border-radius: var(--r) var(--r) 4px var(--r); padding: 9px 13px; }
 .turn-text { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 72ch; line-height: 1.55; }
-.review-summary { margin-block: var(--s4); }
+.summary { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: var(--s4); }
+.review-summary { margin-bottom: var(--s4); }
 .suggestions { display: grid; gap: var(--s2); justify-items: start; }
 .suggestion { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: var(--s3); padding: var(--s3); border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--control); }
 .suggestion > div { min-width: 0; overflow-wrap: anywhere; }
@@ -189,6 +190,8 @@ button.focus-title { cursor: pointer; }
   .habit-week { width: 100%; justify-content: space-between; }
   .habit-week button { width: 40px; height: 40px; }
   .habit-check { width: 40px; height: 40px; }
+  .figures { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); }
+  .figure .big-num { font-size: 1.5rem; }
   .loadchart { gap: 3px; }
   .lc-bar { width: 78%; }
   .lc-bar b { font-size: .625rem; }

@@ -1,6 +1,7 @@
 // What the surface around LifeOS offers. The website uses browser features; the Claude artifact replaces these at start-up
 // with the artifact's own capabilities. Views ask for a feature here and hide it when it is null.
 import { useSyncExternalStore } from 'react'
+import type { CallTool } from './data/linkedBackend'
 import type { CalItem } from './domain/calendar'
 
 /** Asks Claude on the viewer's own account. Only inside the Claude artifact. */
@@ -32,6 +33,8 @@ export interface Platform {
   ask: Ask | null
   calendar: ExternalCalendar | null
   desktop: Desktop | null
+  /** The website's database through the LifeOS connector; null until that connector is set up in Claude. */
+  link: { call: CallTool; use(mode: 'linked' | 'local'): Promise<void> } | null
 }
 
 let current: Platform = {
@@ -52,7 +55,7 @@ let current: Platform = {
     await reg.showNotification('LifeOS', { body: text, icon: `${import.meta.env.BASE_URL}icons/icon-192.png`, tag: text })
     return true
   },
-  ask: null, calendar: null, desktop: null,
+  ask: null, calendar: null, desktop: null, link: null,
 }
 const subs = new Set<() => void>()
 export const platform = () => current

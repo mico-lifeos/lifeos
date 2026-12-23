@@ -17,6 +17,9 @@ export interface DocStore {
   onChange?(cb: (table: TableName) => void): () => void
 }
 
+/** JSON with sorted keys: stores may return nested objects with their keys in another order. */
+export const canonical = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x))
+
 const coded = (message: string, code: string) => Object.assign(new Error(message), { code })
 /** Always later than the version it replaces, even within one millisecond. */
 const stamp = (after?: unknown) => { const n = Date.now(), p = typeof after === 'string' ? Date.parse(after) : 0; return new Date(n > p ? n : p + 1).toISOString() }
@@ -49,7 +52,8 @@ export function docBackend(kind: Backend['kind'], store: DocStore, owner: string
     kind,
     ...auth,
     onChange: store.onChange?.bind(store),
-    async list<T extends TableName>(table: T) { return [...(await store.read(table)).values()].map(r => structuredClone(r)) as unknown as Row<T>[] },
+    // Defaults again on the way out: a row written by an older version, or by hand, may miss a column.
+    async list<T extends TableName>(table: T) { return [...(await store.read(table)).entries()].map(([k, r]) => structuredClone({ ...DEFAULTS[table], [KEY[table]]: k, ...r })) as unknown as Row<T>[] },
     async insert<T extends TableName>(table: T, rows: Partial<Row<T>>[]) {
       const pk = KEY[table], have = await store.read(table)
       const out: Doc[] = []
@@ -60,7 +64,7 @@ export function docBackend(kind: Backend['kind'], store: DocStore, owner: string
         const old = have.get(row[pk] as string)
         if (old) {
           // The same insert sent again after a lost reply is a success, not a duplicate.
-          const same = Object.keys(row).every(k => k === 'created_at' || k === 'updated_at' || JSON.stringify(old[k] ?? null) === JSON.stringify(row[k] ?? null))
+          const same = Object.keys(row).every(k => k === 'created_at' || k === 'updated_at' || canonical(old[k] ?? null) === canonical(row[k] ?? null))
           if (!same) throw coded('duplicate key value violates unique constraint', '23505')
           out.push(old)
           continue

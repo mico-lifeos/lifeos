@@ -11,6 +11,9 @@ export interface CompleteResult { task: Tables['tasks']; next: Tables['tasks'] |
 
 export interface Session { userId: string; email: string | null }
 
+/** Another app (Claude) asking to act for this account through Supabase's OAuth server. */
+export interface ConsentRequest { client: string; redirectUri: string }
+
 export interface Backend {
   /** supabase = website; memory = synthetic demo; claude = the artifact's own database; linked = the artifact reading and writing Supabase through the connector. */
   readonly kind: 'supabase' | 'memory' | 'claude' | 'linked'
@@ -33,4 +36,6 @@ export interface Backend {
   completeTask(id: string, next: object | null): Promise<CompleteResult>
   /** Calls back when a table changed outside this page. Backends without it are polled. */
   onChange?(cb: (table: TableName) => void): () => void
+  /** `redirect` when this app was already approved. `decide` answers with the address to return to. */
+  consent?: { details(id: string): Promise<ConsentRequest | { redirect: string }>; decide(id: string, approve: boolean): Promise<string> }
 }

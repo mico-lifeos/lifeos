@@ -2,6 +2,7 @@ node_modules/
 dist/
 dist-artifact/
 dist-e2e/
+dist-selftest/
 dev-dist/
 test-results/
 playwright-report/
@@ -24,3 +25,6 @@ supabase/.branches/
 # Personal data exports and backups (never commit)
 *lifeos-export*.json
 backups/
+
+# Built by scripts/build-connector.mjs before each function deploy
+supabase/functions/lifeos/index.js

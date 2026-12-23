@@ -13,7 +13,8 @@ import { claudeStore } from './data/claudeStore'
 import { docBackend } from './data/docBackend'
 import { DataProvider, makeQueryClient } from './data/store'
 import type { Backend } from './data/backend'
-import { session } from './platform'
+import { linkedBackend } from './data/linkedBackend'
+import { platform, session } from './platform'
 import { ConfirmHost, Loading } from './ui/ui'
 
 const relook = () => applyLook(storedLook())
@@ -42,7 +43,11 @@ async function boot() {
   else {
     const owner = { userId: 'owner', email: null }
     const none = async () => { throw new Error('There is no separate LifeOS account inside Claude.') }
-    backend = docBackend('claude', claudeStore(host.db), owner.userId, { accounts: false, getSession: async () => owner, onAuthChange: () => () => {}, isOwner: async () => true, signIn: none, signOut: none, sendPasswordReset: none, updatePassword: none })
+    const auth = { accounts: false, getSession: async () => owner, onAuthChange: () => () => {}, isOwner: async () => true, signIn: none, signOut: none, sendPasswordReset: none, updatePassword: none }
+    const { link } = platform()
+    // Once linked, records live on the website's database only. Falling back to the old copy here would split them in two.
+    if (host.mode === 'linked' && !link) return show(<Message title="Your records are on the LifeOS website" retry>This artifact reads them through the LifeOS connector, which is not available here. Reconnect it in Claude’s connector settings, or use the website.</Message>)
+    backend = host.mode === 'linked' ? linkedBackend(link!.call, auth) : docBackend('claude', claudeStore(host.db), owner.userId, auth)
   }
   show(<DataProvider backend={backend} client={makeQueryClient()}><AuthGate>{() => <App />}</AuthGate><ConfirmHost /></DataProvider>)
 }

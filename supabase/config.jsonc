@@ -497,6 +497,10 @@
   },
   // Hosted overrides. "supabase config push --remote=<ref>" applies the base config above plus the matching block.
   // lifeos-dev uses the base values (localhost redirect); production only accepts the published address.
+  // The LifeOS connector (docs/connector.md). It checks tokens itself: the discovery request must get through without one.
+  "functions": {
+    "lifeos": { "enabled": true, "verify_jwt": false, "import_map": "./functions/lifeos/deno.json", "entrypoint": "./functions/lifeos/index.js" }
+  },
   "remotes": {
     "production": {
       "project_id": "gvzqezahkgatwqtageea",

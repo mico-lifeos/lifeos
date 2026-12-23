@@ -7,6 +7,7 @@
     "dev": "vite --port 5176 --strictPort",
     "build": "tsc -b && vite build",
     "build:artifact": "tsc -b && vite build --mode artifact",
+    "build:connector": "node scripts/build-connector.mjs",
     "preview": "vite preview --port 4176 --strictPort",
     "typecheck": "tsc -b",
     "test": "vitest run",
@@ -30,7 +31,10 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@electric-sql/pglite": "^0.6.3",
+    "@modelcontextprotocol/server": "^2.6.0",
     "@playwright/test": "^1.65.2",
+    "@supabase/middleware": "^1.0.0",
+    "@supabase/server": "^1.10.0",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

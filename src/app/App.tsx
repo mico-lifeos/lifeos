@@ -9,7 +9,7 @@ import { useReminders } from './reminders'
 import { useBackend, useOnline, useSyncStatus, useTable } from '../data/store'
 import { session, usePlatform } from '../platform'
 import { Toaster } from '../ui/toast'
-import { Dialog, Loading } from '../ui/ui'
+import { Boundary, Dialog, Loading } from '../ui/ui'
 import { QuickCapture } from '../features/QuickCapture'
 import { EditorHost, openEvent, openTask } from '../features/editors'
 import { FocusBar, useFocus } from '../features/Focus'
@@ -159,7 +159,7 @@ export default function App() {
             <SyncIndicator />
             <button type="button" className="icon-btn" aria-label="Search" onClick={() => setSearching(true)}><SearchIcon size={20} /></button>
           </header>
-          <main id="main" ref={main} tabIndex={-1} className="main"><Suspense fallback={<Loading />}>{view}</Suspense></main>
+          <main id="main" ref={main} tabIndex={-1} className="main"><Boundary key={`${route.name}${route.params.id ?? ''}`}><Suspense fallback={<Loading />}>{view}</Suspense></Boundary></main>
         </div>
       </div>
 

@@ -179,3 +179,18 @@ test('leaving a form with changes asks first, inside the app', async ({ app: pag
   await sure.getByRole('button', { name: 'Discard' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
+
+test('connecting Claude: asks the signed-in owner, and refuses anyone posing as Claude', async ({ app: page }) => {
+  await page.goto('./?authorization_id=claude')
+  await expect(page.getByLabel('Password')).toBeVisible() // sign in first; the request is kept
+  await page.getByLabel('Email').fill('demo@example.test')
+  await page.getByLabel('Password').fill('demo-password')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByRole('heading', { name: 'Let Claude use your LifeOS?' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Do not allow' })).toBeVisible()
+  await page.goto('./?authorization_id=impostor')
+  await expect(page.getByRole('alert')).toContainText('is not Claude')
+  await expect(page.getByRole('button', { name: 'Allow Claude' })).toHaveCount(0)
+  await page.goto('./?authorization_id=used')
+  await expect(page.getByRole('alert')).toContainText('expired or was already used')
+})

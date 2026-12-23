@@ -1,7 +1,7 @@
 // A stand-in for the Claude artifact runtime (contract 0.2.x), written from its published types and the behaviour measured in a real artifact:
 // database reads about 320 ms and writes about 350 ms there; confirm() answers false; outside requests are blocked.
 // It runs inside the page before LifeOS starts. Storage lives in localStorage so a reload behaves like reopening the artifact.
-export interface FakeOptions { owner?: boolean; without?: string[]; answers?: { text?: string; tools?: { name: string; input: unknown }[]; json?: unknown; error?: string }[]; calendar?: 'ok' | 'denied'; latency?: number }
+export interface FakeOptions { owner?: boolean; without?: string[]; answers?: { text?: string; tools?: { name: string; input: unknown }[]; json?: unknown; error?: string }[]; calendar?: 'ok' | 'denied'; latency?: number; /** Rows of the website's database behind the LifeOS connector. */ website?: Record<string, any[]> }
 
 export function fakeRuntime(o: FakeOptions) {
   const w = window as any
@@ -32,7 +32,8 @@ export function fakeRuntime(o: FakeOptions) {
           if (w.__fake.fail) throw { code: w.__fake.fail, message: 'simulated' }
           const body = JSON.stringify(data)
           if (Array.isArray(data) || body.length > 256 * 1024 || /:undefined/.test(body)) throw { code: 'invalid_argument', message: 'bad body' }
-          put(path, JSON.parse(body))
+          const sorted = (x: any): any => (Array.isArray(x) ? x.map(sorted) : x && typeof x === 'object' ? Object.fromEntries(Object.keys(x).sort().map(k => [k, sorted(x[k])])) : x)
+          put(path, sorted(JSON.parse(body))) // the real database returns keys sorted
         },
         async delete() { await wait(); if (w.__fake.fail) throw { code: w.__fake.fail, message: 'simulated' }; put(path, undefined) },
       }
@@ -60,7 +61,20 @@ export function fakeRuntime(o: FakeOptions) {
     downloads: { async save(r: any) { if (!/\.(json|csv|ics)$/.test(r.filename)) throw { code: 'rejected_extension', message: '' }; w.__fake.saved.push({ filename: r.filename, data: String(r.data) }); return { status: 'saved' } } },
     desktop: { install: { state: async () => 'available', request: async () => 'installed' } },
     mcp: {
-      async callTool(server: string, tool: string) { w.__fake.calls.push(`${server}/${tool}`); if (o.calendar === 'denied') throw { code: 'not_in_manifest', message: '' }; return { payload: { calendars: [{ id: 'primary', summary: 'Personal (test)' }] } } },
+      async listTools(server?: string) { return { servers: o.website && (!server || server === 'LifeOS') ? [{ server: 'LifeOS', authStatus: 'connected', tools: [] }] : [] } },
+      async callTool(server: string, tool: string, input: any) { w.__fake.calls.push(`${server}/${tool}`)
+        if (server === 'LifeOS') {
+          await wait()
+          if (w.__fake.fail) throw { code: w.__fake.fail, message: '' }
+          const site: Record<string, any[]> = JSON.parse(localStorage.getItem('fake-site') ?? JSON.stringify(o.website)), key = (t: string) => (t === 'user_settings' ? 'user_id' : t === 'academic_requirements' ? 'task_id' : 'id')
+          const save = (payload: any) => { localStorage.setItem('fake-site', JSON.stringify(site)); return { payload } }, now = new Date().toISOString()
+          if (tool === 'read_tables') return { payload: { tables: Object.fromEntries(input.tables.map((t: string) => [t, site[t] ?? []])), next: null } }
+          if (tool === 'insert_rows') { const D: any = { tasks: { kind: 'task', status: 'todo', priority: 0, links: [], sort_order: 0 }, events: { exdates: [], all_day: false } }, rows = input.rows.map((r: any) => ({ ...D[input.table], created_at: now, updated_at: now, user_id: 'u', ...r })); site[input.table] = [...(site[input.table] ?? []), ...rows]; return save({ rows }) }
+          if (tool === 'update_row') { const r = site[input.table].find(x => x[key(input.table)] === input.key); if (!r || (input.expected_updated_at && r.updated_at !== input.expected_updated_at)) return { payload: { conflict: r ?? null } }; Object.assign(r, input.patch, { updated_at: now }); return save({ row: r }) }
+          if (tool === 'delete_rows') { site[input.table] = site[input.table].filter(x => !input.keys.includes(x[key(input.table)])); return save({ deleted: 1 }) }
+          throw { code: 'tool_error', message: '', result: { content: [{ type: 'text', text: JSON.stringify({ error: { message: 'refused by the database', code: '23514' } }) }] } }
+        }
+        if (o.calendar === 'denied') throw { code: 'not_in_manifest', message: '' }; return { payload: { calendars: [{ id: 'primary', summary: 'Personal (test)' }] } } },
       watchTool(server: string, tool: string, input: any, cb: (e: any) => void) {
         w.__fake.calls.push(`${server}/${tool}`)
         const day = input.startTime.slice(0, 10)

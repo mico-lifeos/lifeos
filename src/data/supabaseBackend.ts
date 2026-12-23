@@ -52,6 +52,18 @@ export function supabaseBackend(url: string, publishableKey: string): Backend {
       const { error } = await sb.auth.updateUser({ password })
       if (error) throw new AuthError(error.message)
     },
+    consent: {
+      async details(id) {
+        const { data, error } = await sb.auth.oauth.getAuthorizationDetails(id)
+        if (error || !data) throw new Error('This request has expired or was already used. Start again from Claude.')
+        return 'authorization_id' in data ? { client: data.client.name, redirectUri: data.redirect_uri } : { redirect: data.redirect_url }
+      },
+      async decide(id, approve) {
+        const { data, error } = await (approve ? sb.auth.oauth.approveAuthorization(id, { skipBrowserRedirect: true }) : sb.auth.oauth.denyAuthorization(id, { skipBrowserRedirect: true }))
+        if (error || !data) throw new Error(error?.message ?? 'No answer from the server.')
+        return data.redirect_url
+      },
+    },
     async isOwner() {
       const { data, error } = await sb.rpc('am_i_owner')
       fail(error)

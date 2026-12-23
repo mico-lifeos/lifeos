@@ -6,6 +6,7 @@ import { storedAppearance } from '../app/prefs'
 import { platform } from '../platform'
 import { AppearanceSettings } from '../features/AppearanceSettings'
 import { CalendarSettings, ClaudeSettings, DeviceSettings } from '../features/SurfaceSettings'
+import { LinkSettings } from '../features/LinkSettings'
 import { useSignOut } from '../app/Auth'
 import { today } from '../domain/dates'
 import { COLORS, PRIORITY_LABEL, TABLE_ORDER, type Color, type Priority, type TableName, type UserSettings } from '../domain/types'
@@ -75,13 +76,17 @@ export default function Settings() {
         </div>
         <div className="stack">
           <DataCard data={data} tz={settings.timezone} />
+          <LinkSettings />
           <ClaudeSettings />
           <CalendarSettings />
           <DeviceSettings />
           {backend.accounts && <Account email={email} onSignOut={signOut} />}
           <Card title="Privacy and security">
             <ul className="small" style={{ display: 'grid', gap: 6, listStyle: 'disc', paddingLeft: 18 }}>
-              {backend.kind === 'claude' ? <>
+              {backend.kind === 'linked' ? <>
+                <li>Your records are on the LifeOS website’s database, protected by row-level security. This artifact reads and writes them through the LifeOS connector and keeps no copy of new changes.</li>
+                <li>Disconnect the connector in Claude at any time; the website keeps working.</li>
+              </> : backend.kind === 'claude' ? <>
                 <li>Your records are stored in this artifact’s private database, on Claude’s servers under your account. Its rules let only you, the owner, read or change them, even if the page were shared.</li>
                 <li>Deleting the artifact deletes these records. Keep a backup.</li>
                 <li>This is separate from the LifeOS website. Move records between them with a JSON backup: import skips what is already there.</li>

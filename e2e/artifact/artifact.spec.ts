@@ -188,3 +188,47 @@ test('the viewer’s light or dark theme is followed when appearance is System; 
     }
   }
 })
+
+const site = (f: Frame) => f.evaluate(() => JSON.parse(localStorage.getItem('fake-site') ?? '{}') as Record<string, any[]>)
+test('switching to the website’s database copies what is only here, once, and never writes to both', async ({ page }) => {
+  const website = { projects: [{ id: '30000000-0000-4000-8000-000000000001', name: 'Already on the website', description: null, objective: null, category_id: null, subject_id: null, goal_id: null, status: 'active', priority: 2, deadline: null, links: [], notes: null, completed_at: null, created_at: '2026-12-01T00:00:00.000Z', updated_at: '2026-12-01T00:00:00.000Z' }] }
+  let f = await open(page, { website })
+  const id = await seedTask(f, page, 'Only in Claude')
+  await f.evaluate(() => { location.hash = '#/settings' })
+  await f.getByRole('button', { name: 'Compare with the website' }).click()
+  await expect(f.getByText('1 to copy')).toBeVisible()
+  await f.getByRole('button', { name: 'Copy 1 and connect' }).click()
+  await expect(f.getByText('Connected. This artifact and the LifeOS website')).toBeVisible()
+  expect((await site(f)).tasks.map(t => t.id)).toEqual([id]) // same id, so nothing can be duplicated later
+  await f.evaluate(() => { location.hash = '#/projects' })
+  await expect(f.getByText('Already on the website')).toBeVisible()
+  const before = await db(f)
+  await f.evaluate(() => { location.hash = '#/tasks' })
+  await f.getByLabel('Add a task').fill('Written after connecting')
+  await page.keyboard.press('Enter')
+  await expect.poll(async () => (await site(f)).tasks.length).toBe(2)
+  expect(await db(f)).toEqual(before) // the artifact's own storage is untouched
+  f = await reopen(page)
+  await f.evaluate(() => { location.hash = '#/tasks' })
+  await expect(f.locator('li.task', { hasText: 'Written after connecting' })).toBeVisible()
+  // The connection drops: the change is refused and rolled back, not kept in the old copy.
+  await f.evaluate(() => { (window as any).__fake.fail = 'server_unavailable' })
+  await f.getByLabel('Add a task').fill('While offline')
+  await page.keyboard.press('Enter')
+  await expect(toasts(f)).toContainText('did not answer')
+  await expect(f.locator('li.task', { hasText: 'While offline' })).toHaveCount(0)
+})
+
+test.describe('damaged records', () => {
+  test.use({ problems: [async ({ page }, use) => { void page; await use([]) }, { auto: true }] }) // the crash is logged by React on purpose
+  test('a row with missing columns still shows; an unreadable one cannot blank the app', async ({ page }) => {
+    const f = await open(page)
+    await f.evaluate(() => (window as any).__fake.remote('tasks/40000000-0000-4000-8000-000000000001', { title: 'Hand-written row', due_date: '2026-12-23' }))
+    await expect(f.locator('li.task', { hasText: 'Hand-written row' }).first()).toBeVisible()
+    await f.evaluate(() => (window as any).__fake.remote('events/40000000-0000-4000-8000-000000000002', { title: 'Broken', start_at: 'nonsense', end_at: 'nonsense', all_day: false }))
+    await expect(f.getByRole('heading', { name: 'This page could not be shown' })).toBeVisible()
+    await f.getByRole('link', { name: 'Back up in Settings' }).click()
+    await f.getByRole('button', { name: 'Full backup (JSON)' }).click()
+    await expect(toasts(f)).toContainText('Backup saved')
+  })
+})

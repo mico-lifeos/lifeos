@@ -67,6 +67,15 @@ export function memoryBackend({ sample = false } = {}): Backend {
   }
   return {
     ...base,
+    // Synthetic connection requests: "claude", an impostor, and one already used.
+    consent: {
+      async details(id) {
+        await latency()
+        if (id === 'used') throw new Error('This request has expired or was already used. Start again from Claude.')
+        return { client: 'Claude', redirectUri: id === 'claude' ? 'https://claude.ai/api/mcp/auth_callback' : 'https://claude.ai.example.test/callback' }
+      },
+      async decide(_id, approve) { await latency(); return `${location.pathname}#/today?connected=${approve}` },
+    },
     async list(t) { await latency(); if (params.get('fail') === 'read') throw new Error('Could not reach the server (simulated).'); return base.list(t) },
     async insert(t, rows) { await guard(); return base.insert(t, rows) },
     async update(t, k, patch, expected) { await guard(); return base.update(t, k, patch, expected) },

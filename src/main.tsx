@@ -7,6 +7,7 @@ import './styles/tokens.css'
 import './styles/app.css'
 import './styles/modules.css'
 import App from './app/App'
+import { Consent, consentId } from './app/Consent'
 import { AuthGate } from './app/Auth'
 import { applyLook, storedLook } from './app/prefs'
 import { DataProvider, makeQueryClient } from './data/store'
@@ -39,7 +40,7 @@ pickBackend().then(backend => {
   root.render(
     <StrictMode>
       <DataProvider backend={backend} client={makeQueryClient()}>
-        <AuthGate>{() => <App />}</AuthGate>
+        <AuthGate>{() => { const id = consentId(); return id ? <Consent id={id} /> : <App /> }}</AuthGate>
         <ConfirmHost />
       </DataProvider>
     </StrictMode>,

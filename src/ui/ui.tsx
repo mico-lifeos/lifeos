@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { Component, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { Check, X } from 'lucide-react'
 import { registerToastHost } from './toast'
 
@@ -63,6 +63,23 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
       {onRetry && <button className="btn" onClick={onRetry}>Try again</button>}
     </div>
   )
+}
+
+/** Keeps one broken page (or one damaged record) from blanking the whole app. Navigation, capture and backup keep working. */
+export class Boundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null }
+  static getDerivedStateFromError(error: Error) { return { error } }
+  render() {
+    if (!this.state.error) return this.props.children
+    return (
+      <div className="state state-error" role="alert">
+        <h1 className="small">This page could not be shown</h1>
+        <p>A record here may be damaged. Your data has not been changed, and the other pages still work.</p>
+        <p className="small muted">{this.state.error.message}</p>
+        <div className="row"><button className="btn" onClick={() => this.setState({ error: null })}>Try again</button><a className="btn" href="#/settings">Back up in Settings</a></div>
+      </div>
+    )
+  }
 }
 
 export function CheckButton({ checked, onChange, label, priority = 0 }: { checked: boolean; onChange: () => void; label: string; priority?: number }) {

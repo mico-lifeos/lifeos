@@ -2,6 +2,7 @@
 import { localDate, localMinutes } from '../domain/dates'
 import type { CalItem } from '../domain/calendar'
 import type { ClaudeDb } from '../data/claudeStore'
+import type { CallTool } from '../data/linkedBackend'
 import { local, setPlatform, type Ask, type Desktop, type ExternalCalendar } from '../platform'
 import icon from '../../public/icons/icon-192.png?url'
 
@@ -9,7 +10,7 @@ import icon from '../../public/icons/icon-192.png?url'
 type Use = (name: string) => Promise<any>
 const use: Use = name => { const c = (window as any).claude; return c?.use ? c.use(name).catch(() => null) : Promise.resolve(null) }
 
-export interface Host { db: ClaudeDb | null; isOwner: boolean }
+export interface Host { db: ClaudeDb | null; isOwner: boolean; mode: 'linked' | 'local' }
 
 export async function connectHost(onCapture: () => void): Promise<Host> {
   const [db, user, sample, mcp, downloads, desktop] = await Promise.all(['db', 'user', 'sample', 'mcp', 'downloads', 'desktop'].map(use))
@@ -22,7 +23,35 @@ export async function connectHost(onCapture: () => void): Promise<Host> {
     desktop: desktop ? await makeDesktop(desktop, onCapture) : null,
     async notify(body) { if (!desktop?.notification || !parts().includes('notifications')) return false; try { await desktop.notification.show({ body: body.slice(0, 300) }); return true } catch { return false } },
   })
-  return { db, isOwner: user ? await user.isOwner() === true : false }
+  const isOwner = user ? await user.isOwner() === true : false
+  if (!db || !isOwner) return { db, isOwner, mode: 'local' }
+  const call = mcp ? await makeLink(mcp) : null
+  if (call) setPlatform({ link: { call, use: async mode => { await db.doc('meta/source').set({ mode, at: new Date().toISOString() }) } } })
+  const source = await db.doc('meta/source').get()
+  return { db, isOwner, mode: source.exists && source.data().mode === 'linked' ? 'linked' : 'local' }
+}
+
+// ---------------------------------------------------------------- the website's database, through the LifeOS connector
+const LIFEOS = 'LifeOS'
+const LINK_ERROR: Record<string, string> = {
+  needs_reauth: 'Sign in to the LifeOS connector again in Claude’s connector settings.', server_not_connected: 'The LifeOS connector is not connected in Claude.',
+  not_in_manifest: 'You did not allow LifeOS to use its connector here.', approval_required: 'Claude needs your approval to change LifeOS records. The change was not saved.',
+  response_too_large: 'The answer was too large for Claude to pass on.', server_unavailable: 'The LifeOS database did not answer. If it was unused for a week, Supabase may have paused it: open the Supabase dashboard and restore it.',
+}
+async function makeLink(mcp: any): Promise<CallTool | null> {
+  const known = await mcp.listTools(LIFEOS).catch(() => null)
+  if (!known?.servers?.some((s: any) => s.server === LIFEOS)) return null
+  return async (tool, input) => {
+    try { return (await mcp.callTool(LIFEOS, tool, input, tool === 'read_tables' ? undefined : { cache: false })).payload }
+    catch (e: any) {
+      if (e?.code === 'tool_error') { // the database's own refusal
+        let inner: { message?: string; code?: string } | undefined
+        try { inner = JSON.parse(e.result?.content?.[0]?.text).error } catch { /* not ours */ }
+        throw Object.assign(new Error(inner?.message ?? 'The LifeOS database refused this.'), { code: inner?.code })
+      }
+      throw new Error(LINK_ERROR[e?.code] ?? 'The LifeOS database could not be reached. Your change was not saved.')
+    }
+  }
 }
 
 // ---------------------------------------------------------------- Claude
