@@ -1,13 +1,15 @@
 import { test as base, expect, type Page } from '@playwright/test'
 
 // Every test fails on console errors or uncaught exceptions (lesson from the workspace setup).
-export const test = base.extend<{ app: Page }>({
-  app: async ({ page }, use) => {
+// `allowConsole`: messages a test causes on purpose.
+export const test = base.extend<{ app: Page; allowConsole: RegExp | null }>({
+  allowConsole: [null, { option: true }],
+  app: async ({ page, allowConsole }, use) => {
     const problems: string[] = []
     page.on('console', m => { if (m.type() === 'error') problems.push(m.text()) })
     page.on('pageerror', e => problems.push(e.message))
     await use(page)
-    expect(problems, 'console errors').toEqual([])
+    expect(problems.filter(p => !allowConsole?.test(p)), 'console errors').toEqual([])
   },
 })
 export { expect }

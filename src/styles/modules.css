@@ -82,11 +82,11 @@ p a:not(.btn) { text-decoration: underline; } /* links inside text must not rely
 .order-list li:first-child { border-top: 0; }
 .order-list .icon-btn:disabled { opacity: .3; cursor: default; }
 
-/* reschedule: a native select laid over an ordinary button */
-.reschedule { position: relative; }
-.reschedule select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 16px; }
-.reschedule:has(select:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
-.reschedule option { background: var(--surface); color: var(--ink); }
+/* reschedule: a short list of days */
+.choices { display: grid; gap: var(--s2); }
+.choices .btn { justify-content: space-between; min-height: 44px; }
+.choice-other { display: flex; gap: var(--s2); align-items: end; margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--line); }
+.choice-other .field { flex: 1; }
 
 /* plan my day */
 .plan-list { display: grid; margin: 0; padding: 0; list-style: none; }
@@ -200,7 +200,6 @@ button.focus-title { cursor: pointer; }
   .lc-bar b { font-size: .625rem; }
   .palette-list li { min-height: 48px; }
   .suggestion { flex-wrap: wrap; }
-  .reschedule.icon-btn { width: 40px; height: 40px; }
 }
 
 /* first run */

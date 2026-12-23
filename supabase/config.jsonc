@@ -440,7 +440,8 @@
 
     // OAuth server configuration
     "oauth_server": {
-      // Enable OAuth server functionality
+      // Enable OAuth server functionality. Off until the LifeOS connector is wanted (docs/connector.md). Whoever switches it on in the
+      // dashboard must set this to true as well: the next `config push` applies what stands here.
       "enabled": false,
       // Path for OAuth consent flow UI
       "authorization_url_path": "/oauth/consent",

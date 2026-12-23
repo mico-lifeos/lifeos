@@ -32,7 +32,7 @@ export function Consent({ id }: { id: string }) {
       {state.error && <p className="form-error" role="alert">{state.error}</p>}
       {state.req && (trusted ? <>
         <h1 className="small" style={{ textAlign: 'center', fontWeight: 600 }}><ShieldCheck size={16} aria-hidden="true" /> Let Claude use your LifeOS?</h1>
-        <p className="small">Claude will be able to read, add, change and delete your LifeOS records when you use it. It signs in as you and cannot change your password or give anyone else access.</p>
+        <p className="small">Claude will be able to read your LifeOS records when you use it. In a chat it can add and change tasks, events and notes; each change is recorded and can be undone. The LifeOS artifact can change everything once you enter a code there. Claude never sees your password.</p>
         <p className="small muted">Requested by “{state.req.client}”. Only approve if you just added the LifeOS connector in Claude. You can disconnect it there at any time.</p>
         <button className="btn btn-primary" disabled={state.busy} onClick={() => void decide(true)}>{state.busy ? 'Connecting…' : 'Allow Claude'}</button>
       </> : <p className="form-error" role="alert">“{state.req.client}” is not Claude, so it cannot be connected. Nothing was shared.</p>)}

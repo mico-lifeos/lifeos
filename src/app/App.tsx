@@ -16,18 +16,15 @@ import { FocusBar, useFocus } from '../features/Focus'
 import { SearchPalette, type PaletteEntry } from '../features/Search'
 import Today from '../views/Today'
 import Tasks from '../views/Tasks'
-// Less-frequent pages load on demand to keep the first load small.
-const Calendar = lazy(() => import('../views/Calendar'))
-const InboxView = lazy(() => import('../views/Inbox'))
-const Projects = lazy(() => import('../views/Projects'))
-const ProjectDetail = lazy(() => import('../views/Projects').then(m => ({ default: m.ProjectDetail })))
-const Academics = lazy(() => import('../views/Academics'))
-const SubjectDetail = lazy(() => import('../views/Academics').then(m => ({ default: m.SubjectDetail })))
-const Review = lazy(() => import('../views/Review'))
-const Settings = lazy(() => import('../views/Settings'))
-const Goals = lazy(() => import('../views/Goals'))
-const Insights = lazy(() => import('../views/Insights'))
-const Claude = lazy(() => import('../views/Claude'))
+// Less-frequent pages load on demand to keep the first load small, and are fetched once the first page is idle: they then open at once,
+// also offline (the service worker keeps them) and after a release has replaced the files on the server.
+const PAGES = {
+  calendar: () => import('../views/Calendar'), inbox: () => import('../views/Inbox'), projects: () => import('../views/Projects'), academics: () => import('../views/Academics'),
+  review: () => import('../views/Review'), settings: () => import('../views/Settings'), goals: () => import('../views/Goals'), insights: () => import('../views/Insights'), claude: () => import('../views/Claude'),
+}
+const Calendar = lazy(PAGES.calendar), InboxView = lazy(PAGES.inbox), Review = lazy(PAGES.review), Settings = lazy(PAGES.settings), Goals = lazy(PAGES.goals), Insights = lazy(PAGES.insights), Claude = lazy(PAGES.claude)
+const Projects = lazy(PAGES.projects), ProjectDetail = lazy(() => PAGES.projects().then(m => ({ default: m.ProjectDetail })))
+const Academics = lazy(PAGES.academics), SubjectDetail = lazy(() => PAGES.academics().then(m => ({ default: m.SubjectDetail })))
 
 const NAV = [
   ['today', 'Today', Sun], ['tasks', 'Tasks', ListTodo], ['calendar', 'Calendar', CalendarDays], ['inbox', 'Inbox', Inbox],
@@ -69,6 +66,7 @@ export default function App() {
     { kind: 'page', id: 'settings', title: 'Settings', words: 'preferences theme backup export import calendar', run: () => navigate('/settings') },
   ], [nav, focus])
   useReminders()
+  useEffect(() => { const t = setTimeout(() => Object.values(PAGES).forEach(load => void load().catch(() => {})), 4000); return () => clearTimeout(t) }, [])
   const active = route.name === 'project' ? 'projects' : route.name === 'subject' ? 'academics' : route.name
 
   useEffect(() => {

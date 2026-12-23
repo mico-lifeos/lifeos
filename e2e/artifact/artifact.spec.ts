@@ -1,4 +1,4 @@
-// The artifact build in a cross-origin frame with the stand-in runtime. Real-runtime evidence is recorded separately in docs/evolution.md.
+// The artifact build in a cross-origin frame with the stand-in runtime. What the real runtime does is checked by tests/contract/selftest.ts.
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test as base, type Frame, type Page } from '@playwright/test'
 import { fakeRuntime, type FakeOptions } from './runtime'
@@ -128,6 +128,43 @@ test('text inside a record cannot make LifeOS act; only allowed, clean actions s
   expect((await db(g))[`tasks/${id}`].status).toBe('todo')
 })
 
+test('Stop means stop: nothing is saved without asking after it', async ({ page }) => {
+  const propose = { name: 'propose', input: { actions: [{ type: 'create_task', title: 'Staged before Stop' }] } }
+  const f = await open(page, { answers: [{ text: 'Working on it', tools: [propose], hang: true }, { text: 'All of it', tools: [{ name: 'propose', input: { actions: [{ type: 'create_task', title: 'Whole answer' }] } }] }] })
+  await f.locator('#main h1').waitFor()
+  await f.evaluate(() => { location.hash = '#/settings' })
+  await f.getByLabel('Add a task', { exact: true }).check()
+  await expect.poll(async () => Object.values(await db(f)).find(r => r.assistant_auto)?.assistant_auto).toEqual(['create_task'])
+  await f.evaluate(() => { location.hash = '#/claude' })
+  await f.getByRole('button', { name: 'What am I likely to miss?' }).click()
+  await expect(f.getByText('Working on it')).toBeVisible()
+  await f.getByRole('button', { name: 'Stop' }).click()
+  await expect(f.locator('.suggestion.is-open', { hasText: 'Staged before Stop' })).toBeVisible()
+  await f.getByLabel('Ask Claude').fill('again') // an answer that comes through whole is saved, as allowed
+  await page.keyboard.press('Enter')
+  await expect(f.locator('.suggestion.is-done', { hasText: 'Whole answer' })).toBeVisible()
+  expect(Object.entries(await db(f)).filter(([k]) => k.startsWith('tasks/')).map(([, r]) => r.title)).toEqual(['Whole answer'])
+})
+
+test('undoing a change that was worked on since asks first', async ({ page }) => {
+  const f = await open(page, { answers: [{ text: 'Added.', tools: [{ name: 'propose', input: { actions: [{ type: 'create_task', title: 'Draft outline' }] } }] }] })
+  await f.locator('#main h1').waitFor()
+  await f.evaluate(() => { location.hash = '#/claude' })
+  await f.getByRole('button', { name: 'What am I likely to miss?' }).click()
+  await f.getByRole('button', { name: 'Do it' }).click()
+  await expect(f.getByRole('button', { name: 'Undo: Draft outline' })).toBeVisible()
+  const key = Object.entries(await db(f)).find(([, r]) => r.title === 'Draft outline' && r.status)![0]
+  await f.evaluate(k => { const w = window as any; w.__fake.remote(k, { ...w.__fake.db()[k], notes: 'two hours of work', updated_at: '2026-12-23T03:00:00.000Z' }) }, key)
+  await page.waitForTimeout(200)
+  await f.getByRole('button', { name: 'Undo: Draft outline' }).click()
+  const dlg = f.getByRole('dialog', { name: 'This was changed since' })
+  await dlg.getByRole('button', { name: 'Cancel' }).click()
+  expect((await db(f))[key].notes).toBe('two hours of work')
+  await f.getByRole('button', { name: 'Undo: Draft outline' }).click()
+  await dlg.getByRole('button', { name: 'Undo anyway' }).click()
+  await expect.poll(async () => key in (await db(f))).toBe(false)
+})
+
 test('Claude refusing, failing or being declined leaves everything else working', async ({ page }) => {
   const f = await open(page, { answers: [{ error: 'not_granted' }, { error: 'rate_limited' }] })
   await f.locator('#main h1').waitFor()
@@ -195,12 +232,14 @@ test('the viewer’s light or dark theme is followed when appearance is System; 
 })
 
 const site = (f: Frame) => f.evaluate(() => JSON.parse(localStorage.getItem('fake-site') ?? '{}') as Record<string, any[]>)
+const PROJECT = { description: null, objective: null, category_id: null, subject_id: null, goal_id: null, status: 'active', priority: 2, deadline: null, links: [], notes: null, completed_at: null, created_at: '2026-12-01T00:00:00.000Z', updated_at: '2026-12-01T00:00:00.000Z' }
+const website = { projects: [{ ...PROJECT, id: '30000000-0000-4000-8000-000000000001', name: 'Already on the website' }] }
+const toLink = async (f: Frame, code = 'good-code') => { await f.evaluate(() => { location.hash = '#/settings' }); await f.getByLabel('Code from the website').fill(code); await f.getByRole('button', { name: 'Compare with the website' }).click() }
+
 test('switching to the website’s database copies what is only here, once, and never writes to both', async ({ page }) => {
-  const website = { projects: [{ id: '30000000-0000-4000-8000-000000000001', name: 'Already on the website', description: null, objective: null, category_id: null, subject_id: null, goal_id: null, status: 'active', priority: 2, deadline: null, links: [], notes: null, completed_at: null, created_at: '2026-12-01T00:00:00.000Z', updated_at: '2026-12-01T00:00:00.000Z' }] }
   let f = await open(page, { website })
   const id = await seedTask(f, page, 'Only in Claude')
-  await f.evaluate(() => { location.hash = '#/settings' })
-  await f.getByRole('button', { name: 'Compare with the website' }).click()
+  await toLink(f)
   await expect(f.getByText('1 to copy')).toBeVisible()
   await f.getByRole('button', { name: 'Copy 1 and connect' }).click()
   await expect(f.getByText('Connected. This artifact and the LifeOS website')).toBeVisible()
@@ -222,6 +261,44 @@ test('switching to the website’s database copies what is only here, once, and 
   await page.keyboard.press('Enter')
   await expect(toasts(f)).toContainText('did not answer')
   await expect(f.locator('li.task', { hasText: 'While offline' })).toHaveCount(0)
+})
+
+test('records that differ are never decided silently', async ({ page }) => {
+  const f = await open(page, { website: { projects: [{ ...PROJECT, id: '30000000-0000-4000-8000-000000000001', name: 'Bridge', notes: 'from the website' }, { ...PROJECT, id: '30000000-0000-4000-8000-000000000002', name: 'Thesis', deadline: '2027-03-01' }] } })
+  await f.locator('#main h1').waitFor()
+  for (const [n, p] of [[1, { name: 'Bridge', notes: 'edited in Claude' }], [2, { name: 'Thesis', deadline: '2027-02-01' }]] as const) await f.evaluate(([k, v]) => (window as any).__fake.remote(k, v), [`projects/30000000-0000-4000-8000-00000000000${n}`, { ...PROJECT, ...p, id: `30000000-0000-4000-8000-00000000000${n}`, user_id: 'owner' }] as const)
+  await toLink(f)
+  await expect(f.getByText('notes: edited in Claude here, from the website on the website')).toBeVisible()
+  await expect(f.getByRole('button', { name: '2 left to decide' })).toBeDisabled()
+  await f.getByRole('group', { name: 'Version of Bridge to keep' }).getByRole('button', { name: 'Here' }).click()
+  await f.getByRole('group', { name: 'Version of Thesis to keep' }).getByRole('button', { name: 'Website' }).click()
+  await f.getByRole('button', { name: 'Connect', exact: true }).click()
+  await expect(f.getByText('Connected. This artifact and the LifeOS website')).toBeVisible()
+  expect((await site(f)).projects.map(p => [p.name, p.notes, p.deadline])).toEqual([['Bridge', 'edited in Claude', null], ['Thesis', null, '2027-03-01']])
+})
+
+test('without the website’s code nothing is compared or switched', async ({ page }) => {
+  const f = await open(page, { website })
+  await f.locator('#main h1').waitFor()
+  await toLink(f, 'a guess')
+  await expect(f.getByRole('alert')).toContainText('no longer accepts this artifact’s code')
+  expect(await db(f)).toEqual({})
+})
+
+test('another open window stops writing as soon as the records have moved', async ({ page }) => {
+  const f = await open(page, { website })
+  await seedTask(f, page, 'Shared')
+  const p2 = await page.context().newPage(), g = await open(p2, { website })
+  await g.evaluate(() => { location.hash = '#/tasks' })
+  await expect(g.locator('li.task', { hasText: 'Shared' })).toBeVisible()
+  await toLink(f)
+  await f.getByRole('button', { name: 'Copy 1 and connect' }).click()
+  await expect(g.getByRole('heading', { name: 'Your records have moved' })).toBeVisible()
+  await expect(g.getByLabel('Add a task')).toHaveCount(0)
+  await g.getByRole('button', { name: 'Reload' }).click()
+  const h = await inner(p2)
+  await h.evaluate(() => { location.hash = '#/projects' })
+  await expect(h.getByText('Already on the website')).toBeVisible()
 })
 
 test('a row with missing columns still shows; an unreadable one is left out and reported', async ({ page }) => {

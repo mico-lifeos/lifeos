@@ -71,6 +71,14 @@ export class Boundary extends Component<{ children: ReactNode }, { error: Error 
   static getDerivedStateFromError(error: Error) { return { error } }
   render() {
     if (!this.state.error) return this.props.children
+    // Pages load on demand. After a release the old files are gone, and offline they cannot be fetched; trying again keeps the same failure, a reload does not.
+    if (/dynamically imported module|module script failed|preload css/i.test(this.state.error.message)) return (
+      <div className="state state-error" role="alert">
+        <h1 className="small">This page could not be loaded</h1>
+        <p>The connection dropped, or LifeOS was updated since you opened it. Your data is safe.</p>
+        <div className="row"><button className="btn btn-primary" onClick={() => location.reload()}>Reload LifeOS</button><a className="btn" href="#/today">Back to Today</a></div>
+      </div>
+    )
     return (
       <div className="state state-error" role="alert">
         <h1 className="small">This page could not be shown</h1>
