@@ -2,14 +2,44 @@
 
 ## Overview
 
+One React codebase, three ways in. Views, domain rules, validation and styling are shared; only the storage and the
+features of the surrounding platform differ, behind two small interfaces.
+
 ```
-Browser (React SPA, PWA)  ──HTTPS──>  Supabase
-  TanStack Query cache                 Auth (email + password, PKCE)
-  optimistic writes                    PostgREST  ──>  Postgres (RLS on every table)
-  service worker (app shell only)      RPC: am_i_owner(), complete_task()
+ Website / PWA (GitHub Pages)     Claude artifact (web, Claude Desktop)     Installed Windows or Mac app
+        src/main.tsx                      src/main.artifact.tsx               (the same artifact)
+             └───────────── src/app, src/views, src/features, src/domain ─────────────┘
+                         Backend (src/data/backend.ts)      Platform (src/platform.ts)
+                    ┌───────────────┬──────────────────┬───────────────────┐
+             supabaseBackend   docBackend          docBackend         linkedBackend
+             (website)         + claudeStore       + sessionStorage   (artifact, through
+                               (artifact)          (demo, tests)       the LifeOS connector)
+                    │                                                        │
+                    └──────────────>  Supabase: Auth, Postgres with RLS  <───┘
 ```
 
-There is no application server. All authorization lives in Postgres row-level security (RLS), so the
+| | Website / PWA | Claude artifact | Installed app |
+|---|---|---|---|
+| Records live in | Supabase | The artifact's private database, or Supabase once linked | Same as the artifact |
+| Sign-in | Email and password | Claude account (owner only) | Claude account |
+| Tasks, calendar, academics, projects, goals, habits, focus, planning, insights, review | Yes | Yes | Yes |
+| Changes from another device | Checked every 60 s and on focus | Live | Live |
+| Ask Claude, summary, reading an unusual schedule | No (no model on the website) | Yes, except in the Claude phone apps | Yes |
+| Google Calendar shown and planned around | No | Optional, read-only | Optional, read-only |
+| Opens without a network | Shell only; records need the network | No | No |
+| System notifications | Browser notifications while open | No | Yes, plus tray icon and Alt+Shift+L |
+| Phone | Yes, installable | In a mobile browser; Anthropic does not state storage support in its phone apps | No |
+
+**Which copy is the truth.** Exactly one store is written at a time. On its own the artifact uses its own database and the
+website uses Supabase; they are separate until linked. Linking (Settings) compares both, copies what exists only in the
+artifact with the same ids, verifies the copy, then switches the artifact to Supabase for good. There is no background
+two-way sync, so there is nothing to diverge. A JSON backup moves records between any two surfaces, and importing twice adds nothing.
+
+**Shared contract.** `tests/contract/contract.ts` states what every store must do (defaults, constraints, conflicts, cascades,
+one next occurrence, restore). The same checks run on the demo store, a stand-in for Claude's database, SQL through the
+connector with RLS on, and, through `tests/contract/selftest.ts`, inside a real artifact.
+
+The website has no application server. All authorization lives in Postgres row-level security (RLS), so the
 browser code is untrusted by design: a modified client can do nothing the policies do not allow.
 
 Routing uses the URL hash (`#/tasks`) so GitHub Pages can serve every route from one `index.html`.
@@ -35,6 +65,10 @@ foreign keys `(ref_id, user_id)`, so a row can only point at rows of the same ac
 | `academic_requirements` | 1:1 detail for requirement tasks: type, submission state and times. |
 | `events` | Fixed calendar items (`event`, `class`, `exam`), all-day or timed, with recurrence and `exdates`. |
 | `inbox_items` | Captured notes awaiting processing. |
+| `goals` | An outcome with an area, target date and optional number to track. Projects and habits can point to one. |
+| `habits`, `habit_logs` | Set weekdays or "N days a week"; at most one log per day. |
+| `focus_sessions` | Tracked work. `ended_at` null means running; at most one runs at a time. |
+| `activity` | What Claude changed, with what is needed to undo it. |
 
 A requirement's stage is derived, not stored: work progress comes from `tasks.status`, submission from
 `academic_requirements.submission_state`, so "work completed" and "submitted" stay separate facts.
@@ -54,13 +88,32 @@ Private schema: `private.app_owner` (the single allowed account) and `private.is
 - New rows get their id on the client, so a retried insert cannot create a second copy.
 - While a save is in flight, closing the tab asks for confirmation.
 
+## Planning and measurements
+
+Everything here is ordinary arithmetic (`src/domain`), with no model involved.
+
+- **Capture** (`capture.ts`) reads days, times, ranges, effort, priority, repeats, `#subject` and `#project` from one line. What
+  it recognised is shown before saving and can be turned back into text. Unrecognised words always stay in the title.
+- **Capacity** (`plan.ts`): planning hours minus merged commitments and planned blocks. Work without an estimate uses the
+  default length and is labelled as an assumption.
+- **Plan my day** places today's unscheduled work in the earliest gap that fits, most pressing first, never over a commitment
+  and never after a timed deadline. It only proposes; accepting is one step and undoing is one step.
+- **Insights** (`insights.ts`): every figure states its population, unit and missing-data rule in `METRICS`, which is also the text
+  shown in the app. Ratios need a minimum sample. There is no overall score.
+
+## Claude
+
+Claude is used only where wording has to be interpreted: questions about plans, a weekly summary, an unusual schedule. It gets
+facts LifeOS computed, never raw tables, and can only return proposals (`src/domain/assistant.ts`). See docs/security.md.
+
 ## Recurrence
 
 A rule is JSON: `{ freq: daily|weekly|monthly|yearly, interval, byWeekday?, until?, anchor? }`.
 Monthly dates past the end of a month clamp to its last day (31 Jan → 28/29 Feb → 31 Mar via the anchor).
 
 - **Tasks** exist one occurrence at a time. Completing one calls `complete_task(id, next)`, which marks
-  it done and inserts the next occurrence in one transaction. A second call (another device, a double
+  it done and inserts the next occurrence in one transaction (in the artifact's database, which has no
+  transactions, the next occurrence is written first and its id is derived from the series and date, so repeating the call cannot add a second one). A second call (another device, a double
   click) finds the task already completed and changes nothing; a unique index on
   `(series_id, occurrence date)` is the final guard. A late completion skips ahead to the first
   occurrence on or after today.

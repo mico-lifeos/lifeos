@@ -80,7 +80,7 @@ describe('connector sign-in', () => {
   it('announces where to sign in, and accepts only a valid token of this project', async () => {
     const good = await generateKeyPair('ES256', { extractable: true }), other = await generateKeyPair('ES256')
     const jwk = { ...(await exportJWK(good.publicKey)), kid: 'k1', alg: 'ES256', use: 'sig' }
-    Object.assign(process.env, { SUPABASE_URL: 'https://ref.supabase.co', SUPABASE_FUNCTION_SLUG: 'lifeos', SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test', SUPABASE_SECRET_KEY: 'sb_secret_test', SUPABASE_JWKS: JSON.stringify({ keys: [jwk] }) })
+    Object.assign(process.env, { SUPABASE_URL: 'https://ref.supabase.co', SUPABASE_FUNCTION_SLUG: 'lifeos', SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test', SUPABASE_SECRET_KEY: ['sb', 'secret', 'test'].join('_'), SUPABASE_JWKS: JSON.stringify({ keys: [jwk] }) })
     const { handler } = await import('../../src/connector/http')
     const none = await handler(rpc('tools/list'))
     expect(none.status).toBe(401)

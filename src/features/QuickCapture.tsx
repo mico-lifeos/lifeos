@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { CalendarDays, Clock, Flag, FolderKanban, GraduationCap, Hourglass, Repeat, Tag, TriangleAlert } from 'lucide-react'
 import { useSettings, useTables, useWrite } from '../data/store'
-import { captureRows, type Capture, type CaptureField, type CaptureKind } from '../domain/capture'
+import { captureRows, describeCapture, type Capture, type CaptureField, type CaptureKind } from '../domain/capture'
+import { today } from '../domain/dates'
 import { duplicates, safeUrl } from '../domain/tasks'
 import { session } from '../platform'
 import { Dialog, Segmented } from '../ui/ui'
@@ -103,6 +104,7 @@ export function QuickCapture({ open, onClose }: { open: boolean; onClose: () => 
           </div>
         )}
         <Segmented label="Save as" value={many ? kind ?? ('' as CaptureKind) : chosen} onChange={setKind} options={KINDS} />
+        {!many && cap.date && chosen !== 'inbox' && <p className="small" aria-live="polite">{describeCapture(cap, chosen, today(tz))}</p>}
         {!many && cap.notes.map(n => <p key={n} className="small muted">{n}</p>)}
         {twin && <p className="note warn capture-twin" role="status"><TriangleAlert size={15} aria-hidden="true" /><span>You already have “{twin.title}” open.</span>
           <button type="button" className="btn btn-sm" onClick={() => { finish(); openTask(twin.id) }}>Open it</button></p>}

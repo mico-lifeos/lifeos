@@ -3,6 +3,7 @@ import { defineConfig, devices } from '@playwright/test'
 // The artifact build, inside a sandboxed cross-origin frame, with a stand-in for Claude's runtime (e2e/artifact/runtime.ts).
 export default defineConfig({
   testDir: 'e2e/artifact',
+  outputDir: 'test-results/artifact',
   timeout: 40_000,
   expect: { timeout: 7_000 },
   fullyParallel: true,

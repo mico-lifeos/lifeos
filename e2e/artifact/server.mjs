@@ -14,4 +14,4 @@ createServer(async (req, res) => {
     res.writeHead(200, { 'content-type': TYPE[extname(path)] ?? 'application/octet-stream', 'content-security-policy': CSP }).end(body)
   } catch { res.writeHead(404).end() }
 }).listen(4186)
-createServer((_, res) => res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>viewer</title><style>html,body{margin:0;height:100%}iframe{border:0;width:100%;height:100%;display:block}</style><iframe title="LifeOS" sandbox="allow-scripts allow-same-origin allow-forms" src="http://localhost:4186/artifact.html"></iframe>')).listen(4187)
+createServer((_, res) => res.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>viewer</title><meta name="viewport" content="width=device-width, initial-scale=1"><style>html,body{margin:0;height:100%}iframe{border:0;width:100%;height:100%;display:block}</style><iframe title="LifeOS" sandbox="allow-scripts allow-same-origin allow-forms" src="http://localhost:4186/artifact.html"></iframe>')).listen(4187)

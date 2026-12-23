@@ -4,6 +4,7 @@ import { defineConfig, devices } from '@playwright/test'
 // Live Supabase checks are in tests/live and run only when dev-project credentials are configured.
 export default defineConfig({
   testDir: 'e2e',
+  outputDir: 'test-results/web', // each config cleans its own folder, so suites can run side by side
   testIgnore: 'artifact/**',
   timeout: 30_000,
   expect: { timeout: 7_000 },

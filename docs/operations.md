@@ -39,6 +39,41 @@ npm install
 npm run dev
 ```
 
+## 2b. The Claude artifact
+
+```sh
+npm run test:artifact     # builds it and runs it in a sandboxed frame against a stand-in runtime
+npm run build:artifact    # dist-artifact/: artifact.html (publish it as index.html) and assets/
+```
+
+Publish the files to the existing artifact, replacing the old ones, with this declaration. The database rule keeps every
+record readable and writable by the owner only, even if the page is shared by mistake:
+
+```json
+{ "db": { "rules": [{ "path": "", "read": "owner", "write": "owner" }] }, "user": {}, "sample": {}, "downloads": true, "desktop": {},
+  "ui": { "claims": "all" }, "mcp": { "servers": [{ "server": "Google Calendar", "tools": ["list_calendars", "list_events"] }] } }
+```
+
+After changing `claudeStore.ts` or `docBackend.ts`, run the store contract in the real runtime:
+`npx vite build -c tests/contract/vite.selftest.ts`, publish `dist-selftest/` to a separate throwaway artifact (never to LifeOS), open
+it, and read the document `probe/contract`.
+
+Install as an app: open the artifact in Claude Desktop, use its title menu, **Install as app**. After an update, turn the
+tray icon, shortcut and notifications on again in Settings; Claude ties each permission to one version.
+
+## 2c. Releasing 0.2.0 to the website
+
+The order matters. The migration only adds, so the old app keeps working against it.
+
+1. Settings → Full backup (JSON) in the live app.
+2. `npx supabase db push --remote=<prod ref> --dry-run`, check that it lists only `20261223000000_evolution` and `20261223010000_connector`, then run it without `--dry-run`.
+3. `npx supabase db query --remote=<prod ref> --read-only -f supabase/checks/verify-security.sql`; every row must be `true`.
+4. Merge `evolution` into `main` with `--no-ff` and push. The workflow tests, builds and deploys.
+5. `node scripts/prod-check.mjs`, then sign in and look at Today.
+
+Roll back the app with `git revert -m 1 <merge>` and a push. Leave the new tables in place: the old app ignores them. If the app is
+deployed before the migration, it still opens; goals, habits and focus stay empty and saving them reports an error.
+
 ## 3. GitHub Pages
 
 1. Create the repository `lifeos` (public; GitHub Pages on the Free plan requires it). The repository

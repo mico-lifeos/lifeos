@@ -6,10 +6,12 @@ import base from './playwright.config'
 // Run: npx playwright test -c playwright.xbrowser.config.ts
 export default defineConfig({
   ...base,
+  outputDir: 'test-results/xbrowser',
   grep: [
     /rejects a wrong password/, /create, edit, complete with undo/, /all views render; events can be created/,
     /quick capture to inbox/, /redesigned Today/, /keyboard: capture opens/, /mobile navigation through the More sheet/,
     /every page: no horizontal overflow/, /themes and appearance/,
+    /capture reads a line/, /plan my day/, /focus session/, /Today can be rearranged/, /search finds/, /goals and habits/, /pasted schedule/, /insights match/, /leaving a form/,
   ],
   projects: [
     { name: 'firefox', use: { ...devices['Desktop Firefox'], viewport: { width: 1366, height: 860 } } },

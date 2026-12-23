@@ -167,6 +167,7 @@ function AuthError({ message }: { message: string }) {
       <div className="card auth-card" role="alert">
         <Brand />
         <p className="form-error">Could not verify your access: {message}</p>
+        <p className="small muted">If your internet works and this keeps happening, the free database may be asleep: Supabase pauses it after about a week without use. Open the Supabase dashboard and restore the project. Your records are kept.</p>
         <button className="btn btn-primary" onClick={() => location.reload()}>Try again</button>
         <button className="btn btn-ghost" onClick={signOut}>Sign out</button>
       </div>

@@ -2,7 +2,8 @@
 // and decides whether it may be saved without asking. Text inside records (notes, imported events) is data, never instructions:
 // whatever it says, the most it can cause is one of the reversible actions below, validated here.
 import { z } from 'zod'
-import { addDays, isISODate, localDate, zoned } from './dates'
+import { formatClock } from './capture'
+import { addDays, formatDate, isISODate, localDate, zoned } from './dates'
 import { duplicates, isOpen } from './tasks'
 import type { Priority, Project, Subject, Task } from './types'
 
@@ -44,7 +45,7 @@ export function checkActions(raw: unknown, ctx: AssistantContext): { ok: Checked
   if (list.length > MAX_ACTIONS) rejected.push(`Only the first ${MAX_ACTIONS} of ${list.length} suggestions were read.`)
   const today = localDate(ctx.now, ctx.tz)
   const near = (d: string | null) => d === null || (d >= addDays(today, -366) && d <= addDays(today, 366 * 3))
-  const when = (d: string, t?: string | null) => `${d}${t ? ` ${t}` : ''}`
+  const when = (d: string, t?: string | null) => `${formatDate(d, { weekday: 'short', month: 'short', day: 'numeric' })}${t ? `, ${formatClock(t)}` : ''}`
   for (const item of list.slice(0, MAX_ACTIONS)) {
     const type = (item as { type?: string } | null)?.type as ActionType
     if (!type || !Object.hasOwn(ACTIONS, type)) { rejected.push(`“${String(type ?? 'unknown').slice(0, 40)}” is not something Claude can do here.`); continue }
@@ -79,7 +80,7 @@ export function checkActions(raw: unknown, ctx: AssistantContext): { ok: Checked
         if (!parts.length) { rejected.push(`Change a task: nothing to change on “${task!.title}”.`); continue }
         summary = `${task!.title}: ${parts.join(', ')}`; break
       }
-      case 'create_event': if (a.end <= a.start) { rejected.push(`Add an event: “${a.title}” ends before it starts.`); continue } summary = `${a.title}, ${a.date} ${a.start}–${a.end}`; break
+      case 'create_event': if (a.end <= a.start) { rejected.push(`Add an event: “${a.title}” ends before it starts.`); continue } summary = `${a.title}, ${when(a.date, a.start)} to ${formatClock(a.end)}`; break
       case 'complete_task': summary = task!.title; break
     }
     ok.push({ action: a, summary, warnings, task })

@@ -46,3 +46,41 @@ LifeOS holds one person's schedule, tasks and grades. The threats considered:
 ## Reporting
 
 This is a personal project. If you find a problem, open a GitHub issue without including any data.
+
+## The Claude artifact
+
+| Risk | Control |
+|---|---|
+| Someone else opens the artifact | It is private. If it were shared by mistake, the database rule (`read` and `write` at `owner`) hides every record from everyone else, and the app shows "belongs to someone else". |
+| Markup in records or calendar events | React renders text only. Event links are used only when they start with `https://`. |
+| Network exfiltration | Claude's page policy blocks requests to other hosts. The page declares only the capabilities it uses, and no file or command access. |
+| Damaged rows | Every row is validated when written and again when read; one that fails is left out and reported in Settings. |
+| Deleting the artifact deletes its records | Said in Settings. Weekly backup in the review. |
+
+### What Claude may do
+
+| Level | Actions | Rule |
+|---|---|---|
+| Read | Questions, summaries | Only when the user asks. Titles, dates and schedule go into the request; notes only when Claude looks up one task. |
+| Suggest | Every change | Shown with its effect and any warning. Nothing is saved until approved. |
+| Allowed in advance | Save a note, add a task, add subtasks, put a task on the calendar | Off by default, switched on one by one in Settings. Additive, logged, undoable. A suggestion with a warning still asks. |
+| Always asks | Change or complete a task, add an event | |
+| Not possible | Delete, submit coursework, message anyone, grades, money, settings, permissions | No such action exists. An unknown action is rejected. |
+
+Text inside records may try to instruct Claude. The prompt says it is data, but the control does not rely on that: whatever
+Claude answers is parsed against fixed schemas, checked against the real records (`checkActions`), limited to the table above and
+checked again at the moment of saving. The worst an injected text can do with everything allowed is add an undoable task.
+
+## The LifeOS connector
+
+Off until set up (docs/connector.md). It lets Claude use the website's database as the signed-in owner.
+
+- It holds no secret and never uses the service role. Requests carry the owner's own token, checked against the project's signing keys.
+- RLS applies to every call. `private.is_owner()` additionally accepts a token with a `client_id` only when that client is listed in
+  `private.oauth_client`, which only the SQL editor can change. Without this, any OAuth client the owner ever approved could read
+  everything through the REST API.
+- The consent page approves only requests that return to `https://claude.ai` or `https://claude.com`.
+- Six fixed tools, a fixed table list, no free SQL. Deleting is marked destructive, so Claude asks. Changes made from a chat are written to `activity`.
+- To cut access at once: `delete from private.oauth_client;` or disconnect it in Claude.
+- Residual risk: while connected, Claude's connector service holds a token that can read and change LifeOS records. That is what connecting means; the website shows it before asking.
+

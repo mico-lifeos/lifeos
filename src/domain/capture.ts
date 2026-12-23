@@ -230,6 +230,20 @@ function describeDay(d: ISODate, today: ISODate) {
   return `${DAYS[weekday(d)].slice(0, 3).replace(/^./, c => c.toUpperCase())}, ${MONTHS[m - 1].slice(0, 3).replace(/^./, c => c.toUpperCase())} ${day}${y !== parts(today).y ? `, ${y}` : ''}`
 }
 
+/** Minutes of planned work when a time is a start: "7pm for 1h", "7-8pm". Null when the time is a deadline: after "by" or "due", and for coursework ("quiz fri 9am 45m"). */
+function plannedMinutes(c: Capture, kind: CaptureKind): number | null {
+  if (kind !== 'task' || !c.date || !c.time || c.deadline || c.requirement_type) return null
+  return c.endTime ? (minutesOf(c.endTime) - minutesOf(c.time) + 1440) % 1440 : c.estimate
+}
+/** How the line will be saved, in words. */
+export function describeCapture(c: Capture, kind: CaptureKind, today: ISODate): string {
+  if (kind === 'inbox' || !c.date) return ''
+  const day = describeDay(c.date, today), at = c.time ? `, ${formatClock(c.time)}` : ''
+  if (kind === 'event') return c.time ? `Event ${day}${at}${c.endTime ? ` to ${formatClock(c.endTime)}` : ''}` : `All-day event ${day}`
+  const m = plannedMinutes(c, kind)
+  return m ? `Planned ${day}${at}, for ${m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`}` : `Due ${day}${at}`
+}
+
 export type CaptureRows =
   | { table: 'tasks'; row: Partial<Task>; requirement?: { requirement_type: RequirementType } }
   | { table: 'events'; row: Partial<CalendarEvent> }
@@ -250,12 +264,11 @@ export function captureRows(c: Capture, kind: CaptureKind, raw: string, tz: stri
     return { table: 'events', row: { ...links, title, start_at: start, end_at: end, recurrence: c.recurrence } }
   }
   const row: Partial<Task> = { ...links, project_id: c.project_id, title, status: 'todo', priority: c.priority ?? defaultPriority, estimate_min: c.estimate, recurrence: c.recurrence }
-  // "7pm for 1h" plans the work at 7 PM. "by 7pm" is a deadline.
-  const minutes = c.time && c.endTime ? ((minutesOf(c.endTime) - minutesOf(c.time) + 1440) % 1440) : c.estimate
-  if (c.date && c.time && minutes && !c.deadline) {
+  if (c.time && c.endTime) row.estimate_min = (minutesOf(c.endTime) - minutesOf(c.time) + 1440) % 1440
+  const minutes = plannedMinutes(c, kind)
+  if (c.date && c.time && minutes) {
     row.scheduled_start = zoned(c.date, c.time, tz)
     row.scheduled_end = new Date(+new Date(row.scheduled_start) + minutes * 60000).toISOString()
-    row.estimate_min = minutes
   } else if (c.date && c.time) row.due_at = zoned(c.date, c.time, tz)
   else if (c.date) row.due_date = c.date
   if (kind === 'requirement') return { table: 'tasks', row: { ...row, kind: 'requirement' }, requirement: { requirement_type: c.requirement_type ?? 'assignment' } }

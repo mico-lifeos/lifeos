@@ -91,7 +91,7 @@ export default function Claude() {
                       <button type="button" className="btn btn-sm btn-ghost" disabled={s.state === 'saving'} onClick={() => { s.state = 'left'; redraw() }}>No</button>
                       <button type="button" className="btn btn-sm btn-primary" disabled={s.state === 'saving'} onClick={() => void run(s)}>{s.state === 'saving' ? 'Saving…' : 'Do it'}</button></span>}
                   </div>))}
-                {t.suggestions.filter(s => s.state === 'open').length > 1 && <button type="button" className="btn btn-sm" onClick={() => void runAll(t.suggestions)}>Do all {t.suggestions.filter(s => s.state === 'open').length}</button>}
+                {clear(t).length > 1 && <button type="button" className="btn btn-sm" onClick={() => void runAll(clear(t))}>{t.suggestions.some(s => s.state === 'open' && s.warnings.length) ? `Do the ${clear(t).length} without warnings` : `Do all ${clear(t).length}`}</button>}
               </div>}
               {t.rejected.length > 0 && <details className="how"><summary>{t.rejected.length} suggestion{t.rejected.length === 1 ? '' : 's'} not usable</summary><ul>{t.rejected.map((r, j) => <li key={j} className="small">{r}</li>)}</ul></details>}
             </div>
@@ -116,6 +116,9 @@ export default function Claude() {
     </>
   )
 }
+
+/** Open suggestions with nothing to double-check; the others are approved one by one. */
+const clear = (t: Turn) => t.suggestions.filter(s => s.state === 'open' && !s.warnings.length)
 
 function ActivityRow({ x, tz, onUndo }: { x: Activity; tz: string; onUndo: () => void }) {
   return <li><span style={{ minWidth: 0 }}><span className={x.undone_at ? 'muted struck' : ''}>{x.summary}</span><span className="small muted" style={{ display: 'block' }}>{ACTION_LABEL[x.action as keyof typeof ACTION_LABEL] ?? x.action} · {formatDateTime(x.created_at, tz)}</span></span>

@@ -1,6 +1,6 @@
 // Expected values are worked out by hand. "Now" is Wednesday 2026-12-23, 10:00 in Manila. All data is synthetic.
 import { describe, expect, it } from 'vitest'
-import { captureRows, parseCapture, type CaptureContext } from './capture'
+import { captureRows, describeCapture, parseCapture, type CaptureContext } from './capture'
 import { dayLoad, nextAction, planDay } from './plan'
 import { estimateAccuracy, onTime } from './insights'
 import { expected } from './habits'
@@ -25,10 +25,19 @@ describe('capture', () => {
   it('starts a weekly repeat today when the time is still ahead', () => expect(P('Gym every mon wed fri 5:30pm')).toMatchObject({ title: 'Gym', date: d0, time: '17:30', recurrence: { freq: 'weekly', byWeekday: [1, 3, 5], anchor: d0 } }))
   it('moves a past date to next year and says so', () => { const c = P('Pay rent Jan 5'); expect(c.date).toBe('2027-01-05'); expect(c.notes).toHaveLength(1) })
   it('keeps plain text whole', () => expect(P('call the registrar about units')).toMatchObject({ kind: 'inbox', title: 'call the registrar about units', spans: [] }))
+  it('says how it reads the line', () => {
+    const say = (s: string, k: 'task' | 'requirement' | 'event') => describeCapture(P(s), k, d0)
+    expect(say('study tomorrow 7pm for 1h', 'task')).toBe('Planned Tomorrow, 7:00 PM, for 1 h')
+    expect(say('Quiz 3 fri 9am 45m', 'requirement')).toBe('Due Fri, Dec 25, 9:00 AM')
+    expect(say('meeting tomorrow 1-3pm', 'event')).toBe('Event Tomorrow, 1:00 PM to 3:00 PM')
+  })
   it('separates a deadline from a planned block', () => {
     const rows = (s: string) => { const c = P(s); return (captureRows(c, 'task', s, tz, 0, () => null) as { row: Partial<Task> }).row }
     expect(rows('submit plate by 11:59pm tomorrow')).toMatchObject({ due_at: '2026-12-24T15:59:00.000Z' })
     expect(rows('study fluids tomorrow 7pm for 1h')).toMatchObject({ scheduled_start: '2026-12-24T11:00:00.000Z', scheduled_end: '2026-12-24T12:00:00.000Z', estimate_min: 60 })
+    expect(rows('lab report fri 5pm 2h')).toMatchObject({ due_at: '2026-12-25T09:00:00.000Z', estimate_min: 120 })
+    const quiz = 'Quiz 3 #CE411 fri 9am 45m', r = captureRows(P(quiz), 'requirement', quiz, tz, 0, () => null) as { row: Partial<Task> }
+    expect(r.row).toMatchObject({ due_at: '2026-12-25T01:00:00.000Z', estimate_min: 45 }); expect(r.row.scheduled_start).toBeUndefined()
   })
 })
 

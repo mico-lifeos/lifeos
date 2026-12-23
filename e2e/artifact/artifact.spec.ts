@@ -26,7 +26,7 @@ test('first run: no sign-in, a short setup, and nothing written until the user a
 
 test('records persist across reopening, in the artifact database only', async ({ page }) => {
   let f = await open(page)
-  await f.getByRole('button', { name: 'Capture' }).click()
+  await f.getByRole('button', { name: 'Capture', exact: true }).click()
   await page.keyboard.type('Lab report due tomorrow 2h')
   await page.keyboard.press('Enter')
   await expect(toasts(f)).toContainText('Task added')
