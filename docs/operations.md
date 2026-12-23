@@ -72,7 +72,8 @@ The order matters. The migration only adds, so the old app keeps working against
 5. `node scripts/prod-check.mjs`, then sign in and look at Today.
 
 Roll back the app with `git revert -m 1 <merge>` and a push. Leave the new tables in place: the old app ignores them. If the app is
-deployed before the migration, it still opens; goals, habits and focus stay empty and saving them reports an error.
+deployed before the migration, everything that worked before keeps working; goals, habits and focus stay empty, and saving something the old
+database cannot hold says that it still needs its 0.2.0 update. A Replace import that would not fit is refused before anything is deleted.
 
 ## 3. GitHub Pages
 

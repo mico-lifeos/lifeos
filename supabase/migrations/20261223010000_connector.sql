@@ -49,6 +49,12 @@ language sql stable security definer set search_path = ''
 as $$
   select private.is_owner() and exists (select 1 from private.app_code a where a.user_id = auth.uid() and a.hash = sha256(convert_to(p_code, 'UTF8')))
 $$;
+-- Whether the connector is set up, so the website offers the code only then.
+create function public.connector_ready() returns boolean
+language sql stable security definer set search_path = ''
+as $$ select private.is_owner() and exists (select 1 from private.oauth_client) $$;
+revoke all on function public.connector_ready() from public, anon;
+grant execute on function public.connector_ready() to authenticated;
 revoke all on function public.new_app_code() from public, anon;
 revoke all on function public.check_app_code(text) from public, anon;
 grant execute on function public.new_app_code() to authenticated;

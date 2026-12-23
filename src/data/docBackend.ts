@@ -110,7 +110,7 @@ export function docBackend(kind: Backend['kind'], store: DocStore, owner: string
     async update<T extends TableName>(table: T, key: string, patch: Partial<Row<T>>, expected?: string) {
       const row = await now(table, key)
       if (!row || (expected && row.updated_at !== expected)) throw new ConflictError(row && structuredClone(row))
-      const { user_id: _u, created_at: _c, ...safe } = patch as Doc
+      const { user_id: _u, created_at: _c, ...safe } = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined)) as Doc // as JSON does on the way to Supabase
       const fields = { ...safe, updated_at: stamp(row.updated_at) }, next = { ...row, ...fields }
       await check(table, next)
       await change(table, key, fields, next)

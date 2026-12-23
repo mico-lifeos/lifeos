@@ -42,9 +42,9 @@ describe('capture', () => {
   it('keeps plain text whole', () => expect(P('call the registrar about units')).toMatchObject({ kind: 'inbox', title: 'call the registrar about units', spans: [] }))
   it('says how it reads the line', () => {
     const say = (s: string, k: 'task' | 'requirement' | 'event') => describeCapture(P(s), k, d0)
-    expect(say('study tomorrow 7pm for 1h', 'task')).toBe('Planned Tomorrow, 7:00 PM, for 1 h')
+    expect(say('study tomorrow 7pm for 1h', 'task')).toBe('Planned tomorrow, 7:00 PM, for 1 h')
     expect(say('Quiz 3 fri 9am 45min', 'requirement')).toBe('Due Fri, Dec 25, 9:00 AM')
-    expect(say('meeting tomorrow 1-3pm', 'event')).toBe('Event Tomorrow, 1:00 PM to 3:00 PM')
+    expect(say('meeting tomorrow 1-3pm', 'event')).toBe('Event tomorrow, 1:00 PM to 3:00 PM')
   })
   it('separates a deadline from a planned block', () => {
     const rows = (s: string) => { const c = P(s); return (captureRows(c, 'task', s, tz, 0, () => null) as { row: Partial<Task> }).row }

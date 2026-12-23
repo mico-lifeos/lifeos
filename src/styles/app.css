@@ -513,14 +513,15 @@ table.data .input { min-height: 30px; padding: 4px 8px; }
   .sidebar { display: none; }
   .main { padding: var(--s4) var(--s4) calc(var(--tabbar) + env(safe-area-inset-bottom) + var(--s10)); }
   .mobile-head { display: flex; align-items: center; gap: var(--s2); position: sticky; top: 0; z-index: 30; padding: calc(env(safe-area-inset-top) + 10px) var(--s4) 10px;
-    background: color-mix(in srgb, var(--bg) 62%, transparent); backdrop-filter: saturate(150%) blur(20px); -webkit-backdrop-filter: saturate(150%) blur(20px);
+    /* nearly opaque: the blur is not rendered everywhere (framed views, power saving), and labels must stay readable without it */
+    background: color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter: saturate(150%) blur(20px); -webkit-backdrop-filter: saturate(150%) blur(20px);
     border-bottom: 1px solid var(--line); }
   .mobile-head .brand { font-size: 1rem; }
   .mobile-head .brand-mark { width: 24px; height: 24px; border-radius: 7px; }
   .mobile-head .sync { margin-left: auto; }
   /* floating tab bar */
   .tabbar { display: grid; grid-template-columns: repeat(5, 1fr); position: fixed; left: var(--frame); right: var(--frame); bottom: calc(env(safe-area-inset-bottom) + 10px); z-index: 30;
-    background: var(--sheen), var(--glass); backdrop-filter: saturate(160%) blur(24px); -webkit-backdrop-filter: saturate(160%) blur(24px);
+    background: var(--sheen), color-mix(in srgb, var(--glass-base, var(--surface)) 93%, transparent); backdrop-filter: saturate(160%) blur(24px); -webkit-backdrop-filter: saturate(160%) blur(24px);
     border: 1px solid var(--line-strong); border-radius: 22px; box-shadow: var(--shadow-pop); padding: 0 4px; }
   .tabbar a, .tabbar button { position: relative; display: grid; justify-items: center; align-content: center; gap: 3px; min-height: var(--tabbar); border: 0; background: none;
     color: var(--ink-3); font: 500 .6875rem/1 var(--font); text-decoration: none; cursor: pointer; -webkit-tap-highlight-color: transparent;

@@ -143,6 +143,8 @@ export type ImportPlan = {
   rows: Partial<Record<TableName, Record<string, unknown>[]>>
   summary: { table: TableName; total: number; valid: number; existing: number; invalid: number }[]
   errors: string[]
+  /** Merge only: records that are already here but say something else in the file (`here` = the file, `there` = the current row). */
+  differ?: Difference[]
 }
 
 /** Parses and validates a file. Nothing is written. */
@@ -159,6 +161,7 @@ export function planImport(raw: string, existing: Partial<Record<TableName, Reco
 
   const rows: ImportPlan['rows'] = {}
   const summary: ImportPlan['summary'] = []
+  const known: Rows = {}
   for (const t of TABLE_ORDER) {
     const list = head.data.tables[t] ?? []
     const have = new Set((existing[t] ?? []).map(r => r[KEY[t]] as string))
@@ -170,7 +173,7 @@ export function planImport(raw: string, existing: Partial<Record<TableName, Reco
       const bad = CROSS[t]?.(p.data as R)
       if (bad) { invalid++; if (errors.length < 20) errors.push(`${t} #${i + 1}: ${bad}`); return }
       const key = t === 'user_settings' ? 'settings' : (p.data as Record<string, unknown>)[KEY[t]] as string
-      if (mode === 'merge' && (t === 'user_settings' ? have.size > 0 : have.has(key))) { dup++; return }
+      if (mode === 'merge' && (t === 'user_settings' ? have.size > 0 : have.has(key))) { dup++; (known[t] ??= []).push(p.data as Record<string, unknown>); return }
       ok.push(p.data as Record<string, unknown>)
     })
     if (t === 'tasks') { // unique (series_id, occurrence day) in the database
@@ -202,11 +205,11 @@ export function planImport(raw: string, existing: Partial<Record<TableName, Reco
     if (mode === 'cascade' && col !== 'parent_id') rows[child] = rows[child]!.filter(r => !bad.includes(r))
     else for (const r of bad) r[col] = null
   }
-  return { rows, summary, errors }
+  return { rows, summary, errors, ...(mode === 'merge' && { differ: differences(known, existing) }) }
 }
 
-/** Applies a plan. Parents first; subtasks after their parents. Returns rows written. */
-export async function applyImport(backend: Backend, plan: ImportPlan, mode: 'merge' | 'replace', existing: Partial<Record<TableName, Record<string, unknown>[]>>) {
+/** Applies a plan. Parents first; subtasks after their parents. `overwrite`: records that differ take the file's version, unless they changed meanwhile. Returns rows written. */
+export async function applyImport(backend: Backend, plan: ImportPlan, mode: 'merge' | 'replace', existing: Partial<Record<TableName, Record<string, unknown>[]>>, overwrite: Difference[] = []) {
   const no = await backend.refuses?.(plan.rows) // before the first delete, not after
   if (no) throw Object.assign(new Error(`${no} Nothing was changed.`), { untouched: true })
   if (mode === 'replace') {
@@ -227,6 +230,7 @@ export async function applyImport(backend: Backend, plan: ImportPlan, mode: 'mer
       written += Math.min(200, list.length - i)
     }
   }
+  for (const d of overwrite) { await backend.update(d.table, d.key, Object.fromEntries(d.fields.map(k => [k, d.here[k]])) as never, d.there.updated_at as string); written++ }
   return written
 }
 

@@ -269,7 +269,7 @@ function plannedMinutes(c: Capture, kind: CaptureKind): number | null {
 /** How the line will be saved, in words. */
 export function describeCapture(c: Capture, kind: CaptureKind, today: ISODate): string {
   if (kind === 'inbox' || !c.date) return ''
-  const day = describeDay(c.date, today), at = c.time ? `, ${formatClock(c.time)}` : ''
+  const day = describeDay(c.date, today).replace(/^To/, 'to'), at = c.time ? `, ${formatClock(c.time)}` : ''
   if (kind === 'event') return c.time ? `Event ${day}${at}${c.endTime ? ` to ${formatClock(c.endTime)}` : ''}` : `All-day event ${day}`
   const m = plannedMinutes(c, kind)
   return m ? `Planned ${day}${at}, for ${m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`}` : `Due ${day}${at}`

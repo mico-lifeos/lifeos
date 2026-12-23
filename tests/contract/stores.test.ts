@@ -115,6 +115,16 @@ describe('two devices on one artifact', () => {
     await d.laptop.update('tasks', id, { recurrence: { freq: 'daily', interval: 1 } })
     expect(d.row().recurrence).toEqual({ freq: 'daily', interval: 1 })
   })
+  it('tells a record that is too large from one that is gone', async () => {
+    const d = await pair()
+    d.db.refuse = (_p, op) => { if (op === 'update') throw { code: 'invalid_argument', message: 'too large' }; return false }
+    await expect(d.laptop.update('tasks', id, { notes: 'x' })).rejects.toThrow(/too large for Claude storage/)
+  })
+  it('ignores fields without a value, as the website does', async () => {
+    const d = await pair()
+    await d.laptop.update('tasks', id, { title: undefined, priority: 2 })
+    expect(d.row()).toMatchObject({ title: 'Plates', priority: 2 })
+  })
   it('refuses to save on the strength of a copy kept on the device', async () => {
     const state = { offline: false }, d = await pair(state)
     state.offline = true

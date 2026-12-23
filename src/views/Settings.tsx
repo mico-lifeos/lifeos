@@ -13,7 +13,7 @@ import { today } from '../domain/dates'
 import { COLORS, PRIORITY_LABEL, TABLE_ORDER, type Color, type Priority, type TableName, type UserSettings } from '../domain/types'
 import { ASSESSMENT_COLUMNS, EVENT_COLUMNS, TASK_COLUMNS, applyImport, backupMessage, exportAll, orphans, planImport, toCSV, toICS, type ImportPlan } from '../data/portability'
 import type { Damaged } from '../data/backend'
-import { Card, Dialog, Field, Loading, PageHead, ask } from '../ui/ui'
+import { Card, Dialog, Field, Loading, PageHead, Segmented, ask } from '../ui/ui'
 import { toast } from '../ui/toast'
 
 export default function Settings() {
@@ -151,6 +151,7 @@ function DataCard({ data, tz }: { data: { tasks: never[] | import('../domain/typ
   const qc = useQueryClient()
   const [mode, setMode] = useState<'merge' | 'replace'>('merge')
   const [plan, setPlan] = useState<ImportPlan | null>(null)
+  const [newer, setNewer] = useState<'here' | 'file'>('here')
   const [existing, setExisting] = useState<Partial<Record<TableName, Record<string, unknown>[]>>>({})
   const [busy, setBusy] = useState(false)
   const d0 = today(tz)
@@ -169,6 +170,7 @@ function DataCard({ data, tz }: { data: { tasks: never[] | import('../domain/typ
       const cur: typeof existing = {}
       for (const t of TABLE_ORDER) cur[t] = (await backend.list(t)) as unknown as Record<string, unknown>[]
       setExisting(cur)
+      setNewer('here')
       setPlan(planImport(await file.text(), cur, mode))
     } catch (e) { toast({ tone: 'error', message: `Could not read current data: ${e instanceof Error ? e.message : e}` }) }
     finally { setBusy(false) }
@@ -181,7 +183,7 @@ function DataCard({ data, tz }: { data: { tasks: never[] | import('../domain/typ
       if (mode === 'replace' && !await platform().save(`lifeos-backup-before-restore-${d0}.json`, JSON.stringify(await exportAll(backend), null, 2), 'application/json')) {
         return toast({ tone: 'error', message: 'Nothing was replaced: the safety backup was not saved.' })
       }
-      const n = await applyImport(backend, plan, mode, existing)
+      const n = await applyImport(backend, plan, mode, existing, newer === 'file' ? plan.differ : [])
       toast({ message: `Imported ${n} records.` })
       setPlan(null)
     } catch (e) {
@@ -190,7 +192,7 @@ function DataCard({ data, tz }: { data: { tasks: never[] | import('../domain/typ
     } finally { setBusy(false); qc.invalidateQueries() }
   }
 
-  const valid = plan ? plan.summary.reduce((s, r) => s + r.valid, 0) : 0
+  const differ = plan?.differ ?? [], valid = plan ? plan.summary.reduce((s, r) => s + r.valid, 0) + (newer === 'file' ? differ.length : 0) : 0
   return (
     <Card title="Data export and import">
       <div style={{ display: 'grid', gap: 10 }}>
@@ -204,7 +206,7 @@ function DataCard({ data, tz }: { data: { tasks: never[] | import('../domain/typ
           <button className="btn btn-sm" onClick={() => void platform().save(`lifeos-grades-${d0}.csv`, toCSV(data.assessments as never, ASSESSMENT_COLUMNS), 'text/csv')}>Grades CSV</button>
         </div>
         <hr style={{ border: 0, borderTop: '1px solid var(--line)', width: '100%' }} />
-        <Field label="Restore from a LifeOS JSON backup" hint={mode === 'merge' ? 'Merge adds records that are not already here (matched by id) and skips the rest.' : 'Replace deletes all current records first, then restores the file.'}>
+        <Field label="Restore from a LifeOS JSON backup" hint={mode === 'merge' ? 'Merge adds records that are not already here (matched by id). Where a record is here but differs, you choose.' : 'Replace deletes all current records first, then restores the file.'}>
           <div className="row">
             <select className="select" style={{ width: 'auto' }} aria-label="Import mode" value={mode} onChange={e => { setMode(e.target.value as 'merge' | 'replace'); setPlan(null) }}>
               <option value="merge">Merge</option><option value="replace">Replace everything</option></select>
@@ -222,6 +224,9 @@ function DataCard({ data, tz }: { data: { tasks: never[] | import('../domain/typ
             <thead><tr><th>Section</th><th className="num">In file</th><th className="num">To import</th><th className="num">Already here</th><th className="num">Invalid</th></tr></thead>
             <tbody>{plan.summary.map(r => <tr key={r.table}><td>{r.table.replaceAll('_', ' ')}</td><td className="num">{r.total}</td><td className="num">{r.valid}</td><td className="num">{r.existing}</td><td className="num">{r.invalid}</td></tr>)}</tbody>
           </table></div>}
+          {differ.length > 0 && <div className="note" style={{ display: 'grid', gap: 8 }}>
+            <p><strong>{differ.length} record{differ.length === 1 ? '' : 's'} already here say{differ.length === 1 ? 's' : ''} something else in the file:</strong> {differ.slice(0, 5).map(d => `“${d.title.slice(0, 60)}” (${d.fields.slice(0, 3).map(f => f.replaceAll('_', ' ')).join(', ')})`).join('; ')}{differ.length > 5 && ` and ${differ.length - 5} more`}.</p>
+            <Segmented label="Which version to keep" value={newer} onChange={setNewer} options={[['here', 'Keep what is here'], ['file', 'Use the file’s version']]} /></div>}
           {plan.errors.length > 0 && <div className="note warn" role="status"><strong>Notes</strong><ul style={{ listStyle: 'disc', paddingLeft: 18 }}>{plan.errors.map((e, i) => <li key={i}>{e}</li>)}</ul></div>}
           {mode === 'replace' && <p className="form-error">Replace deletes every current record before restoring. You will be asked to type REPLACE, and a backup of the current data downloads first.</p>}
         </>}

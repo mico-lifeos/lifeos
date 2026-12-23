@@ -31,9 +31,10 @@ features of the surrounding platform differ, behind two small interfaces.
 | Phone | Yes, installable | In a mobile browser; Anthropic does not state storage support in its phone apps | No |
 
 **Which copy is the truth.** Exactly one store is written at a time. On its own the artifact uses its own database and the
-website uses Supabase; they are separate until linked. Linking (Settings) compares both, copies what exists only in the
-artifact with the same ids, verifies the copy, then switches the artifact to Supabase for good. There is no background
-two-way sync, so there is nothing to diverge. A JSON backup moves records between any two surfaces, and importing twice adds nothing.
+website uses Supabase; they are separate until linked. Linking (Settings) compares both by content, copies what exists only in the
+artifact with the same ids, asks which version to keep where both have the same record with different contents, verifies the result,
+then switches. The switch is one document (`meta/source`) that every open window watches: the others stop writing and ask for a
+reload. There is no background two-way sync, so there is nothing to diverge. A JSON backup moves records between any two surfaces, and importing twice adds nothing.
 
 **Shared contract.** `tests/contract/contract.ts` states what every store must do (defaults, constraints, conflicts, cascades,
 one next occurrence, restore). The same checks run on the demo store, a stand-in for Claude's database, SQL through the
@@ -43,7 +44,8 @@ The website has no application server. All authorization lives in Postgres row-l
 browser code is untrusted by design: a modified client can do nothing the policies do not allow.
 
 Routing uses the URL hash (`#/tasks`) so GitHub Pages can serve every route from one `index.html`.
-Pages other than Today and Tasks are loaded on demand.
+Pages other than Today and Tasks are loaded on demand, and fetched a few seconds after the first page is idle, so they open at
+once, work offline and survive a release. A page that cannot be fetched says so and offers a reload.
 
 ## Data model
 
@@ -73,7 +75,8 @@ foreign keys `(ref_id, user_id)`, so a row can only point at rows of the same ac
 A requirement's stage is derived, not stored: work progress comes from `tasks.status`, submission from
 `academic_requirements.submission_state`, so "work completed" and "submitted" stay separate facts.
 
-Private schema: `private.app_owner` (the single allowed account) and `private.is_owner()`.
+Private schema: `private.app_owner` (the single allowed account), `private.is_owner()`, and for the connector `private.oauth_client` (approved clients)
+and `private.app_code` (hash of the artifact's code).
 
 ## Sync, conflicts and failures
 
@@ -83,6 +86,9 @@ Private schema: `private.app_owner` (the single allowed account) and `private.is
   failure the change is rolled back and an error toast offers **Retry**; editors keep the typed input.
 - Every update carries the row's `updated_at`. If another device changed the row first, the update
   matches nothing, the app shows the latest version and offers **Apply my edit** (an explicit overwrite).
+- In the artifact the live copy can be old (a laptop that slept). So `docBackend` asks storage for the row itself before each change,
+  compares versions, and sends only the changed fields. Deletes remove the row first and what belongs to it after, so a dropped
+  connection can leave unreachable leftovers (Settings lists them) but never a parent without its children.
 - Updates to the same row from this device are sent one at a time, each based on the version the
   previous one saved, so quick successive edits are not mistaken for a conflict.
 - New rows get their id on the client, so a retried insert cannot create a second copy.
@@ -97,14 +103,16 @@ Everything here is ordinary arithmetic (`src/domain`), with no model involved.
 - **Capacity** (`plan.ts`): planning hours minus merged commitments and planned blocks. Work without an estimate uses the
   default length and is labelled as an assumption.
 - **Plan my day** places today's unscheduled work in the earliest gap that fits, most pressing first, never over a commitment
-  and never after a timed deadline. It only proposes; accepting is one step and undoing is one step.
+  and never after a timed deadline. A task due at a set time later today goes first only when it would otherwise be late or cut short.
+  Work already planned for a later day is left alone. It only proposes; accepting is one step and undoing is one step.
 - **Insights** (`insights.ts`): every figure states its population, unit and missing-data rule in `METRICS`, which is also the text
   shown in the app. Ratios need a minimum sample. There is no overall score.
 
 ## Claude
 
 Claude is used only where wording has to be interpreted: questions about plans, a weekly summary, an unusual schedule. It gets
-facts LifeOS computed, never raw tables, and can only return proposals (`src/domain/assistant.ts`). See docs/security.md.
+facts LifeOS computed, never raw tables, and can only return proposals. `src/domain/assistant.ts` checks them, says what they write and how to take
+them back; the artifact and the connector both use it. See docs/security.md.
 
 ## Recurrence
 
@@ -116,7 +124,8 @@ Monthly dates past the end of a month clamp to its last day (31 Jan → 28/29 Fe
   transactions, the next occurrence is written first and its id is derived from the series and date, so repeating the call cannot add a second one). A second call (another device, a double
   click) finds the task already completed and changes nothing; a unique index on
   `(series_id, occurrence date)` is the final guard. A late completion skips ahead to the first
-  occurrence on or after today.
+  occurrence on or after today. Dates whose occurrence is finished are passed over, and so is the original date of a copy
+  that was moved earlier: Friday's copy done on Wednesday continues next Friday.
 - **Events** are stored once and expanded when read. "This event only" adds the date to `exdates`
   (and, for an edit, creates a standalone copy); "All events" edits the series.
 

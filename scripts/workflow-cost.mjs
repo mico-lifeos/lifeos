@@ -23,12 +23,12 @@ const JOBS = {
       await act(d.getByLabel('Due time').fill('09:00')); await act(d.getByLabel('Priority').selectOption('4')); await act(d.getByLabel('Requirement type').selectOption('quiz'))
       await act(d.getByLabel('Subject').selectOption({ index: 1 })); await act(d.getByLabel('Estimated effort (minutes)').fill('45')); await act(d.getByRole('button', { name: 'Save' }).click())
     },
-    new: async ({ p, act }) => { await act(p.keyboard.press('Control+k')); await act(p.keyboard.type('Quiz 3 #DEMO101 fri 9am p1 45m')); await act(p.keyboard.press('Enter')) },
+    new: async ({ p, act }) => { await act(p.keyboard.press('Control+k')); await act(p.keyboard.type('Quiz 3 #DEMO101 fri 9am p1 45min')); await act(p.keyboard.press('Enter')) },
   },
   'Move an overdue task to tomorrow': {
     check: async p => (await rows(p, 'tasks')).find(r => r.title === 'Pay electricity bill').due_date,
     old: async ({ p, act }) => { const d = p.getByRole('dialog'); await act(p.locator('#overdue .task-main').first().click()); await act(d.getByLabel('Due date').fill('2026-12-24')); await act(d.getByRole('button', { name: 'Save' }).click()) },
-    new: async ({ p, act }) => { await act(p.getByLabel('Move Pay electricity bill').selectOption({ index: 2 })) },
+    new: async ({ p, act }) => { await act(p.getByRole('button', { name: 'Move Pay electricity bill' }).click()); await act(p.getByRole('dialog').getByRole('button', { name: /^Tomorrow/ }).click()) },
   },
   'Give two of today’s tasks a time': {
     check: async p => (await rows(p, 'tasks')).filter(r => ['Pay electricity bill', 'Review lecture notes on beam deflection'].includes(r.title) && r.scheduled_start).length,

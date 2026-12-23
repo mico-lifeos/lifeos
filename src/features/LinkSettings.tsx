@@ -34,12 +34,11 @@ export function LinkSettings() {
     const remote = linkedBackend(link.call, await checked(), backend)
     const mine = await exportAll(backend), rows = await readAll(remote), plan = planImport(JSON.stringify(mine), rows, 'merge')
     setPick({})
-    setFound({ here: size(mine.tables), there: size(rows), add: only(plan), damaged: mine.damaged?.length ?? 0, plan, rows, remote, differ: differences(mine.tables, rows) })
+    setFound({ here: size(mine.tables), there: size(rows), add: only(plan), damaged: mine.damaged?.length ?? 0, plan, rows, remote, differ: plan.differ ?? [] })
   })
   const move = () => run('Copying…', async () => {
     const f = found!
-    if (f.add) await applyImport(f.remote, f.plan, 'merge', f.rows)
-    for (const d of f.differ) if (pick[id(d)] === 'here') await f.remote.update(d.table, d.key, Object.fromEntries(d.fields.map(k => [k, d.here[k]])) as never, d.there.updated_at as string)
+    await applyImport(f.remote, f.plan, 'merge', f.rows, f.differ.filter(d => pick[id(d)] === 'here'))
     // Check before switching: every record from here must be there now, and say what was decided.
     const mine = (await exportAll(backend)), now = await readAll(f.remote)
     const left = only(planImport(JSON.stringify(mine), now, 'merge')), off = differences(mine.tables, now).filter(d => pick[id(d)] !== 'there').length
@@ -85,7 +84,7 @@ export function LinkSettings() {
   )
 }
 
-/** Website: creates the code the artifact needs. Hidden until the connector's database part is installed. */
+/** Website: creates the code the artifact needs. Hidden until the connector is set up. */
 export function AppCode() {
   const { appCode } = useBackend()
   const [code, setCode] = useState('')

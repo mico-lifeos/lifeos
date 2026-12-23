@@ -43,7 +43,7 @@ export interface Backend {
   /** Why these rows could not all be stored right now, asked before anything is deleted to make room for them; null when they can. */
   refuses?(rows: Partial<Record<TableName, Record<string, unknown>[]>>): Promise<string | null>
   /** Website only: the code that lets the LifeOS artifact write through the connector. */
-  appCode?: { /** False until the connector's database part is installed. */ available(): Promise<boolean>; create(): Promise<string> }
+  appCode?: { /** False until the connector is set up. */ available(): Promise<boolean>; create(): Promise<string> }
   /** `redirect` when this app was already approved. `decide` answers with the address to return to. */
   consent?: { details(id: string): Promise<ConsentRequest | { redirect: string }>; decide(id: string, approve: boolean): Promise<string> }
 }

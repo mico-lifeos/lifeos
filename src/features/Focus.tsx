@@ -7,7 +7,7 @@ import { sessionMinutes } from '../domain/insights'
 import type { FocusSession, Task } from '../domain/types'
 import { platform } from '../platform'
 import { Dialog, Field } from '../ui/ui'
-import { toast } from '../ui/toast'
+import { dismiss, toast } from '../ui/toast'
 import { useNow } from '../views/useNow'
 import { openTask } from './editors'
 import { useTaskActions } from './actions'
@@ -48,6 +48,8 @@ export function useEditSession() {
   }
 }
 
+let notice = 0 // the "that is your estimate" message; it has nothing more to say once the session is being stopped
+
 export function useFocus() {
   const write = useWrite()
   const { data } = useTables('focus_sessions', 'tasks')
@@ -57,6 +59,7 @@ export function useFocus() {
   return useMemo(() => {
     async function stop(s: FocusSession | undefined = running, quiet = false) {
       if (!s) return true
+      dismiss(notice)
       const now = new Date()
       if (+now - +new Date(s.started_at) < 60_000) { // a mis-tap, not work
         const ok = await write.remove('focus_sessions', [s.id])
@@ -107,7 +110,7 @@ function Running({ session, task }: { session: FocusSession; task?: Task }) {
     if (told.current || secs < target * 60) return
     told.current = true
     const text = `${minutesLabel(target)} on ${task ? `“${task.title}”` : 'this session'}. ${task?.estimate_min ? 'That is your estimate.' : 'A good point for a break.'}`
-    toast({ message: text, duration: 15000 })
+    notice = toast({ message: text, duration: 15000 })
     void platform().notify(text)
   }, [secs, target, task])
   const clock = `${secs >= 3600 ? `${Math.floor(secs / 3600)}:` : ''}${String(Math.floor(secs / 60) % 60).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`

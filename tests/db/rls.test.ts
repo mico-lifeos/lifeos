@@ -226,6 +226,10 @@ describe('the code that lets the LifeOS artifact write', () => {
   const make = (who: string, client?: string) => as<{ c: string }>(db, who, 'select public.new_app_code() c', [], client).then(r => r[0].c)
   const check = (c: string, who = OWNER, client: string | undefined = CLIENT) => as<{ ok: boolean }>(db, who, 'select public.check_app_code($1) ok', [c], client).then(r => r[0].ok)
   beforeAll(async () => { await db.exec(`insert into private.oauth_client values ('${CLIENT}', 'codes')`) })
+  it('is offered only once a client is approved, and only to the owner', async () => {
+    const ready = (d: typeof db, who: string) => as<{ r: boolean }>(d, who, 'select public.connector_ready() r').then(r => r[0].r)
+    expect([await ready(db, OWNER), await ready(db, INTRUDER), await ready(await createDb(), OWNER)]).toEqual([true, false, false])
+  }, 60_000)
   it('is created only by the owner on the website, never with a connector token', async () => {
     await expect(make(INTRUDER)).rejects.toThrow(/Only LifeOS on the website/)
     await expect(make(OWNER, CLIENT)).rejects.toThrow(/Only LifeOS on the website/)

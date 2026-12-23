@@ -29,6 +29,7 @@ p a:not(.btn) { text-decoration: underline; } /* links inside text must not rely
 .capture-many { display: grid; gap: 6px; max-height: 260px; overflow-y: auto; }
 .capture-many li { display: flex; gap: 4px 8px; align-items: baseline; overflow-wrap: anywhere; }
 .capture-many .btn { flex: none; }
+.capture-many .badge { flex: none; min-width: 58px; justify-content: center; }
 .cm-line { flex: 1; min-width: 0; display: grid; }
 .capture-twin { display: flex; align-items: center; gap: var(--s2); }
 .capture-twin span { flex: 1; min-width: 0; overflow-wrap: anywhere; }

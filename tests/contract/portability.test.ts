@@ -45,6 +45,20 @@ describe('comparing two sides', () => {
   })
 })
 
+describe('merging a file', () => {
+  it('points out records it would skip although they differ, and takes the file’s version only when asked', async () => {
+    const b = docBackend('claude', store({ tasks: { [id(1)]: task(1, { notes: 'here' }), [id(2)]: task(2) } }), 'owner', auth), cur = { tasks: await b.list('tasks') } as unknown as Rows
+    const file = JSON.stringify({ format: 'lifeos-export', version: 2, tables: { tasks: [task(1, { notes: 'file', due_date: '2026-12-30' }), task(2), task(3)] } }), plan = planImport(file, cur, 'merge')
+    expect(plan.differ!.map(d => [d.title, d.fields])).toEqual([['T1', ['notes', 'due_date']]])
+    expect(await applyImport(b, plan, 'merge', cur)).toBe(1)
+    expect((await b.list('tasks')).find(t => t.id === id(1))!.notes).toBe('here')
+    expect(await applyImport(b, { ...plan, rows: {} }, 'merge', cur, plan.differ)).toBe(1)
+    expect((await b.list('tasks')).find(t => t.id === id(1))).toMatchObject({ notes: 'file', due_date: '2026-12-30' })
+    await expect(applyImport(b, { ...plan, rows: {} }, 'merge', cur, plan.differ)).rejects.toThrow(/changed on another device/) // it is not the version that was compared any more
+    expect(planImport(file, cur, 'replace').differ).toBeUndefined()
+  })
+})
+
 describe('the website on a database without the 0.2.0 update', () => {
   afterEach(() => vi.unstubAllGlobals())
   /** Answers like PostgREST on the old schema: unknown tables and columns are refused. */

@@ -87,7 +87,7 @@ export function supabaseBackend(url: string, publishableKey: string): Backend {
       },
     },
     appCode: {
-      async available() { return !(await sb.rpc('check_app_code', { p_code: '' })).error },
+      async available() { return (await sb.rpc('connector_ready')).data === true },
       async create() { const { data, error } = await sb.rpc('new_app_code'); fail(error); return data as string },
     },
     async isOwner() {

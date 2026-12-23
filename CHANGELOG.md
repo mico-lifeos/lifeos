@@ -3,12 +3,12 @@
 ## 0.2.0 (not released to the website yet)
 
 - LifeOS as a private Claude artifact, installable as a Windows or Mac app, from the same code as the website.
-- Capture understands plain text ("Quiz 3 #CE411 fri 9am p1 45m"), several lines at once, and points out duplicates.
+- Capture understands plain text ("Quiz 3 #CE411 fri 9am p1 45min"), several lines at once, and points out duplicates.
 - Today: next action with its reason, free time left, Plan my day, one-step rescheduling, cards you can arrange.
 - Search across everything (`/`). Focus sessions. Goals. Habits. Insights with definitions. Paste a class schedule to set up a term.
 - Ask Claude (artifact): answers from your plans; changes only with approval, logged and undoable.
-- Optional connector so the website, the artifact and Claude chats share one database.
-- Fixed: opening a dialog put the cursor on Close instead of the first field; the weekly review's figures ran together; one damaged record could blank the app; confirmation boxes are now part of the app.
+- Optional connector so the website, the artifact and Claude chats share one database. Chats can only make recorded, undoable changes.
+- Fixed: opening a dialog put the cursor on Close instead of the first field; the weekly review's figures ran together; one damaged record could blank the app; confirmation boxes are now part of the app; a repeating task whose next copy was moved to an earlier day came back for the same week.
 - Backups are format 2 and include the new records. Older backups still import.
 
 ## 0.1.0 (2026-12-11)

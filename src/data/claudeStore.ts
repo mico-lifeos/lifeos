@@ -23,6 +23,7 @@ const MESSAGE: Record<string, string> = {
   not_granted: 'This view has no access to LifeOS storage.',
 }
 const describe = (e: unknown) => { const c = (e as { code?: string })?.code ?? 'unavailable'; return Object.assign(new Error(MESSAGE[c] ?? 'Claude storage did not answer. Your change was not saved.'), { code: c }) }
+const refused = (e: unknown) => (e as { code?: string })?.code === 'invalid_argument', TOO_LARGE = 'This record is too large for Claude storage. Shorten its notes.'
 const isObject = (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v)
 const newer = (a: Doc | undefined, b: Doc) => !!a && Date.parse(String(a.updated_at)) > Date.parse(String(b.updated_at))
 
@@ -82,12 +83,13 @@ export function claudeStore(db: ClaudeDb, prefix = ''): DocStore & { /** Refuses
       if (s.metadata?.fromCache) throw { code: 'unavailable', message: '' } // a copy kept on this device is not an answer
       return s.exists ? s.data()! : null
     }),
-    async put(t, k, row) { await write(() => db.doc(path(t, k)).set(row)).catch(e => { throw (e as { code?: string })?.code === 'invalid_argument' ? new Error('This record is too large for Claude storage. Shorten its notes.') : e }); keep(t, k, row) },
+    async put(t, k, row) { await write(() => db.doc(path(t, k)).set(row)).catch(e => { throw refused(e) ? new Error(TOO_LARGE) : e }); keep(t, k, row) },
     async patch(t, k, fields, row) {
       if (Object.values(fields).some(isObject)) return store.put(t, k, row) // update() merges nested objects; these must be replaced
       try { await write(() => db.doc(path(t, k)).update(fields)) } catch (e) {
-        if ((e as { code?: string })?.code === 'invalid_argument') throw new ConflictError(null) // deleted on another device a moment ago
-        throw e
+        if (!refused(e)) throw e
+        if (await store.fresh(t, k)) throw new Error(TOO_LARGE)
+        throw new ConflictError(null) // deleted on another device a moment ago
       }
       keep(t, k, row)
     },
