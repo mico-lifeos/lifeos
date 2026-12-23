@@ -11,6 +11,8 @@ export interface CompleteResult { task: Tables['tasks']; next: Tables['tasks'] |
 
 export interface Session { userId: string; email: string | null }
 
+export interface Damaged { table: TableName; key: string; problem: string }
+
 /** Another app (Claude) asking to act for this account through Supabase's OAuth server. */
 export interface ConsentRequest { client: string; redirectUri: string }
 
@@ -36,6 +38,8 @@ export interface Backend {
   completeTask(id: string, next: object | null): Promise<CompleteResult>
   /** Calls back when a table changed outside this page. Backends without it are polled. */
   onChange?(cb: (table: TableName) => void): () => void
+  /** Rows that could not be read and are left out of every list. */
+  damaged?(): Damaged[]
   /** `redirect` when this app was already approved. `decide` answers with the address to return to. */
   consent?: { details(id: string): Promise<ConsentRequest | { redirect: string }>; decide(id: string, approve: boolean): Promise<string> }
 }

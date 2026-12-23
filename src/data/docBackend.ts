@@ -4,7 +4,7 @@
 // and idempotent completion of repeating tasks.
 import { DEFAULTS } from '../domain/defaults'
 import { FOREIGN_KEYS, KEY, type TableName } from '../domain/types'
-import { ConflictError, type Backend, type CompleteResult, type Row } from './backend'
+import { ConflictError, type Backend, type CompleteResult, type Damaged, type Row } from './backend'
 import { rowProblem } from './portability'
 
 export type Doc = Record<string, unknown>
@@ -23,9 +23,12 @@ export const canonical = (v: unknown): string => JSON.stringify(v, (_k, x) => (x
 const coded = (message: string, code: string) => Object.assign(new Error(message), { code })
 /** Always later than the version it replaces, even within one millisecond. */
 const stamp = (after?: unknown) => { const n = Date.now(), p = typeof after === 'string' ? Date.parse(after) : 0; return new Date(n > p ? n : p + 1).toISOString() }
+const EPOCH = '1970-01-01T00:00:00.000Z'
 const dayOf = (r: Doc) => (r.due_date as string | null) ?? (r.due_at as string | null)?.slice(0, 10)
 
-export function docBackend(kind: Backend['kind'], store: DocStore, owner: string, auth: Omit<Backend, 'kind' | 'list' | 'insert' | 'update' | 'remove' | 'completeTask' | 'onChange'>): Backend {
+export function docBackend(kind: Backend['kind'], store: DocStore, owner: string, auth: Omit<Backend, 'kind' | 'list' | 'insert' | 'update' | 'remove' | 'completeTask' | 'onChange' | 'damaged'>): Backend {
+  const verdicts = new WeakMap<Doc, string | null>() // rows are replaced, never edited, so one check per version is enough
+  const damaged = new Map<TableName, Damaged[]>()
   async function check(table: TableName, row: Doc) {
     const problem = rowProblem(table, row)
     if (problem) throw coded(problem, '23514')
@@ -52,8 +55,21 @@ export function docBackend(kind: Backend['kind'], store: DocStore, owner: string
     kind,
     ...auth,
     onChange: store.onChange?.bind(store),
-    // Defaults again on the way out: a row written by an older version, or by hand, may miss a column.
-    async list<T extends TableName>(table: T) { return [...(await store.read(table)).entries()].map(([k, r]) => structuredClone({ ...DEFAULTS[table], [KEY[table]]: k, ...r })) as unknown as Row<T>[] },
+    // Checked on the way out too: a row from an older version may miss a column (filled in), and one that cannot be read is
+    // left out and reported instead of breaking every page that touches it.
+    async list<T extends TableName>(table: T) {
+      const out: Doc[] = []
+      damaged.delete(table)
+      for (const [k, r] of await store.read(table)) {
+        const row = { ...DEFAULTS[table], [KEY[table]]: k, created_at: EPOCH, updated_at: EPOCH, ...r }
+        let problem = verdicts.get(r)
+        if (problem === undefined) verdicts.set(r, (problem = rowProblem(table, row)))
+        if (problem) damaged.set(table, [...(damaged.get(table) ?? []), { table, key: k, problem }])
+        else out.push(structuredClone(row))
+      }
+      return out as unknown as Row<T>[]
+    },
+    damaged: () => [...damaged.values()].flat(),
     async insert<T extends TableName>(table: T, rows: Partial<Row<T>>[]) {
       const pk = KEY[table], have = await store.read(table)
       const out: Doc[] = []

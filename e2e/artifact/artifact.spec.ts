@@ -219,16 +219,27 @@ test('switching to the website’s database copies what is only here, once, and 
   await expect(f.locator('li.task', { hasText: 'While offline' })).toHaveCount(0)
 })
 
-test.describe('damaged records', () => {
-  test.use({ problems: [async ({ page }, use) => { void page; await use([]) }, { auto: true }] }) // the crash is logged by React on purpose
-  test('a row with missing columns still shows; an unreadable one cannot blank the app', async ({ page }) => {
+test('a row with missing columns still shows; an unreadable one is left out and reported', async ({ page }) => {
+  const f = await open(page)
+  await f.locator('#main h1').waitFor()
+  await f.evaluate(() => (window as any).__fake.remote('tasks/40000000-0000-4000-8000-000000000001', { title: 'Hand-written row', due_date: '2026-12-23' }))
+  await f.evaluate(() => (window as any).__fake.remote('events/40000000-0000-4000-8000-000000000002', { title: 'Broken', start_at: 'nonsense', end_at: 'nonsense', all_day: false }))
+  await expect(f.locator('li.task', { hasText: 'Hand-written row' }).first()).toBeVisible()
+  await f.evaluate(() => { location.hash = '#/settings' })
+  await expect(f.getByRole('heading', { name: 'Damaged records' })).toBeVisible()
+  await f.getByRole('button', { name: 'Delete them' }).click()
+  await f.getByRole('dialog', { name: 'Delete 1 damaged record?' }).getByRole('button', { name: 'Delete' }).click()
+  await expect.poll(async () => Object.keys(await db(f)).filter(k => k.startsWith('events/')).length).toBe(0)
+})
+
+test.describe('an unexpected error', () => {
+  test.use({ problems: async ({ page }, use) => { void page; await use([]) } }) // React logs the error on purpose
+  test('is contained to its page', async ({ page }) => {
     const f = await open(page)
-    await f.evaluate(() => (window as any).__fake.remote('tasks/40000000-0000-4000-8000-000000000001', { title: 'Hand-written row', due_date: '2026-12-23' }))
-    await expect(f.locator('li.task', { hasText: 'Hand-written row' }).first()).toBeVisible()
-    await f.evaluate(() => (window as any).__fake.remote('events/40000000-0000-4000-8000-000000000002', { title: 'Broken', start_at: 'nonsense', end_at: 'nonsense', all_day: false }))
+    await f.locator('#main h1').waitFor()
+    await f.evaluate(() => { Object.defineProperty(Intl.DateTimeFormat.prototype, 'format', { get() { throw new Error('simulated') } }); location.hash = '#/insights' })
     await expect(f.getByRole('heading', { name: 'This page could not be shown' })).toBeVisible()
     await f.getByRole('link', { name: 'Back up in Settings' }).click()
-    await f.getByRole('button', { name: 'Full backup (JSON)' }).click()
-    await expect(toasts(f)).toContainText('Backup saved')
+    await expect(f.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
   })
 })

@@ -7,7 +7,7 @@ import type { TableName } from '../domain/types'
 export type CallTool = (tool: string, input: object) => Promise<any> // eslint-disable-line @typescript-eslint/no-explicit-any
 const quiet = { log: false } // edits by hand are not logged as Claude's
 
-export function linkedBackend(call: CallTool, auth: Omit<Backend, 'kind' | 'list' | 'insert' | 'update' | 'remove' | 'completeTask' | 'onChange'>): Backend {
+export function linkedBackend(call: CallTool, auth: Omit<Backend, 'kind' | 'list' | 'insert' | 'update' | 'remove' | 'completeTask' | 'onChange' | 'damaged'>): Backend {
   type Batch = { tables: Set<TableName>; done: Promise<Record<string, unknown[]>> }
   let batch: Batch | null = null
   async function readAll(tables: TableName[]) {

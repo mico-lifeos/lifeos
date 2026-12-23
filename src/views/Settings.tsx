@@ -76,6 +76,7 @@ export default function Settings() {
         </div>
         <div className="stack">
           <DataCard data={data} tz={settings.timezone} />
+          <DamagedRecords />
           <LinkSettings />
           <ClaudeSettings />
           <CalendarSettings />
@@ -220,6 +221,26 @@ function DataCard({ data, tz }: { data: { tasks: never[] | import('../domain/typ
           {mode === 'replace' && <p className="form-error">Replace deletes every current record before restoring. You will be asked to type REPLACE, and a backup of the current data downloads first.</p>}
         </>}
       </Dialog>
+    </Card>
+  )
+}
+
+function DamagedRecords() {
+  const backend = useBackend()
+  const qc = useQueryClient()
+  const [list, setList] = useState(() => backend.damaged?.() ?? [])
+  if (!list.length) return null
+  async function remove() {
+    if (!await ask({ title: `Delete ${list.length} damaged record${list.length === 1 ? '' : 's'}?`, body: 'They cannot be shown or repaired here. This cannot be undone.', confirm: 'Delete', danger: true })) return
+    for (const d of list) await backend.remove(d.table, [d.key])
+    qc.invalidateQueries()
+    setList([])
+  }
+  return (
+    <Card title="Damaged records" count={list.length}>
+      <p className="small muted" style={{ marginBottom: 8 }}>These could not be read, so they are left out everywhere, backups included. Everything else is unaffected.</p>
+      <ul className="rows small">{list.slice(0, 10).map(d => <li key={d.key}><span>{d.table.replaceAll('_', ' ')}: {d.problem}</span></li>)}</ul>
+      <button type="button" className="btn btn-danger" style={{ marginTop: 8 }} onClick={() => void remove()}>Delete them</button>
     </Card>
   )
 }
