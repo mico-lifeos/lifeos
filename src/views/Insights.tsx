@@ -1,10 +1,12 @@
 // Measurements that lead to a decision. Every card says how it is counted, shows its sample size, and stays blank rather than guessing.
 import { useMemo, useState, type ReactNode } from 'react'
 import { useSettings, useTables } from '../data/store'
-import { addDays, formatDate, minutesLabel, startOfWeek, today } from '../domain/dates'
+import { addDays, formatDate, formatDateTime, minutesLabel, startOfWeek, today } from '../domain/dates'
 import { itemsInRange } from '../domain/calendar'
-import { METRICS, MIN_ACCURACY_SAMPLE, completedIn, estimateAccuracy, focusBy, habitAdherence, onTime, overdueAge, workload } from '../domain/insights'
+import { METRICS, MIN_ACCURACY_SAMPLE, completedIn, estimateAccuracy, focusBy, habitAdherence, onTime, overdueAge, sessionMinutes, workload } from '../domain/insights'
 import { openTask } from '../features/editors'
+import { useExternal } from '../features/External'
+import { useEditSession } from '../features/Focus'
 import { Card, ErrorState, Loading, PageHead, Segmented } from '../ui/ui'
 import { useNow } from './useNow'
 
@@ -17,7 +19,9 @@ export default function Insights() {
   const { timezone: tz, week_start } = settings
   const now = useNow()
   const [range, setRange] = useState<'7' | '30' | '90'>('30')
-  const d0 = today(tz, now)
+  const d0 = today(tz, now), d13 = addDays(d0, 13)
+  const external = useExternal(d0, d13)
+  const edit = useEditSession()
   const v = useMemo(() => {
     const n = Number(range), from = addDays(d0, 1 - n), before = [addDays(from, -n), addDays(from, -1)] as const
     const done = completedIn(data.tasks, from, d0, tz).length, was = completedIn(data.tasks, before[0], before[1], tz).length
@@ -26,10 +30,11 @@ export default function Insights() {
     const monday = startOfWeek(d0, week_start)
     const weeks = Array.from({ length: 8 }, (_, i) => { const a = addDays(monday, (i - 7) * 7); return { from: a, value: completedIn(data.tasks, a, addDays(a, 6), tz).length } })
     return { from, done, was, focus: minutes(from, d0), bySubject, weeks, onTime: onTime(data.tasks, from, d0, now, tz), overdue: overdueAge(data.tasks, now, tz),
-      load: workload(data.tasks, itemsInRange(data.events, [], d0, addDays(d0, 13), tz), d0, 14, tz, settings), acc: estimateAccuracy(data.tasks, data.focus_sessions), habits: habitAdherence(data.habits, data.habit_logs, from, d0, d0) }
-  }, [data, range, d0, now, tz, week_start, settings])
+      load: workload(data.tasks, [...itemsInRange(data.events, [], d0, d13, tz), ...external.items], d0, 14, tz, settings, now), acc: estimateAccuracy(data.tasks, data.focus_sessions), habits: habitAdherence(data.habits, data.habit_logs, from, d0, d0) }
+  }, [data, external.items, range, d0, d13, now, tz, week_start, settings])
   if (error) return <ErrorState error={error} onRetry={refetch} />
   if (!ready) return <Loading label="Loading insights" />
+  const sessions = data.focus_sessions.filter(s => s.ended_at).sort((a, b) => b.started_at.localeCompare(a.started_at)).slice(0, 15)
 
   const heavy = v.load.filter(d => d.demand > d.free)
   const peak = Math.max(60, ...v.load.map(d => Math.max(d.demand, d.free)))
@@ -71,6 +76,9 @@ export default function Insights() {
         </Card>
         <Card title="Focus by subject" count={v.focus ? minutesLabel(v.focus) : undefined}>
           {v.bySubject.length ? <Bars rows={v.bySubject} format={minutesLabel} /> : <p className="small muted">No tracked time in this period.</p>}
+          {sessions.length > 0 && <details className="how"><summary>Recent sessions</summary><ul className="rows">{sessions.map(s => { const name = data.tasks.find(t => t.id === s.task_id)?.title ?? 'No task'; return (
+            <li key={s.id}><span style={{ minWidth: 0 }}>{name}<span className="small muted" style={{ display: 'block' }}>{formatDateTime(s.started_at, tz)} · {minutesLabel(sessionMinutes(s))}</span></span>
+              <button type="button" className="btn btn-sm btn-ghost" aria-label={`Change session: ${name}, ${formatDateTime(s.started_at, tz)}`} onClick={() => void edit(s, name)}>Change</button></li>) })}</ul></details>}
           <How id="focus" />
         </Card>
         <Card title="Completed per week" count="Last 8 weeks">

@@ -1,6 +1,7 @@
 // Natural-language quick add. Deterministic: the same text on the same day always gives the same result, with no AI.
 // Recognised fragments are returned as spans so the UI can show what was understood before anything is saved.
 // Whatever is not recognised stays in the title: text is never dropped. "Quoted text" is taken literally.
+// When a fragment has a second common meaning (3m is a length, 1/2 a part, Tom a person, p1 a page), it stays text.
 import { addDays, addMonths, daysInMonth, isISODate, localDate, localMinutes, makeDate, parts, weekday, zoned } from './dates'
 import type { CalendarEvent, Category, InboxItem, ISODate, Priority, Project, Recurrence, RequirementType, Subject, Task } from './types'
 
@@ -35,6 +36,7 @@ export interface Capture {
 
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december']
+const TO = '\\s*(?:-|–|to|thru|through)\\s*'
 const DAY = '(sun(?:day)?|mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:rs?|rsday)?|fri(?:day)?|sat(?:urday)?)'
 const MONTH = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)'
 const dayIndex = (s: string) => DAYS.findIndex(d => d.startsWith(s.slice(0, 3).toLowerCase()))
@@ -81,6 +83,7 @@ export function parseCapture(input: string, ctx: CaptureContext, literal: string
     rest = rest.slice(0, from) + '\u0000'.repeat(to - from) + rest.slice(to)
     return true
   }
+  const nothingElse = '(?=[\\s\u0000,.;]*(?:$|[#!~]|p[1-4]\\b|(?:for|by|at)\\b))' // only marks, or the end of the line, may follow
 
   // Explicit kind: "task: …", "event: …", "note: …", "req: …"
   let forced: CaptureKind | null = null
@@ -93,11 +96,10 @@ export function parseCapture(input: string, ctx: CaptureContext, literal: string
   // Repeat rules come before single dates ("every monday" is not "monday").
   const unit = { day: 'daily', week: 'weekly', month: 'monthly', year: 'yearly' } as const
   let repeatDay: number[] | null = null
+  const weekly = (days: number[]) => { repeatDay = days; out.recurrence = { freq: 'weekly', interval: 1, byWeekday: days }; return `Every ${days.map(d => DAYS[d].slice(0, 3)).join(', ')}` }
+  take(new RegExp(`\\bevery ${DAY}${TO}${DAY}\\b`, 'i'), 'repeat', m => { const a = dayIndex(m[1]), n = (dayIndex(m[2]) - a + 7) % 7; return weekly(Array.from({ length: n + 1 }, (_, i) => (a + i) % 7).sort()) }) ||
   take(new RegExp(`\\bevery ((?:${DAY}(?:\\s*(?:,|&|and|/)?\\s*))+)(?![a-z])`, 'i'), 'repeat', m => {
-    const days = [...new Set((m[1].match(new RegExp(DAY, 'gi')) ?? []).map(dayIndex))].sort()
-    repeatDay = days
-    out.recurrence = { freq: 'weekly', interval: 1, byWeekday: days }
-    return `Every ${days.map(d => DAYS[d].slice(0, 3)).join(', ')}`
+    return weekly([...new Set((m[1].match(new RegExp(DAY, 'gi')) ?? []).map(dayIndex))].sort())
   }) || take(/\bevery (weekday|(?:(\d{1,2}|other) )?(day|week|month|year)s?)\b/i, 'repeat', m => {
     if (m[1].toLowerCase() === 'weekday') { repeatDay = [1, 2, 3, 4, 5]; out.recurrence = { freq: 'weekly', interval: 1, byWeekday: repeatDay }; return 'Every weekday' }
     const n = m[2] ? (m[2].toLowerCase() === 'other' ? 2 : Number(m[2])) : 1
@@ -142,32 +144,60 @@ export function parseCapture(input: string, ctx: CaptureContext, literal: string
     if (y === null && x < today) { x = makeDate(base + 1, mo, Math.min(d, daysInMonth(base + 1, mo))); out.notes.push(`That date has passed this year, so it is set to ${x.slice(0, 4)}.`) }
     return isISODate(x) ? x : null
   }
-  const dated =
-    take(new RegExp(`${P}\\b(\\d{4})-(\\d{2})-(\\d{2})\\b`, 'i'), 'date', m => { const d = `${m[1]}-${m[2]}-${m[3]}`; return isISODate(d) ? setDate(d, m) : null }) ||
-    take(new RegExp(`${P}\\b${MONTH}\\.? (\\d{1,2})(?:st|nd|rd|th)?(?:,? (\\d{4}))?\\b(?!\\s*(?:am|pm|:))`, 'i'), 'date', m => { const d = upcoming(m[3] ? Number(m[3]) : null, monthIndex(m[1]), Number(m[2])); return d && setDate(d, m) }) ||
-    take(new RegExp(`${P}\\b(\\d{1,2})(?:st|nd|rd|th)? ${MONTH}\\b(?:,? (\\d{4}))?`, 'i'), 'date', m => { const d = upcoming(m[3] ? Number(m[3]) : null, monthIndex(m[2]), Number(m[1])); return d && setDate(d, m) }) ||
-    take(new RegExp(`${P}(?<![\\d/])(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}))?(?![\\d/])`, 'i'), 'date', m => { const d = upcoming(m[3] ? Number(m[3]) : null, Number(m[1]), Number(m[2])); return d && setDate(d, m) }) ||
-    take(new RegExp(`${P}\\b(today|tod|tonight)\\b`, 'i'), 'date', m => setDate(today, m)) ||
-    take(new RegExp(`${P}\\b(tomorrow|tmrw?|tom)\\b`, 'i'), 'date', m => setDate(addDays(today, 1), m)) ||
-    take(/\bin (\d{1,3}) (day|week|month)s?\b/i, 'date', m => { const n = Number(m[1]); const u = m[2].toLowerCase(); return setDate(u === 'month' ? addMonths(today, n) : addDays(today, n * (u === 'week' ? 7 : 1)), m) }) ||
-    take(new RegExp(`${P}\\bnext week\\b`, 'i'), 'date', m => setDate(addDays(today, ((8 - weekday(today)) % 7) || 7), m)) ||
-    take(new RegExp(`${P}\\b(?:end of (?:the )?month|eom)\\b`, 'i'), 'date', m => { const p = parts(today); return setDate(makeDate(p.y, p.m, daysInMonth(p.y, p.m)), m) }) ||
-    take(new RegExp(`${P}\\b(next |this )?${DAY}\\b`, 'i'), 'date', m => {
+  const year = (s: string | undefined) => (s ? Number(s) : null)
+  const PART = 'parts?|pages?|pp?\\.?|sheets?|plates?|chapters?|ch\\.?|scale|sets?|steps?|items?|no\\.?|version'
+  const DATES: [RegExp, (m: RegExpMatchArray) => ISODate | null][] = [
+    [new RegExp(`${P}\\b(\\d{4})-(\\d{2})-(\\d{2})\\b`, 'i'), m => { const d = `${m[1]}-${m[2]}-${m[3]}`; return isISODate(d) ? d : null }],
+    [new RegExp(`${P}\\b${MONTH}\\.? (\\d{1,2})(?:st|nd|rd|th)?(?:,? (\\d{4}))?\\b(?!\\s*(?:am|pm|:))`, 'i'), m => upcoming(year(m[3]), monthIndex(m[1]), Number(m[2]))],
+    [new RegExp(`${P}\\b(\\d{1,2})(?:st|nd|rd|th)? ${MONTH}\\b(?:,? (\\d{4}))?`, 'i'), m => upcoming(year(m[3]), monthIndex(m[2]), Number(m[1]))],
+    [new RegExp(`${P}(?<![\\d/])(?<!\\b(?:${PART})\\s*)(\\d{1,2})/(\\d{1,2})(?:/(\\d{4}))?(?![\\d/])(?!\\s*(?:of|done|finished|complete|cups?|the)\\b)`, 'i'), m => upcoming(year(m[3]), Number(m[1]), Number(m[2]))],
+    [new RegExp(`${P}\\b(today|tod|tonight)\\b`, 'i'), () => today],
+    [new RegExp(`${P}\\b(tomorrow|tmrw?)\\b`, 'i'), () => addDays(today, 1)],
+    [new RegExp(`(?:\\b(?:by|on|due|before) )?\\btom\\b${nothingElse}`), () => addDays(today, 1)], // small letters, at the end: otherwise Tom is a name
+    [/\bin (\d{1,3}) (day|week|month)s?\b/i, m => { const n = Number(m[1]); const u = m[2].toLowerCase(); return u === 'month' ? addMonths(today, n) : addDays(today, n * (u === 'week' ? 7 : 1)) }],
+    [new RegExp(`${P}\\bnext week\\b`, 'i'), () => addDays(today, ((8 - weekday(today)) % 7) || 7)],
+    [new RegExp(`${P}\\b(?:end of (?:the )?month|eom)\\b`, 'i'), () => { const p = parts(today); return makeDate(p.y, p.m, daysInMonth(p.y, p.m)) }],
+    [new RegExp(`${P}\\b(next |this )?${DAY}\\b`, 'i'), m => {
       // "friday" and "this friday" = the coming Friday (a week from now when today is Friday). "next friday" = the Friday after that one's week starts.
       const ahead = ((dayIndex(m[2]) - weekday(today) + 7) % 7) || 7
       const nextWeek = m[1]?.trim().toLowerCase() === 'next'
       const monday = addDays(today, ((8 - weekday(today)) % 7) || 7)
-      return setDate(nextWeek ? addDays(monday, (dayIndex(m[2]) + 6) % 7) : addDays(today, ahead), m)
-    })
+      return nextWeek ? addDays(monday, (dayIndex(m[2]) + 6) % 7) : addDays(today, ahead)
+    }],
+  ]
+  // "every monday until mar 5": the date ends the repeat, it is not the first day.
+  if (out.recurrence) {
+    const at = rest.search(/\b(?:until|till|til) /i), notes = out.notes.length
+    for (const [re, f] of at < 0 ? [] : DATES) {
+      const word = rest.slice(at).match(/^\S+\s+/)![0].length, m = rest.slice(at + word).match(re)
+      const end = m?.index === 0 ? f(m) : null
+      out.notes.length = notes // the note about next year is for first days
+      if (!m || !end) continue
+      const to = at + word + m[0].trimEnd().length
+      out.recurrence.until = end
+      out.spans.push({ from: at, to, field: 'repeat', label: `Until ${describeDay(end, today)}` })
+      rest = rest.slice(0, at) + '\u0000'.repeat(to - at) + rest.slice(to)
+      break
+    }
+  }
+  // Several days at once ("mon-fri", "dec 26-28") are not one date. They stay in the title, and the note says what to do instead.
+  const several = rest.match(new RegExp(`\\b(?:${MONTH}\\.? \\d{1,2}${TO}(?:${MONTH}\\.? )?\\d{1,2}(?![\\d:])(?!\\s*(?:am|pm|nn)\\b)|\\d{1,2}${TO}\\d{1,2} ${MONTH}\\b|${DAY}${TO}${DAY}\\b)`, 'i'))
+  const [from, to] = (several?.[0].match(/\d+/g) ?? []).map(Number)
+  if (several?.index !== undefined && !(to <= from && several[0].match(new RegExp(MONTH, 'gi'))!.length === 1)) { // "jan 5 - 2 plates" is no range
+    rest = rest.slice(0, several.index) + '\u0001'.repeat(several[0].length) + rest.slice(several.index + several[0].length)
+    out.notes.push(/\d/.test(several[0]) ? `“${several[0]}” stays in the title. For several days, choose Event, then More details.` : `“${several[0]}” stays in the title. To repeat it weekly, write “every ${several[0]}”.`)
+  }
+  const dated = DATES.some(([re, f]) => take(re, 'date', m => { const d = f(m); return d && setDate(d, m) }))
 
-  // Effort: "45m", "1.5h", "1h30m", "for 2 hours", "~30 min"
+  // Effort: "45min", "1.5h", "1h30m", "for 2 hours", "~30 min". A bare "m" is minutes only after "for" or "~" with a round number at the end: "3m beam" and "100 m line" are lengths.
   take(/(?:\bfor |~)?\b(\d{1,2}(?:\.\d{1,2})?)\s*(?:h|hrs?|hours?)(?:\s*(\d{1,2})\s*(?:m|mins?|minutes?))?\b/i, 'estimate', m => setEstimate(Number(m[1]) * 60 + Number(m[2] ?? 0))) ||
-    take(/(?:\bfor |~)?\b(\d{1,3})\s*(?:m|mins?|minutes?)\b/i, 'estimate', m => setEstimate(Number(m[1])))
+    take(/(?:\bfor |~)?\b(\d{1,3})\s*(?:mins?|minutes?)\b/i, 'estimate', m => setEstimate(Number(m[1]))) ||
+    take(new RegExp(`(?:\\bfor |~)(\\d{1,2}[05])m\\b${nothingElse}`, 'i'), 'estimate', m => setEstimate(Number(m[1])))
   function setEstimate(n: number) { const v = Math.round(n); if (v < 1 || v > 10080) return null; out.estimate = v; return `${v < 60 ? `${v} min` : `${Math.floor(v / 60)} h${v % 60 ? ` ${v % 60} min` : ''}`}` }
 
-  // Priority: p1 (urgent) to p4 (low), or !urgent !high !medium !low
+  // Priority: p1 (urgent) to p4 (low), or !urgent !high !medium !low. "read p1" and "p1-3" are pages.
   const LABEL = ['No priority', 'Low', 'Medium', 'High', 'Urgent']
-  take(/(?<![\w])p([1-4])\b/i, 'priority', m => { out.priority = (5 - Number(m[1])) as Priority; return LABEL[out.priority] }) ||
+  take(/(?<![\w])(?<!\b(?:read|pages?|pg|see|scan|print|copy|answer|from|to) )p([1-4])\b(?!\s*[-–,&/]\s*p?\d)/i, 'priority', m => { out.priority = (5 - Number(m[1])) as Priority; return LABEL[out.priority] }) ||
     take(/!(urgent|high|medium|med|low)\b/i, 'priority', m => { out.priority = ({ urgent: 4, high: 3, medium: 2, med: 2, low: 1 } as const)[m[1].toLowerCase() as 'high']; return LABEL[out.priority] })
 
   // #tag: subject code or name, then project, then category. Unknown or ambiguous tags stay in the title.
@@ -215,6 +245,7 @@ export function parseCapture(input: string, ctx: CaptureContext, literal: string
   const passed = out.time !== null && minutesOf(out.time) <= nowMin
   if (!dated && repeatDay) { let d = today; while (!(repeatDay as number[]).includes(weekday(d)) || (d === today && passed)) d = addDays(d, 1); out.date = d }
   else if (!dated && (out.time || out.recurrence)) out.date = passed ? addDays(today, 1) : today
+  if (out.recurrence?.until && out.date && out.recurrence.until < out.date) { delete out.recurrence.until; out.notes.push('The end date is before the first day, so the repeat has no end.') }
   if (out.recurrence && out.date) out.recurrence = { ...out.recurrence, anchor: out.date }
 
   out.spans.sort((a, b) => a.from - b.from)

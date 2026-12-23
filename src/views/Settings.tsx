@@ -6,11 +6,13 @@ import { storedAppearance } from '../app/prefs'
 import { platform } from '../platform'
 import { AppearanceSettings } from '../features/AppearanceSettings'
 import { CalendarSettings, ClaudeSettings, DeviceSettings } from '../features/SurfaceSettings'
-import { LinkSettings } from '../features/LinkSettings'
+import { Changes } from '../features/Changes'
+import { AppCode, LinkSettings } from '../features/LinkSettings'
 import { useSignOut } from '../app/Auth'
 import { today } from '../domain/dates'
 import { COLORS, PRIORITY_LABEL, TABLE_ORDER, type Color, type Priority, type TableName, type UserSettings } from '../domain/types'
-import { ASSESSMENT_COLUMNS, EVENT_COLUMNS, TASK_COLUMNS, applyImport, exportAll, planImport, toCSV, toICS, type ImportPlan } from '../data/portability'
+import { ASSESSMENT_COLUMNS, EVENT_COLUMNS, TASK_COLUMNS, applyImport, backupMessage, exportAll, orphans, planImport, toCSV, toICS, type ImportPlan } from '../data/portability'
+import type { Damaged } from '../data/backend'
 import { Card, Dialog, Field, Loading, PageHead, ask } from '../ui/ui'
 import { toast } from '../ui/toast'
 
@@ -78,6 +80,8 @@ export default function Settings() {
           <DataCard data={data} tz={settings.timezone} />
           <DamagedRecords />
           <LinkSettings />
+          <AppCode />
+          {backend.kind !== 'claude' && <Changes hideEmpty />}
           <ClaudeSettings />
           <CalendarSettings />
           <DeviceSettings />
@@ -153,7 +157,7 @@ function DataCard({ data, tz }: { data: { tasks: never[] | import('../domain/typ
 
   async function exportJson() {
     setBusy(true)
-    try { if (await platform().save(`lifeos-export-${d0}.json`, JSON.stringify(await exportAll(backend), null, 2), 'application/json')) toast({ message: 'Backup saved. Keep it private.' }) }
+    try { const all = await exportAll(backend); if (await platform().save(`lifeos-export-${d0}.json`, JSON.stringify(all, null, 2), 'application/json')) toast({ message: backupMessage(all), tone: all.damaged ? 'error' : 'info', duration: all.damaged ? 0 : undefined }) }
     catch (e) { toast({ tone: 'error', message: `Export failed: ${e instanceof Error ? e.message : e}` }) }
     finally { setBusy(false) }
   }
@@ -181,7 +185,8 @@ function DataCard({ data, tz }: { data: { tasks: never[] | import('../domain/typ
       toast({ message: `Imported ${n} records.` })
       setPlan(null)
     } catch (e) {
-      toast({ tone: 'error', message: `Import stopped: ${e instanceof Error ? e.message : e}. Records written before the error remain; re-run in merge mode to finish.`, duration: 0 })
+      const why = e instanceof Error ? e.message : String(e)
+      toast({ tone: 'error', message: (e as { untouched?: boolean })?.untouched ? `Not imported. ${why}` : `Import stopped: ${why}. Records written before the error remain; re-run in merge mode to finish.`, duration: 0 })
     } finally { setBusy(false); qc.invalidateQueries() }
   }
 
@@ -228,18 +233,23 @@ function DataCard({ data, tz }: { data: { tasks: never[] | import('../domain/typ
 function DamagedRecords() {
   const backend = useBackend()
   const qc = useQueryClient()
-  const [list, setList] = useState(() => backend.damaged?.() ?? [])
+  const [list, setList] = useState<Damaged[]>([])
+  useEffect(() => { // only a full read finds them all: tables that no page has opened yet have not been checked
+    let live = true
+    if (backend.damaged) void Promise.all(TABLE_ORDER.map(async t => [t, await backend.list(t)] as const)).then(all => { if (live) setList([...backend.damaged!(), ...orphans(Object.fromEntries(all) as never)]) }, () => {})
+    return () => { live = false }
+  }, [backend])
   if (!list.length) return null
   async function remove() {
-    if (!await ask({ title: `Delete ${list.length} damaged record${list.length === 1 ? '' : 's'}?`, body: 'They cannot be shown or repaired here. This cannot be undone.', confirm: 'Delete', danger: true })) return
+    if (!await ask({ title: `Delete ${list.length} damaged record${list.length === 1 ? '' : 's'}?`, body: 'They cannot be shown or repaired here. This cannot be undone, so save a backup first if you may want their text.', confirm: 'Delete', danger: true })) return
     for (const d of list) await backend.remove(d.table, [d.key])
     qc.invalidateQueries()
     setList([])
   }
   return (
     <Card title="Damaged records" count={list.length}>
-      <p className="small muted" style={{ marginBottom: 8 }}>These could not be read, so they are left out everywhere, backups included. Everything else is unaffected.</p>
-      <ul className="rows small">{list.slice(0, 10).map(d => <li key={d.key}><span>{d.table.replaceAll('_', ' ')}: {d.problem}</span></li>)}</ul>
+      <p className="small muted" style={{ marginBottom: 8 }}>These could not be read or belong to nothing, so they are not shown anywhere. A backup keeps unreadable ones as they are, but cannot restore them. Everything else is unaffected.</p>
+      <ul className="rows small">{list.slice(0, 10).map(d => <li key={`${d.table}${d.key}`}><span>{d.table.replaceAll('_', ' ')}{typeof (d.row.title ?? d.row.name) === 'string' && ` “${String(d.row.title ?? d.row.name).slice(0, 60)}”`}: {d.problem}</span></li>)}{list.length > 10 && <li className="muted">and {list.length - 10} more</li>}</ul>
       <button type="button" className="btn btn-danger" style={{ marginTop: 8 }} onClick={() => void remove()}>Delete them</button>
     </Card>
   )

@@ -27,7 +27,9 @@ p a:not(.btn) { text-decoration: underline; } /* links inside text must not rely
 .chip-field button { display: grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: 50%; background: none; color: var(--ink-2); cursor: pointer; }
 .chip-field button:hover { background: var(--hover); color: var(--ink); }
 .capture-many { display: grid; gap: 6px; max-height: 260px; overflow-y: auto; }
-.capture-many li { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; overflow-wrap: anywhere; }
+.capture-many li { display: flex; gap: 4px 8px; align-items: baseline; overflow-wrap: anywhere; }
+.capture-many .btn { flex: none; }
+.cm-line { flex: 1; min-width: 0; display: grid; }
 .capture-twin { display: flex; align-items: center; gap: var(--s2); }
 .capture-twin span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 
@@ -209,3 +211,7 @@ button.focus-title { cursor: pointer; }
 .welcome li > svg { color: var(--accent); }
 .welcome li > div { display: grid; gap: 2px; }
 @media (max-width: 480px) { .welcome li { grid-template-columns: auto minmax(0, 1fr); } .welcome li .btn { grid-column: 2; justify-self: start; } }
+
+/* Choosing between two versions of a record */
+.differ { display: grid; gap: 8px; margin-bottom: 12px; }
+.differ .segmented { flex: none; }

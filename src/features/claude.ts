@@ -40,7 +40,10 @@ ${text.slice(0, 12000).replaceAll('</schedule>', '')}
 }
 
 export type AssistantData = Pick<Tables, never> & { [K in 'tasks' | 'events' | 'projects' | 'subjects' | 'milestones' | 'goals' | 'study_topics' | 'academic_requirements']: Tables[K][] }
-interface Facts { data: AssistantData; settings: UserSettings; now: Date; external: CalItem[] }
+/** `externalTo`: the last day connected calendars were read for; '' when they did not answer; null when none is connected. */
+export interface Facts { data: AssistantData; settings: UserSettings; now: Date; external: CalItem[]; externalTo: string | null }
+/** Said whenever a number could be wrong because a connected calendar was not read for that day. */
+const blind = (day: string, f: Facts) => (f.externalTo !== null && day > f.externalTo ? `\nGoogle Calendar was not read for ${day}: events there are missing here, so there may be less free time. Say so.` : '')
 
 const line = (t: Task, f: Facts) => {
   const tz = f.settings.timezone, d = dueDay(t, tz), s = f.data.subjects.find(x => x.id === t.subject_id), p = f.data.projects.find(x => x.id === t.project_id)
@@ -64,9 +67,9 @@ export function brief(f: Facts): string {
 Planning hours ${Math.floor(s.plan_start / 60)}:00 to ${Math.floor(s.plan_end / 60)}:00. Free time left today: ${minutesLabel(load.free)}. Today's work without a time: ${minutesLabel(load.demand)}${load.over ? `, ${minutesLabel(load.over)} more than fits` : ''}.
 LifeOS's own next action: ${next ? `[${next.task.id}] ${JSON.stringify(next.task.title)} (${next.why.join('; ')})` : 'none'}
 Today:
-${agenda(d0, f)}
+${agenda(d0, f)}${blind(d0, f)}
 Tomorrow:
-${agenda(addDays(d0, 1), { ...f, external: [] })}
+${agenda(addDays(d0, 1), f)}${blind(addDays(d0, 1), f)}
 Open work, due within 14 days, overdue or chosen for today (${near.length}):
 ${near.map(t => line(t, f)).join('\n') || '- none'}
 Other open work (${later.length} shown):
@@ -76,7 +79,8 @@ Subjects: ${data.subjects.filter(x => !x.archived).map(x => `[${x.id}] ${JSON.st
 Goals: ${data.goals.filter(g => g.status === 'active').map(g => JSON.stringify(g.title)).join('; ') || 'none'}`
 }
 
-const SHAPES = `{"type":"create_task","title":string,"due_date"?:date,"due_time"?:"HH:MM","estimate_min"?:number,"priority"?:0-4 (4 urgent),"subject_id"?:id,"project_id"?:id,"notes"?:string}
+/** One line per action, shown to Claude in the artifact and in the connector's tool descriptions. */
+export const SHAPES = `{"type":"create_task","title":string,"due_date"?:date,"due_time"?:"HH:MM","estimate_min"?:number,"priority"?:0-4 (4 urgent),"subject_id"?:id,"project_id"?:id,"notes"?:string}
 {"type":"update_task","task_id":id, plus any of "title","due_date","due_time","estimate_min","priority","focus_today":boolean}
 {"type":"schedule_task","task_id":id,"date":date,"start":"HH:MM","minutes":number}
 {"type":"add_subtasks","task_id":id,"titles":[string]}
@@ -93,18 +97,18 @@ You cannot change anything yourself. To suggest changes, use the propose tool (o
 
 /** Read-only look-ups plus one tool that stages suggestions for review. */
 export function tools(f: Facts, ctx: AssistantContext, stage: (c: { ok: Checked[]; rejected: string[] }) => void): AskTool[] {
-  const tz = f.settings.timezone, day = { type: 'string', description: 'YYYY-MM-DD' }
+  const tz = f.settings.timezone, day = { type: 'string', description: 'YYYY-MM-DD' }, staged: Checked[] = []
   return [
     { name: 'find_tasks', description: 'Finds tasks by words in the title or notes, finished ones included. Returns up to 15 lines with ids.', inputSchema: { type: 'object', properties: { query: { type: 'string' } }, required: ['query'] },
       execute: i => f.data.tasks.map(t => ({ t, s: matchScore(String(i.query), t.title, t.notes ?? '') })).filter(x => x.s && !x.t.parent_id).sort((a, b) => b.s - a.s).slice(0, 15).map(x => line(x.t, f)).join('\n') || 'No match.' },
     { name: 'task_details', description: 'Notes, subtasks and links of one task.', inputSchema: { type: 'object', properties: { task_id: { type: 'string' } }, required: ['task_id'] },
       execute: i => { const t = f.data.tasks.find(x => x.id === String(i.task_id)); if (!t) throw new Error('No task with that id.'); return { title: t.title, notes: t.notes?.slice(0, 4000) ?? null, why_it_ranks: reasons(t, today(tz, f.now), f.now, tz), subtasks: f.data.tasks.filter(x => x.parent_id === t.id).map(x => ({ title: x.title, done: !isOpen(x) })) } } },
     { name: 'day_schedule', description: 'Everything scheduled on one day, and the free minutes in planning hours.', inputSchema: { type: 'object', properties: { date: day }, required: ['date'] },
-      execute: i => { const d = String(i.date); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new Error('Use YYYY-MM-DD.'); const items = itemsInRange(f.data.events, f.data.tasks, d, d, tz); return `${agenda(d, f)}\nFree: ${dayLoad(f.data.tasks, items, d, f.now, tz, f.settings).free} min` } },
+      execute: i => { const d = String(i.date); if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new Error('Use YYYY-MM-DD.'); const items = [...itemsInRange(f.data.events, f.data.tasks, d, d, tz), ...f.external]; return `${agenda(d, f)}\nFree: ${dayLoad(f.data.tasks, items, d, f.now, tz, f.settings).free} min${blind(d, f)}` } },
     { name: 'workload', description: 'Estimated work due and free minutes per day for the next days.', inputSchema: { type: 'object', properties: { days: { type: 'number', description: '1 to 21' } } },
-      execute: i => { const n = Math.min(21, Math.max(1, Number(i.days) || 7)), d0 = today(tz, f.now); return workload(f.data.tasks, itemsInRange(f.data.events, [], d0, addDays(d0, n), tz), d0, n, tz, f.settings).map(d => `${d.day}: ${d.demand} min due (${d.tasks} tasks, ${d.assumed} assumed), ${d.free} min free`).join('\n') } },
+      execute: i => { const n = Math.min(21, Math.max(1, Number(i.days) || 7)), d0 = today(tz, f.now); return workload(f.data.tasks, [...itemsInRange(f.data.events, [], d0, addDays(d0, n), tz), ...f.external], d0, n, tz, f.settings, f.now).map(d => `${d.day}: ${d.demand} min due (${d.tasks} tasks, ${d.assumed} assumed), ${d.free} min free`).join('\n') + blind(addDays(d0, n - 1), f) } },
     { name: 'propose', description: `Shows the user suggested changes to approve. Call it once with every change. Actions:\n${SHAPES}`.slice(0, 1020), inputSchema: { type: 'object', properties: { actions: { type: 'array', items: { type: 'object', properties: { type: { type: 'string', enum: Object.keys(ACTIONS) } }, required: ['type'] } } }, required: ['actions'] },
-      execute: i => { const c = checkActions(i.actions, ctx); stage(c); return { shown_to_user: c.ok.length, rejected: c.rejected } } },
+      execute: i => { const c = checkActions(i.actions, ctx, staged); staged.push(...c.ok); stage(c); return { shown_to_user: c.ok.length, warnings_shown: c.ok.flatMap(x => x.warnings), rejected: c.rejected } } },
   ]
 }
 /** Where page tools are not available, suggestions come as one JSON block at the end of the answer. */
@@ -121,5 +125,5 @@ export function weekFacts(f: Facts, from: string, to: string): string {
   return `Week ${from} to ${to}. Completed ${done.length} tasks: ${done.slice(0, 30).map(t => JSON.stringify(t.title)).join(', ') || 'none'}.
 Deadlines met: ${o.met} of ${o.total}. Overdue now: ${late.count}${late.count ? `, oldest ${late.oldest} days: ${f.data.tasks.filter(t => !t.parent_id && isOverdue(t, f.now, tz)).slice(0, 15).map(t => JSON.stringify(t.title)).join(', ')}` : ''}.
 Milestones reached: ${f.data.milestones.filter(m => m.completed_at && localDate(m.completed_at, tz) >= from && localDate(m.completed_at, tz) <= to).map(m => JSON.stringify(m.title)).join(', ') || 'none'}.
-Next 7 days: ${workload(f.data.tasks, itemsInRange(f.data.events, [], addDays(to, 1), addDays(to, 7), tz), addDays(to, 1), 7, tz, f.settings).map(d => `${d.day} ${d.demand} min due, ${d.free} free`).join('; ')}.`
+Next 7 days: ${workload(f.data.tasks, [...itemsInRange(f.data.events, [], addDays(to, 1), addDays(to, 7), tz), ...f.external], addDays(to, 1), 7, tz, f.settings).map(d => `${d.day} ${d.demand} min due, ${d.free} free`).join('; ')}.${blind(addDays(to, 7), f)}`
 }

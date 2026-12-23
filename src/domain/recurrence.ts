@@ -60,6 +60,8 @@ export function taskBaseDate(t: Pick<Task, 'due_date' | 'due_at' | 'scheduled_st
 }
 
 export interface NextOccurrence { id: string; due_date?: ISODate; due_at?: string; scheduled_start?: string; scheduled_end?: string }
+/** The day the database's unique key uses for an occurrence (a timed deadline counts by its UTC date there). */
+const keyDay = (r: { due_date?: string | null; due_at?: string | null }) => r.due_date ?? r.due_at?.slice(0, 10) ?? null
 
 /**
  * Fields for the occurrence that follows a completed recurring task.
@@ -67,33 +69,43 @@ export interface NextOccurrence { id: string; due_date?: ISODate; due_at?: strin
  * skip forward to the first occurrence on or after today, so completing late never creates an overdue copy.
  * Local times of day and block lengths are preserved. The id is derived from the series and date, so completing the
  * same task on two devices at once creates one next occurrence, not two.
+ * `others` are the tasks already stored. A date whose occurrence is finished is passed over, and so is this task's own original
+ * date when it was moved earlier: Friday's copy done on Wednesday continues next Friday. Without this the id would be taken
+ * and the series would end there.
  */
 export function nextTaskOccurrence(
   t: Pick<Task, 'recurrence' | 'due_date' | 'due_at' | 'scheduled_start' | 'scheduled_end'> & { id?: string; series_id?: string | null },
   tz: string,
   now: Date = new Date(),
+  others: Pick<Task, 'id' | 'series_id' | 'status' | 'due_date' | 'due_at' | 'scheduled_start'>[] = [],
 ): NextOccurrence | null {
   const rule = t.recurrence
   if (!rule) return null
   const todayDate = todayIn(tz, now)
   const base = taskBaseDate(t, tz) ?? todayDate
   const anchor = rule.anchor ?? base
-  let next = nextAfter(rule, anchor, base)
-  if (next && next < todayDate) next = nextAfter(rule, anchor, addDays(todayDate, -1))
-  if (!next) return null
-  const shift = diffDays(base, next)
   const series = t.series_id ?? t.id
-  const out: NextOccurrence = { id: series ? stableId('occurrence', series, next) : crypto.randomUUID() }
-  if (t.due_date) out.due_date = next
-  if (t.due_at) out.due_at = zoned(next, localTime(t.due_at, tz), tz)
-  if (t.scheduled_start && t.scheduled_end) {
-    const startDay = addDays(localDate(t.scheduled_start, tz), shift)
-    const len = new Date(t.scheduled_end).getTime() - new Date(t.scheduled_start).getTime()
-    out.scheduled_start = zoned(startDay, localTime(t.scheduled_start, tz), tz)
-    out.scheduled_end = new Date(new Date(out.scheduled_start).getTime() + len).toISOString()
+  const finished = others.filter(o => o.id !== t.id && o.series_id === series && (o.status === 'completed' || o.status === 'archived'))
+  const build = (day: ISODate): NextOccurrence => {
+    const out: NextOccurrence = { id: series ? stableId('occurrence', series, day) : crypto.randomUUID() }
+    if (t.due_date) out.due_date = day
+    if (t.due_at) out.due_at = zoned(day, localTime(t.due_at, tz), tz)
+    if (t.scheduled_start && t.scheduled_end) {
+      const startDay = addDays(localDate(t.scheduled_start, tz), diffDays(base, day))
+      const len = new Date(t.scheduled_end).getTime() - new Date(t.scheduled_start).getTime()
+      out.scheduled_start = zoned(startDay, localTime(t.scheduled_start, tz), tz)
+      out.scheduled_end = new Date(new Date(out.scheduled_start).getTime() + len).toISOString()
+    }
+    if (!t.due_date && !t.due_at && !t.scheduled_start) out.due_date = day
+    return out
   }
-  if (!t.due_date && !t.due_at && !t.scheduled_start) out.due_date = next
-  return out
+  let day = nextAfter(rule, anchor, base)
+  if (day && day < todayDate) day = nextAfter(rule, anchor, addDays(todayDate, -1))
+  for (; day; day = nextAfter(rule, anchor, day)) {
+    const out = build(day)
+    if (out.id !== t.id && !finished.some(o => o.id === out.id || taskBaseDate(o, tz) === day || (keyDay(out) !== null && keyDay(o) === keyDay(out)))) return out
+  }
+  return null
 }
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']

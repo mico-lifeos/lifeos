@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { as, createDb, INTRUDER, OWNER } from './harness'
 
 let db: Awaited<ReturnType<typeof createDb>>
@@ -218,4 +219,49 @@ describe('goals, habits and focus sessions', () => {
     await expect(as(db, OWNER, `insert into public.user_settings (plan_start, plan_end) values (600, 600)`)).rejects.toThrow(/user_settings_plan_window/)
     await expect(as(db, OWNER, `insert into public.habits (name, start_date, weekdays) values ('x', '2026-12-01', '{7}')`)).rejects.toThrow(/check constraint/)
   })
+})
+
+describe('the code that lets the LifeOS artifact write', () => {
+  const CLIENT = 'cccccccc-0000-4000-8000-000000000001'
+  const make = (who: string, client?: string) => as<{ c: string }>(db, who, 'select public.new_app_code() c', [], client).then(r => r[0].c)
+  const check = (c: string, who = OWNER, client: string | undefined = CLIENT) => as<{ ok: boolean }>(db, who, 'select public.check_app_code($1) ok', [c], client).then(r => r[0].ok)
+  beforeAll(async () => { await db.exec(`insert into private.oauth_client values ('${CLIENT}', 'codes')`) })
+  it('is created only by the owner on the website, never with a connector token', async () => {
+    await expect(make(INTRUDER)).rejects.toThrow(/Only LifeOS on the website/)
+    await expect(make(OWNER, CLIENT)).rejects.toThrow(/Only LifeOS on the website/)
+    expect(await make(OWNER)).toMatch(/^[0-9a-f]{64}$/)
+  })
+  it('works for the owner alone, and a new one replaces the old one', async () => {
+    const a = await make(OWNER)
+    expect([await check(a), await check(`${a}0`), await check(a, INTRUDER), await check(a, OWNER, 'dddddddd-0000-4000-8000-000000000001')]).toEqual([true, false, false, false])
+    const b = await make(OWNER)
+    expect([await check(a), await check(b)]).toEqual([false, true])
+  })
+  it('is stored only as a hash that no API role can read', async () => {
+    const c = await make(OWNER)
+    expect(JSON.stringify((await db.query('select encode(hash, \'hex\') h from private.app_code')).rows)).not.toContain(c)
+    await expect(as(db, OWNER, 'select * from private.app_code')).rejects.toThrow(/permission denied/)
+    await expect(as(db, 'anon', 'select public.check_app_code(\'x\')')).rejects.toThrow(/permission denied/)
+  })
+})
+
+describe('supabase/checks/verify-security.sql', () => {
+  const run = async (d: typeof db) => (await d.query<{ check: string; ok: boolean }>(readFileSync('supabase/checks/verify-security.sql', 'utf8').replace(/;\s*$/, ''))).rows
+  it('says yes to everything on the real migrations', async () => {
+    const d = await createDb(), rows = await run(d)
+    expect(rows.filter(r => !r.ok)).toEqual([])
+    expect(rows.length).toBeGreaterThan(18 * 4)
+  }, 60_000)
+  it.each([
+    ['a new table without protection', 'create table public.extra (id int)'],
+    ['a table open to visitors', 'grant select on public.habits to anon'],
+    ['a dropped policy', 'drop policy owner_update on public.goals'],
+    ['the client list readable by accounts', 'grant select on private.oauth_client to authenticated'],
+    ['ownership without the client rule', `create or replace function private.is_owner() returns boolean language sql stable security definer set search_path = '' as $$ select exists (select 1 from private.app_owner where user_id = auth.uid()) $$`],
+    ['a function open to visitors', 'create function public.oops() returns int language sql as $$ select 1 $$'],
+  ])('notices %s', async (_n, sql) => {
+    const d = await createDb()
+    await d.exec(sql)
+    expect((await run(d)).some(r => !r.ok)).toBe(true)
+  }, 60_000)
 })

@@ -22,7 +22,7 @@ export function QuickCapture({ open, onClose }: { open: boolean; onClose: () => 
   const { timezone: tz, default_priority } = useSettings()
   const [text, setText] = useState('')
   const [kind, setKind] = useState<CaptureKind | null>(null) // null = follow what the text says
-  const [literal, setLiteral] = useState<string[]>([])
+  const [literal, setLiteral] = useState<string[]>([]) // fragments of a single line, or whole lines, to keep as typed
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -94,13 +94,17 @@ export function QuickCapture({ open, onClose }: { open: boolean; onClose: () => 
           onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void submit() } }} />
         {many ? (
           <ul className="capture-many" aria-label="Items to add">
-            {lines.slice(0, 12).map((l, i) => { const c = read(l); return <li key={i}><span className="badge">{KINDS.find(k => k[0] === (kind ?? c.kind))![1]}</span> <span>{c.title || l}</span> <span className="muted small">{c.spans.map(s => s.label).join(' · ')}</span></li> })}
-            {lines.length > 12 && <li className="muted small">and {lines.length - 12} more</li>}
+            {lines.map((l, i) => {
+              const c = read(l), as = kind ?? c.kind, kept = literal.includes(l)
+              return <li key={i}><span className="badge">{KINDS.find(k => k[0] === as)![1]}</span>
+                <span className="cm-line">{c.title || l}<span className="muted small">{[describeCapture(c, as, today(tz)), ...c.spans.filter(s => !['date', 'time'].includes(s.field)).map(s => s.label), ...c.notes].filter(Boolean).join(' · ')}</span></span>
+                {(c.spans.length > 0 || kept) && <button type="button" className="btn btn-sm btn-ghost" aria-pressed={kept} aria-label={`Keep “${l}” as typed`} onClick={() => setLiteral(x => (kept ? x.filter(y => y !== l) : [...x, l]))}>As typed</button>}</li>
+            })}
           </ul>
         ) : (
           <div className="capture-read" aria-live="polite">
             <CaptureChips capture={cap} text={lines[0] ?? ''} icons={ICON} onKeep={raw => setLiteral(l => [...l, raw])} />
-            {!cap.spans.length && <span className="small muted">Add a day, time, <code>45m</code>, <code>p1</code> to <code>p4</code>, <code>#subject</code> or <code>every mon</code>. The rest becomes the title.</span>}
+            {!cap.spans.length && <span className="small muted">Add a day, time, <code>45min</code>, <code>p1</code> to <code>p4</code>, <code>#subject</code> or <code>every mon</code>. The rest becomes the title.</span>}
           </div>
         )}
         <Segmented label="Save as" value={many ? kind ?? ('' as CaptureKind) : chosen} onChange={setKind} options={KINDS} />

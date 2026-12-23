@@ -12,20 +12,20 @@ const KEY = 'lifeos.calendars' // calendar ids chosen on this device
 export const chosenCalendars = (): string[] => { try { const v = JSON.parse(local.get(KEY) ?? '[]'); return Array.isArray(v) ? v.filter(x => typeof x === 'string') : [] } catch { return [] } }
 export const chooseCalendars = (ids: string[]) => { local.set(KEY, JSON.stringify(ids)); dispatchEvent(new Event('lifeos:calendars')) }
 
-export interface External { items: CalItem[]; at: number | null; error: string | null }
-const NONE: External = { items: [], at: null, error: null }
+export interface External { items: CalItem[]; at: number | null; error: string | null; /** A calendar was chosen, whether or not it has answered. */ on: boolean }
+const NONE = { items: [] as CalItem[], at: null as number | null, error: null as string | null }
 export function useExternal(from: ISODate, to: ISODate): External {
   const { calendar } = usePlatform()
   const { timezone: tz } = useSettings()
   const [ids, setIds] = useState(chosenCalendars)
-  const [state, setState] = useState<External>(NONE)
+  const [state, setState] = useState(NONE)
   useEffect(() => { const on = () => setIds(chosenCalendars()); addEventListener('lifeos:calendars', on); return () => removeEventListener('lifeos:calendars', on) }, [])
   useEffect(() => {
     if (!calendar || !ids.length) return setState(NONE)
     // A failed refresh keeps what was shown; a refusal clears it.
     return calendar.watch(ids, from, to, tz, r => setState(s => ('error' in r ? { ...s, error: r.error } : { ...r, error: null })))
   }, [calendar, ids, from, to, tz])
-  return state
+  return { ...state, on: !!calendar && ids.length > 0 }
 }
 
 export function ExternalDialog({ item, onClose }: { item: CalItem; onClose: () => void }) {

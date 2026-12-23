@@ -1,9 +1,21 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { DEFAULTS } from '../domain/defaults'
 import { KEY, type TableName } from '../domain/types'
 import { AuthError, ConflictError, type Backend, type CompleteResult, type Row, type Session } from './backend'
 
 const PAGE = 1000 // PostgREST max_rows default
+// Added in 0.2.0. Until the database has that update, these tables read as empty and unset values of these columns are left out,
+// so a release in the wrong order cannot break what worked before. A value that would be lost is refused with a clear message.
 const ADDED: TableName[] = ['goals', 'habits', 'habit_logs', 'focus_sessions', 'activity']
+const ADDED_COLUMNS: Partial<Record<TableName, string[]>> = { projects: ['goal_id'], user_settings: ['plan_start', 'plan_end', 'default_estimate', 'today_layout', 'assistant_auto'] }
+const OUTDATED = 'The LifeOS database still needs its 0.2.0 update for this.'
+const unset = (t: TableName, c: string, v: unknown) => v === undefined || JSON.stringify(v ?? null) === JSON.stringify((DEFAULTS[t] as Record<string, unknown>)[c] ?? null)
+/** The same rows without columns this database does not have yet; null when that would lose something. */
+export function withoutAdded(t: TableName, rows: Record<string, unknown>[]): Record<string, unknown>[] | null {
+  const cols = ADDED_COLUMNS[t] ?? []
+  if (!cols.length || rows.some(r => cols.some(c => !unset(t, c, r[c])))) return null
+  return rows.map(r => Object.fromEntries(Object.entries(r).filter(([k]) => !cols.includes(k))))
+}
 
 function fail(error: { message: string; code?: string } | null): never | void {
   if (!error) return
@@ -19,6 +31,16 @@ export function supabaseBackend(url: string, publishableKey: string): Backend {
   // Untyped table access: row shapes are enforced by domain types + database constraints.
   const from = (t: TableName) => sb.from(t as string)
   const pk = (t: TableName): string => KEY[t]
+  type Answer = { data: unknown; error: { message: string; code?: string } | null }
+  /** Sends rows; when the database does not know a new column, sends them once more without it. */
+  async function send(t: TableName, rows: Record<string, unknown>[], op: (rows: Record<string, unknown>[]) => PromiseLike<Answer>): Promise<Answer> {
+    const r = await op(rows)
+    if (r.error?.code === 'PGRST205' && ADDED.includes(t)) throw new Error(OUTDATED)
+    if (r.error?.code !== 'PGRST204') return r
+    const less = withoutAdded(t, rows)
+    if (!less) throw new Error(OUTDATED)
+    return op(less)
+  }
   const toSession = (s: { user: { id: string; email?: string } } | null): Session | null =>
     s ? { userId: s.user.id, email: s.user.email ?? null } : null
 
@@ -64,6 +86,10 @@ export function supabaseBackend(url: string, publishableKey: string): Backend {
         return data.redirect_url
       },
     },
+    appCode: {
+      async available() { return !(await sb.rpc('check_app_code', { p_code: '' })).error },
+      async create() { const { data, error } = await sb.rpc('new_app_code'); fail(error); return data as string },
+    },
     async isOwner() {
       const { data, error } = await sb.rpc('am_i_owner')
       fail(error)
@@ -73,7 +99,6 @@ export function supabaseBackend(url: string, publishableKey: string): Backend {
       const out: Row<T>[] = []
       for (let offset = 0; ; offset += PAGE) {
         const { data, error } = await from(table).select('*').order(pk(table)).range(offset, offset + PAGE - 1)
-        // Tables added in 0.2.0 read as empty until their migration is applied, so a mistimed release never blocks the app.
         if (error?.code === 'PGRST205' && ADDED.includes(table)) return out
         fail(error)
         out.push(...((data ?? []) as Row<T>[]))
@@ -82,21 +107,30 @@ export function supabaseBackend(url: string, publishableKey: string): Backend {
     },
     async insert<T extends TableName>(table: T, rows: Partial<Row<T>>[]) {
       if (!rows.length) return []
-      const { data, error } = await from(table).insert(rows as never).select('*')
+      const { data, error } = await send(table, rows as Record<string, unknown>[], r => from(table).insert(r as never).select('*'))
       fail(error)
       return data as Row<T>[]
     },
     async update<T extends TableName>(table: T, key: string, patch: Partial<Row<T>>, expected?: string) {
-      let q = from(table).update(patch as never).eq(pk(table), key)
-      if (expected) q = q.eq('updated_at', expected)
-      const { data, error } = await q.select('*')
+      const { data, error } = await send(table, [patch as Record<string, unknown>], ([p]) => {
+        const q = from(table).update(p as never).eq(pk(table), key)
+        return (expected ? q.eq('updated_at', expected) : q).select('*')
+      }) as { data: Row<T>[] | null; error: Answer['error'] }
       fail(error)
       if (!data?.length) {
         const { data: cur, error: e2 } = await from(table).select('*').eq(pk(table), key).maybeSingle()
         fail(e2)
         throw new ConflictError(cur)
       }
-      return data[0] as Row<T>
+      return data[0]
+    },
+    async refuses(rows) {
+      for (const t of ADDED) if (rows[t]?.length && (await from(t).select(pk(t)).limit(1)).error?.code === 'PGRST205') return OUTDATED
+      for (const t of Object.keys(ADDED_COLUMNS) as TableName[]) {
+        const wanted = rows[t]
+        if (wanted?.length && !withoutAdded(t, wanted) && (await from(t).select(ADDED_COLUMNS[t]!.join(',')).limit(1)).error) return OUTDATED
+      }
+      return null
     },
     async remove(table, keys) {
       if (!keys.length) return

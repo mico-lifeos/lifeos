@@ -33,8 +33,8 @@ export interface Platform {
   ask: Ask | null
   calendar: ExternalCalendar | null
   desktop: Desktop | null
-  /** The website's database through the LifeOS connector; null until that connector is set up in Claude. */
-  link: { call: CallTool; use(mode: 'linked' | 'local'): Promise<void> } | null
+  /** The website's database through the LifeOS connector; null until that connector is set up in Claude. `use` changes where every device of this artifact keeps its records. */
+  link: { call: CallTool; use(mode: 'linked' | 'local', code?: string): Promise<void> } | null
 }
 
 let current: Platform = {

@@ -10,10 +10,22 @@ import icon from '../../public/icons/icon-192.png?url'
 type Use = (name: string) => Promise<any>
 const use: Use = name => { const c = (window as any).claude; return c?.use ? c.use(name).catch(() => null) : Promise.resolve(null) }
 
-export interface Host { db: ClaudeDb | null; isOwner: boolean; mode: 'linked' | 'local' }
+type Source = { mode: 'linked' | 'local'; code: string }
+export interface Host extends Source { db: ClaudeDb | null; isOwner: boolean }
+const SOURCE = 'meta/source' // which database holds the records, for every device that opens this artifact
+const toSource = (s: { exists: boolean; data(): any }): Source => { const d = s.exists ? s.data() : null; return { mode: d?.mode === 'linked' ? 'linked' : 'local', code: String(d?.code ?? '') } }
+/** Only storage's own answer counts. A copy kept on this device may be from before the records moved, and would send writes to the wrong place. */
+async function readSource(db: ClaudeDb): Promise<Source> {
+  for (let n = 0; ; n++) {
+    const s = await db.doc(SOURCE).get()
+    if (!s.metadata?.fromCache) return toSource(s)
+    if (n >= 20) throw new Error('Claude storage has not answered.')
+    await new Promise(r => setTimeout(r, 500))
+  }
+}
 
 /** Waits only for storage and ownership. A capability that a view lacks can take a minute to say so; its feature appears if and when it answers. */
-export async function connectHost(onCapture: () => void): Promise<Host> {
+export async function connectHost(onCapture: () => void, onMoved: (to: Source['mode']) => void): Promise<Host> {
   const downloads = use('downloads'), desktop = use('desktop'), mcp = use('mcp')
   setPlatform({
     surface: 'claude',
@@ -29,15 +41,16 @@ export async function connectHost(onCapture: () => void): Promise<Host> {
   void desktop.then(async d => { if (d) setPlatform({ desktop: await makeDesktop(d, onCapture) }) })
   const [db, user] = await Promise.all([use('db'), use('user')])
   const isOwner = user ? await user.isOwner() === true : false
-  if (!db || !isOwner) return { db, isOwner, mode: 'local' }
+  if (!db || !isOwner) return { db, isOwner, mode: 'local', code: '' }
   const link = mcp.then(async m => { // only once the LifeOS connector is declared and set up
     const call = m ? await makeLink(m) : null
-    if (call) setPlatform({ link: { call, use: async mode => { await db.doc('meta/source').set({ mode, at: new Date().toISOString() }) } } })
+    if (call) setPlatform({ link: { call, use: async (mode, code = '') => { await db.doc(SOURCE).set({ mode, code, at: new Date().toISOString() }) } } })
   })
-  const source = await db.doc('meta/source').get()
-  const mode = source.exists && source.data().mode === 'linked' ? 'linked' as const : 'local' as const
-  if (mode === 'linked') await link
-  return { db, isOwner, mode }
+  const source = await readSource(db)
+  if (source.mode === 'linked') await link
+  // Another window or device may move the records while this one is open. It must stop writing at once.
+  db.doc(SOURCE).onSnapshot((s: any) => { if (!s.metadata?.fromCache && toSource(s).mode !== source.mode) onMoved(toSource(s).mode) }, () => {})
+  return { db, isOwner, ...source }
 }
 
 // ---------------------------------------------------------------- the website's database, through the LifeOS connector
@@ -45,18 +58,19 @@ const LIFEOS = 'LifeOS'
 const LINK_ERROR: Record<string, string> = {
   needs_reauth: 'Sign in to the LifeOS connector again in Claude’s connector settings.', server_not_connected: 'The LifeOS connector is not connected in Claude.',
   not_in_manifest: 'You did not allow LifeOS to use its connector here.', approval_required: 'Claude needs your approval to change LifeOS records. The change was not saved.',
-  response_too_large: 'The answer was too large for Claude to pass on.', server_unavailable: 'The LifeOS database did not answer. If it was unused for a week, Supabase may have paused it: open the Supabase dashboard and restore it.',
+  response_too_large: 'The answer was too large for Claude to pass on.', app_only: 'The website no longer accepts this artifact’s code. Create a new one there (Settings, LifeOS in Claude) and enter it in Settings here.', server_unavailable: 'The LifeOS database did not answer. If it was unused for a week, Supabase may have paused it: open the Supabase dashboard and restore it.',
 }
 async function makeLink(mcp: any): Promise<CallTool | null> {
   const known = await mcp.listTools(LIFEOS).catch(() => null)
   if (!known?.servers?.some((s: any) => s.server === LIFEOS)) return null
   return async (tool, input) => {
-    try { return (await mcp.callTool(LIFEOS, tool, input, tool === 'read_tables' ? undefined : { cache: false })).payload }
+    // Never from a cache, reads included: an identical read still under way from before a change would otherwise answer for the one after it.
+    try { return (await mcp.callTool(LIFEOS, tool, input, { cache: false })).payload }
     catch (e: any) {
       if (e?.code === 'tool_error') { // the database's own refusal
         let inner: { message?: string; code?: string } | undefined
         try { inner = JSON.parse(e.result?.content?.[0]?.text).error } catch { /* not ours */ }
-        throw Object.assign(new Error(inner?.message ?? 'The LifeOS database refused this.'), { code: inner?.code })
+        throw Object.assign(new Error(LINK_ERROR[inner?.code ?? ''] ?? inner?.message ?? 'The LifeOS database refused this.'), { code: inner?.code })
       }
       throw new Error(LINK_ERROR[e?.code] ?? 'The LifeOS database could not be reached. Your change was not saved.')
     }

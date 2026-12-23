@@ -1,55 +1,52 @@
-// Carries out an approved (or pre-allowed) Claude action, records it, and can reverse it later from the record.
+// Carries out an approved (or pre-allowed) Claude action, records it, and can take it back from the record.
+// Everything is read at the moment of saving: the answer may have taken a while, and the plan may have changed meanwhile.
 import { useMemo } from 'react'
-import { useSettings, useTables, useWrite } from '../data/store'
-import { checkActions, taskPatch, type Checked } from '../domain/assistant'
-import { today, zoned } from '../domain/dates'
-import { nextTaskOccurrence } from '../domain/recurrence'
+import { SETTINGS_DEFAULTS, useLatest, useWrite } from '../data/store'
+import { checkActions, undoFor, undoOps, writeFor, type AssistantContext, type Checked } from '../domain/assistant'
+import type { CalItem } from '../domain/calendar'
 import type { Activity, Task } from '../domain/types'
+import { ask } from '../ui/ui'
 
-type Op = { op: 'remove'; table: 'tasks' | 'events' | 'inbox_items'; keys: string[] } | { op: 'update'; table: 'tasks'; key: string; patch: Partial<Task> }
-const UNDO_TABLES = ['tasks', 'events', 'inbox_items']
+export interface Applied { error?: string; /** Something new to check; nothing was saved. */ warnings?: string[] }
 
 export function useApply() {
-  const { data } = useTables('tasks', 'subjects', 'projects')
-  const { timezone: tz } = useSettings()
+  const latest = useLatest()
   const write = useWrite()
   return useMemo(() => {
-    /** Null when saved, otherwise what went wrong. The action is checked again: the data may have changed since it was suggested. */
-    async function apply(c: Checked): Promise<string | null> {
-      const again = checkActions([c.action], { tasks: data.tasks, subjects: data.subjects, projects: data.projects, now: new Date(), tz })
-      if (!again.ok.length) return again.rejected[0] ?? 'This no longer applies.'
-      const { action: a, task, summary } = again.ok[0]
-      const d0 = today(tz), id = crypto.randomUUID(), failed = 'Not saved. Try again.'
-      let undo: Op[] = []
-      switch (a.type) {
-        case 'capture_note': if (!await write.insert('inbox_items', [{ id, content: a.text }])) return failed; undo = [{ op: 'remove', table: 'inbox_items', keys: [id] }]; break
-        case 'create_task': if (!await write.insert('tasks', [{ id, ...taskPatch(a, tz, d0) }])) return failed; undo = [{ op: 'remove', table: 'tasks', keys: [id] }]; break
-        case 'add_subtasks': {
-          const base = data.tasks.filter(t => t.parent_id === task!.id).length
-          const rows = a.titles.map((title, i) => ({ id: crypto.randomUUID(), title, parent_id: task!.id, sort_order: base + i + 1 }))
-          if (!await write.insert('tasks', rows)) return failed
-          undo = [{ op: 'remove', table: 'tasks', keys: rows.map(r => r.id) }]; break
-        }
-        case 'schedule_task': case 'update_task': {
-          const patch = taskPatch(a, tz, d0)
-          if (!await write.update('tasks', task!.id, patch)) return failed
-          undo = [{ op: 'update', table: 'tasks', key: task!.id, patch: Object.fromEntries(Object.keys(patch).map(k => [k, task![k as keyof Task]])) }]; break
-        }
-        case 'create_event': if (!await write.insert('events', [{ id, title: a.title, location: a.location, start_at: zoned(a.date, a.start, tz), end_at: zoned(a.date, a.end, tz) }])) return failed; undo = [{ op: 'remove', table: 'events', keys: [id] }]; break
-        case 'complete_task': {
-          const r = await write.complete(task!.id, task!.recurrence ? nextTaskOccurrence(task!, tz) : null)
-          if (!r) return failed
-          undo = [{ op: 'update', table: 'tasks', key: task!.id, patch: { status: task!.status, completed_at: null } }, ...(r.next ? [{ op: 'remove' as const, table: 'tasks' as const, keys: [r.next.id] }] : [])]; break
-        }
+    const settings = () => ({ ...SETTINGS_DEFAULTS, ...latest('user_settings')[0] })
+    const context = (external: CalItem[] = []): AssistantContext => {
+      const s = settings()
+      return { tasks: latest('tasks'), subjects: latest('subjects'), projects: latest('projects'), events: latest('events'), now: new Date(), tz: s.timezone, hours: s, external }
+    }
+    /** Needs tasks, events, subjects and projects to be loaded. */
+    async function apply(c: Checked, external?: CalItem[]): Promise<Applied> {
+      const ctx = context(external), again = checkActions([c.action], ctx)
+      if (!again.ok.length) return { error: again.rejected[0] ?? 'This no longer applies.' }
+      const now = again.ok[0]
+      if (now.warnings.some(w => !c.warnings.includes(w))) return { warnings: now.warnings }
+      const w = writeFor(now, ctx)
+      let saved: object[] | null
+      if (w.op === 'insert') saved = await write.insert(w.table, w.rows as never)
+      else if (w.op === 'update') { const r = await write.update('tasks', w.task.id, w.patch); saved = r && [r] }
+      else { const r = await write.complete(w.task.id, w.next); saved = r && [r.task, ...(r.next ? [r.next] : [])] }
+      if (!saved) return { error: 'Not saved. Try again.' }
+      await write.insert('activity', [{ source: 'claude', action: now.action.type, summary: now.summary.slice(0, 2000), undo: { ops: undoFor(w, saved as Record<string, unknown>[]) } }])
+      return {}
+    }
+    /** Takes a recorded change back. Asks first when that would also undo later work. Needs tasks, events and inbox_items to be loaded. */
+    async function revert(x: Activity): Promise<boolean | 'kept'> {
+      const ops = undoOps(x.undo).map(o => ({ o, row: (latest(o.table) as { id: string; updated_at: string }[]).find(r => r.id === o.key) }))
+      if (!ops.length) return false
+      const mine = new Set(ops.map(p => p.o.key))
+      const edited = ops.some(({ o, row }) => row && row.updated_at !== o.at)
+      const more = ops.some(({ o, row }) => row && o.op === 'remove' && o.table === 'tasks' && latest('tasks').some(t => t.parent_id === o.key && !mine.has(t.id)))
+      if ((edited || more) && !await ask({ title: 'This was changed since', body: `“${x.summary}” has been worked on after Claude’s change. Undoing it now also ${ops.some(p => p.o.op === 'remove') ? 'deletes what was added or edited' : 'puts back the older values'} since then.`, confirm: 'Undo anyway', danger: true })) return 'kept'
+      for (const { o, row } of ops) {
+        if (!row) { if (o.op === 'update') return false; continue } // already gone
+        if (!(o.op === 'remove' ? await write.remove(o.table, [o.key]) : await write.update('tasks', o.key, o.patch as Partial<Task>, { force: edited }))) return false
       }
-      await write.insert('activity', [{ source: 'claude', action: a.type, summary: summary.slice(0, 2000), undo: { ops: undo } }])
-      return null
+      return !!await write.update('activity', x.id, { undone_at: new Date().toISOString() })
     }
-    async function revert(x: Activity): Promise<boolean> {
-      const ops = ((x.undo as { ops?: Op[] } | null)?.ops ?? []).filter(o => UNDO_TABLES.includes(o.table))
-      for (const o of ops) if (!(o.op === 'remove' ? await write.remove(o.table, o.keys) : await write.update('tasks', o.key, o.patch, { force: true }))) return false
-      return !!(ops.length && await write.update('activity', x.id, { undone_at: new Date().toISOString() }))
-    }
-    return { apply, revert }
-  }, [data, tz, write])
+    return { apply, revert, context, settings }
+  }, [latest, write])
 }

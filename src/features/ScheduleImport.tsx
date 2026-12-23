@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react'
 import { TriangleAlert } from 'lucide-react'
 import { useSettings, useTables, useWrite } from '../data/store'
-import { addDays, today, weekday, zoned } from '../domain/dates'
+import { addDays, isISODate, today, weekday, zoned } from '../domain/dates'
 import { formatClock } from '../domain/capture'
 import { SUBJECT_COLORS, clashes, parseSchedule, type ScheduleSubject } from '../domain/schedule'
 import type { CalendarEvent, Subject, Term } from '../domain/types'
@@ -32,7 +32,8 @@ export function ScheduleImport({ term, onClose }: { term: Term; onClose: () => v
   const known = (s: ScheduleSubject) => data.subjects.find(x => x.term_id === term.id && (s.code ? plain(x.code) === plain(s.code) : plain(x.name) === plain(s.name)))
 
   async function save() {
-    if (!end) return setError('Set the last day of classes, so meetings do not repeat forever.')
+    if (!isISODate(start)) return setError('Set the first day of classes.')
+    if (!isISODate(end)) return setError('Set the last day of classes, so meetings do not repeat forever.')
     if (end < start) return setError('The last day is before the first day.')
     setBusy('saving'); setError('')
     const newSubjects: Partial<Subject>[] = [], meetings: Partial<CalendarEvent>[] = []
@@ -40,9 +41,8 @@ export function ScheduleImport({ term, onClose }: { term: Term; onClose: () => v
       const old = known(s), id = old?.id ?? crypto.randomUUID()
       if (!old) newSubjects.push({ id, term_id: term.id, code: s.code, name: s.name, units: s.units, professor: s.professor, color: SUBJECT_COLORS[(data.subjects.length + i) % SUBJECT_COLORS.length] })
       for (const m of s.meetings) {
-        let first = start
-        while (!m.days.includes(weekday(first))) first = addDays(first, 1)
-        if (first > end) continue
+        const first = Array.from({ length: 7 }, (_, n) => addDays(start, n)).find(d => m.days.includes(weekday(d)))
+        if (!first || first > end) continue
         const start_at = zoned(first, m.start, tz)
         if (data.events.some(e => e.subject_id === id && e.kind === 'class' && e.start_at && +new Date(e.start_at) === +new Date(start_at) && JSON.stringify(e.recurrence?.byWeekday) === JSON.stringify(m.days))) continue
         meetings.push({ kind: 'class', title: `${s.code ?? s.name} class`, subject_id: id, location: m.room, start_at, end_at: zoned(first, m.end, tz), recurrence: { freq: 'weekly', interval: 1, byWeekday: m.days, until: end, anchor: first } })

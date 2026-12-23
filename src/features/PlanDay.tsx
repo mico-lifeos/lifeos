@@ -40,7 +40,7 @@ export function PlanDay({ day, items, onClose }: { day: ISODate; items: CalItem[
       <button type="button" className="btn" onClick={onClose}>Cancel</button>
       <button type="button" className="btn btn-primary" disabled={busy || !plan.blocks.length} onClick={accept}>{busy ? 'Saving…' : `Add ${plan.blocks.length || ''} to schedule`}</button>
     </>}>
-      <p className="small muted">Fills free time between {clock(settings.plan_start)} and {clock(settings.plan_end)}, most pressing first, with 10-minute gaps. Classes and events stay where they are.</p>
+      <p className="small muted">Fills free time between {clock(settings.plan_start)} and {clock(settings.plan_end)}, most pressing first and in time for deadlines, with 10-minute gaps. Classes and events stay where they are.</p>
       {factor !== 1 && <label className="check small"><input type="checkbox" checked={pace} onChange={e => setPace(e.target.checked)} />Use my usual pace: work takes about {factor}× my estimate ({sample} tracked tasks)</label>}
       {factor === 1 && sample > 0 && sample < MIN_ACCURACY_SAMPLE && <p className="small muted">Track {MIN_ACCURACY_SAMPLE - sample} more finished task{MIN_ACCURACY_SAMPLE - sample === 1 ? '' : 's'} and plans will adjust to your real pace.</p>}
       {plan.blocks.length ? (
@@ -54,8 +54,8 @@ export function PlanDay({ day, items, onClose }: { day: ISODate; items: CalItem[
             </li>
           ))}
         </ol>
-      ) : <Empty title="Nothing to place">{plan.unplaced.length ? 'There is no free time left for the work below.' : 'Work for this day already has a time, or there is none.'}</Empty>}
-      {plan.unplaced.length > 0 && <section aria-label="Does not fit"><h3 className="small strong">Does not fit</h3>
+      ) : <Empty title="Nothing to place">{plan.unplaced.length ? 'The work below has no place today; each line says why.' : 'Work for this day already has a time, or there is none.'}</Empty>}
+      {plan.unplaced.length > 0 && <section aria-label="Not placed"><h3 className="small strong">Not placed</h3>
         <ul className="plan-rest">{plan.unplaced.map(u => <li key={u.task.id}><span>{u.task.title}</span><span className="small muted">{u.why}</span></li>)}</ul></section>}
       {left.length > 0 && <section aria-label="Left out"><h3 className="small strong">Left out</h3>
         <ul className="plan-rest">{left.map(t => <li key={t.id}><span>{t.title}</span><button type="button" className="btn btn-sm btn-ghost" onClick={() => setOff(s => { const n = new Set(s); n.delete(t.id); return n })}>Put back</button></li>)}</ul></section>}

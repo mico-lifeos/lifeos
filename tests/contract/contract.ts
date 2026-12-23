@@ -78,6 +78,19 @@ export const CONTRACT: Check[] = [
     const series = (await b.list('tasks')).filter(x => x.series_id === t.id).map(x => `${x.status} ${x.due_date} ${x.estimate_min}`).sort()
     same(series, ['completed 2030-01-07 30', 'todo 2030-01-14 30'], 'exactly one next occurrence')
   } },
+  { name: 'continues a repeat whose occurrence was moved to an earlier day', async run(b) {
+    const now = new Date('2030-03-01T02:00:00Z'), tz = 'Asia/Manila' // a Friday
+    const [first] = await b.insert('tasks', [{ id: id(), title: 'Every Friday', due_date: '2030-03-01', recurrence: { freq: 'weekly', interval: 1, anchor: '2030-03-01', byWeekday: [5] } }])
+    const finish = async (i: string) => { const all = await b.list('tasks'), t = all.find(x => x.id === i)!; return b.completeTask(i, nextTaskOccurrence(t, tz, now, all)) }
+    const second = (await finish(first.id)).next!
+    same(second.due_date, '2030-03-08', 'the next Friday')
+    await b.update('tasks', second.id, { due_date: '2030-03-06' }, second.updated_at)
+    const third = (await finish(second.id)).next
+    same(third?.due_date, '2030-03-15', 'the Friday after the one that was done early')
+    await b.update('tasks', third!.id, { due_date: '2030-03-07' }, third!.updated_at) // even before a day that is already finished
+    same((await finish(third!.id)).next?.due_date, '2030-03-22', 'the series goes on')
+    same((await b.list('tasks')).filter(t => t.series_id === first.id && t.status === 'todo').length, 1, 'exactly one is open')
+  } },
   { name: 'keeps one log per habit and day, and one running session', async run(b) {
     const [h] = await b.insert('habits', [{ name: 'Run', start_date: '2026-12-01' }])
     await b.insert('habit_logs', [{ habit_id: h.id, log_date: '2026-12-02' }])

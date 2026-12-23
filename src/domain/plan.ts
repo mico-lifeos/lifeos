@@ -1,6 +1,6 @@
 // Capacity and day planning. Deterministic: fixed commitments never move, proposals never overlap them,
 // every proposal says why it is there, and nothing is saved until the user accepts it.
-import { localDate, localMinutes, zoned } from './dates'
+import { formatDate, localDate, localMinutes, zoned } from './dates'
 import { compareTasks, dueDay, isOpen, isOverdue } from './tasks'
 import type { CalItem } from './calendar'
 import type { ISODate, Task } from './types'
@@ -44,6 +44,8 @@ export function workFor(tasks: Task[], day: ISODate, now: Date, tz: string): Tas
     (t.focus_date === day || dueDay(t, tz) === day || (isToday && isOverdue(t, now, tz))))
     .sort((a, b) => Number(b.focus_date === day) - Number(a.focus_date === day) || compareTasks(now, tz)(a, b))
 }
+/** The day a task is planned for, when that is after `day`: the user already decided when to do it, so it is not placed or counted here. */
+const plannedLater = (t: Task, day: ISODate, tz: string) => { const d = t.scheduled_start && localDate(t.scheduled_start, tz); return d && d > day ? d : null }
 const hasBlock = (t: Task, day: ISODate, now: Date, tz: string) =>
   !!t.scheduled_start && !!t.scheduled_end && localDate(t.scheduled_start, tz) === day && new Date(t.scheduled_end) > now
 
@@ -60,7 +62,7 @@ export function dayLoad(tasks: Task[], items: CalItem[], day: ISODate, now: Date
   const committed = total(busySlots(items.filter(i => i.kind !== 'block'), day, win))
   const all = total(busySlots(items, day, win))
   const free = win.end - win.start - all
-  const open = workFor(tasks, day, now, tz).filter(t => !hasBlock(t, day, now, tz))
+  const open = workFor(tasks, day, now, tz).filter(t => !hasBlock(t, day, now, tz) && !plannedLater(t, day, tz))
   const demand = open.reduce((n, t) => n + needed(t, s.default_estimate, factor), 0)
   return { free, committed, planned: all - committed, demand, assumed: open.filter(t => !t.estimate_min).length, over: Math.max(0, demand - free) }
 }
@@ -70,13 +72,27 @@ export interface Proposal { task: Task; start: string; end: string; minutes: num
 export interface DayPlan { blocks: Proposal[]; unplaced: { task: Task; why: string }[] }
 
 const MIN_BLOCK = 25
-/** Places today's unscheduled work into free time, most important first, earliest slot that fits, with a short break between blocks. */
-export function planDay(o: { tasks: Task[]; items: CalItem[]; day: ISODate; now: Date; tz: string; settings: PlanSettings; factor?: number; gap?: number }): DayPlan {
-  const { tasks, items, day, now, tz, settings, factor = 1, gap = 10 } = o
+interface PlanInput { tasks: Task[]; items: CalItem[]; day: ISODate; now: Date; tz: string; settings: PlanSettings; factor?: number; gap?: number }
+/**
+ * Places today's unscheduled work into free time, most important first, earliest slot that fits, with a short break between blocks.
+ * A task due at a set time later that day moves ahead only when it would otherwise be too late or cut short.
+ */
+export function planDay(o: PlanInput): DayPlan {
+  const { tasks, day, now, tz } = o
+  const work = workFor(tasks, day, now, tz).filter(t => !hasBlock(t, day, now, tz)), later = work.filter(t => plannedLater(t, day, tz)), order = work.filter(t => !later.includes(t))
+  const due = (t: Task) => (t.due_at && localDate(t.due_at, tz) === day && new Date(t.due_at) > now ? +new Date(t.due_at) : null)
+  const first: Task[] = []
+  for (;;) {
+    const plan = place(o, [...first.sort((a, b) => due(a)! - due(b)!), ...order.filter(t => !first.includes(t))])
+    const missed = order.find(t => due(t) !== null && !first.includes(t) && (plan.unplaced.some(u => u.task === t) || plan.blocks.some(b => b.task === t && b.partial)))
+    if (!missed) return { ...plan, unplaced: [...plan.unplaced, ...later.map(t => ({ task: t, why: `Already planned for ${formatDate(plannedLater(t, day, tz)!, { weekday: 'short', month: 'short', day: 'numeric' })}` }))] }
+    first.push(missed)
+  }
+}
+function place({ items, day, now, tz, settings, factor = 1, gap = 10 }: PlanInput, order: Task[]): DayPlan {
   let slots = freeSlots(busySlots(items, day, windowFor(day, now, tz, settings)), windowFor(day, now, tz, settings))
   const plan: DayPlan = { blocks: [], unplaced: [] }
-  for (const t of workFor(tasks, day, now, tz)) {
-    if (hasBlock(t, day, now, tz)) continue
+  for (const t of order) {
     const want = needed(t, settings.default_estimate, factor)
     // A timed deadline later that day caps when the work must end.
     const dueSameDay = t.due_at && localDate(t.due_at, tz) === day && new Date(t.due_at) > now

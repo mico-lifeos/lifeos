@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { isISODate, localTime, zoned } from '../domain/dates'
 import { toRRule } from '../domain/recurrence'
 import { FOREIGN_KEYS, KEY, TABLE_ORDER, type CalendarEvent, type TableName, type Task } from '../domain/types'
-import type { Backend } from './backend'
+import type { Backend, Damaged } from './backend'
 
 export const FORMAT = 'lifeos-export'
 export const VERSION = 2 // 2 adds goals, habits, habit_logs, focus_sessions and activity; version 1 files still import
@@ -92,14 +92,51 @@ export function rowProblem(table: TableName, row: Record<string, unknown>): stri
   return CROSS[table]?.(p.data as R) ?? null
 }
 
-export type Snapshot = { format: typeof FORMAT; version: number; exported_at: string; tables: Partial<Record<TableName, Record<string, unknown>[]>> }
+export type Rows = Partial<Record<TableName, Record<string, unknown>[]>>
+/** `damaged`: rows LifeOS could not read, kept as they are stored. They are not restored by an import. */
+export type Snapshot = { format: typeof FORMAT; version: number; exported_at: string; tables: Rows; damaged?: Damaged[] }
 
 export async function exportAll(backend: Backend): Promise<Snapshot> {
   const tables: Snapshot['tables'] = {}
   for (const t of TABLE_ORDER) {
     tables[t] = (await backend.list(t)).map(r => { const { user_id: _u, ...rest } = r as unknown as Record<string, unknown>; return rest })
   }
-  return { format: FORMAT, version: VERSION, exported_at: new Date().toISOString(), tables }
+  const damaged = backend.damaged?.() ?? []
+  return { format: FORMAT, version: VERSION, exported_at: new Date().toISOString(), tables, ...(damaged.length && { damaged }) }
+}
+/** What to tell the user after a backup; never a plain success when something could not be read. */
+export const backupMessage = (s: Snapshot) => (s.damaged ? `Backup saved, but ${s.damaged.length} damaged record${s.damaged.length === 1 ? '' : 's'} could not be read. ${s.damaged.length === 1 ? 'It is' : 'They are'} kept in the file as found and cannot be restored.` : 'Backup saved. Keep it somewhere private.')
+
+/** Rows whose parent no longer exists, left behind when a delete was cut short. */
+export function orphans(all: Rows): Damaged[] {
+  const out = new Map<string, Damaged>()
+  for (const [child, col, parent, mode] of FOREIGN_KEYS) {
+    if (mode !== 'cascade') continue
+    const have = new Set((all[parent] ?? []).map(r => r[KEY[parent]]))
+    for (const row of all[child] ?? []) { const key = row[KEY[child]] as string; if (row[col] && !have.has(row[col])) out.set(`${child}/${key}`, { table: child, key, problem: 'belongs to something that was deleted', row }) }
+  }
+  return [...out.values()]
+}
+
+const INSTANT = /^\d{4}-\d\d-\d\dT\d\d:\d\d/
+/** One spelling per value: key order, time notation and missing fields do not count as differences. */
+const plain = (v: unknown): unknown => (typeof v === 'string' && INSTANT.test(v) && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : Array.isArray(v) ? v.map(plain)
+  : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined && x !== null).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, plain(x)])) : v ?? null)
+export interface Difference { table: TableName; key: string; title: string; fields: string[]; here: Record<string, unknown>; there: Record<string, unknown> }
+/** Records that exist on both sides but do not say the same. `key` is the other side's. */
+export function differences(here: Rows, there: Rows): Difference[] {
+  const out: Difference[] = []
+  for (const t of TABLE_ORDER) {
+    const theirs = new Map((there[t] ?? []).map(r => [t === 'user_settings' ? '' : r[KEY[t]], r]))
+    for (const a of here[t] ?? []) {
+      const b = theirs.get(t === 'user_settings' ? '' : a[KEY[t]])
+      const [x, y] = [a, b].map(r => (r ? SCHEMAS[t].safeParse(r).data as Record<string, unknown> | undefined : undefined))
+      if (!b || !x || !y) continue
+      const fields = Object.keys(x).filter(k => k !== 'created_at' && k !== 'updated_at' && JSON.stringify(plain(x[k])) !== JSON.stringify(plain(y[k])))
+      if (fields.length) out.push({ table: t, key: b[KEY[t]] as string, title: String(a.title ?? a.name ?? a.content ?? a.log_date ?? (t === 'user_settings' ? 'Preferences' : t.replaceAll('_', ' '))), fields, here: x, there: y })
+    }
+  }
+  return out
 }
 
 export type ImportPlan = {
@@ -113,11 +150,12 @@ export function planImport(raw: string, existing: Partial<Record<TableName, Reco
   const errors: string[] = []
   let parsed: unknown
   try { parsed = JSON.parse(raw) } catch { return { rows: {}, summary: [], errors: ['The file is not valid JSON.'] } }
-  const head = z.object({ format: z.literal(FORMAT), version: z.number().int(), tables: z.record(z.string(), z.array(z.unknown())) }).safeParse(parsed)
+  const head = z.object({ format: z.literal(FORMAT), version: z.number().int(), tables: z.record(z.string(), z.array(z.unknown())), damaged: z.array(z.unknown()).optional() }).safeParse(parsed)
   if (!head.success) return { rows: {}, summary: [], errors: ['This is not a LifeOS export file.'] }
   if (head.data.version > VERSION) return { rows: {}, summary: [], errors: [`Export format v${head.data.version} is newer than this app supports (v${VERSION}).`] }
   const unknownTables = Object.keys(head.data.tables).filter(t => !TABLE_ORDER.includes(t as TableName))
   if (unknownTables.length) errors.push(`Ignored unknown sections: ${unknownTables.join(', ')}`)
+  if (head.data.damaged?.length) errors.push(`${head.data.damaged.length} damaged record${head.data.damaged.length === 1 ? '' : 's'} in this file could not be read when it was saved and cannot be restored.`)
 
   const rows: ImportPlan['rows'] = {}
   const summary: ImportPlan['summary'] = []
@@ -169,6 +207,8 @@ export function planImport(raw: string, existing: Partial<Record<TableName, Reco
 
 /** Applies a plan. Parents first; subtasks after their parents. Returns rows written. */
 export async function applyImport(backend: Backend, plan: ImportPlan, mode: 'merge' | 'replace', existing: Partial<Record<TableName, Record<string, unknown>[]>>) {
+  const no = await backend.refuses?.(plan.rows) // before the first delete, not after
+  if (no) throw Object.assign(new Error(`${no} Nothing was changed.`), { untouched: true })
   if (mode === 'replace') {
     for (const t of [...TABLE_ORDER].reverse()) {
       const keys = (existing[t] ?? []).map(r => r[KEY[t]] as string)

@@ -38,7 +38,7 @@ export function QuickAdd({ label, placeholder, onAdd }: { label: string; placeho
         <input className="input" value={text} onChange={e => setText(e.target.value)} placeholder={placeholder} aria-label={label} />
         <button className="btn" disabled={!text.trim()}>Add</button>
       </div>
-      {c.spans.length > 0 && <div className="capture-read" aria-live="polite"><span className="small muted">{[c.title ? `“${c.title}”` : 'No title left', describeCapture(c, 'task', today(tz))].filter(Boolean).join(' · ')}</span><CaptureChips capture={c} text={text} onKeep={raw => setLiteral(l => [...l, raw])} /></div>}
+      {(c.spans.length > 0 || c.notes.length > 0) && <div className="capture-read" aria-live="polite"><span className="small muted">{[c.title ? `“${c.title}”` : 'No title left', describeCapture(c, 'task', today(tz)), ...c.notes].filter(Boolean).join(' · ')}</span><CaptureChips capture={c} text={text} onKeep={raw => setLiteral(l => [...l, raw])} /></div>}
     </form>
   )
 }

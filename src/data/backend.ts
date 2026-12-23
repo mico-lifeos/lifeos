@@ -11,7 +11,7 @@ export interface CompleteResult { task: Tables['tasks']; next: Tables['tasks'] |
 
 export interface Session { userId: string; email: string | null }
 
-export interface Damaged { table: TableName; key: string; problem: string }
+export interface Damaged { table: TableName; key: string; problem: string; /** As stored, so a backup can still carry it. */ row: Record<string, unknown> }
 
 /** Another app (Claude) asking to act for this account through Supabase's OAuth server. */
 export interface ConsentRequest { client: string; redirectUri: string }
@@ -40,6 +40,10 @@ export interface Backend {
   onChange?(cb: (table: TableName) => void): () => void
   /** Rows that could not be read and are left out of every list. */
   damaged?(): Damaged[]
+  /** Why these rows could not all be stored right now, asked before anything is deleted to make room for them; null when they can. */
+  refuses?(rows: Partial<Record<TableName, Record<string, unknown>[]>>): Promise<string | null>
+  /** Website only: the code that lets the LifeOS artifact write through the connector. */
+  appCode?: { /** False until the connector's database part is installed. */ available(): Promise<boolean>; create(): Promise<string> }
   /** `redirect` when this app was already approved. `decide` answers with the address to return to. */
   consent?: { details(id: string): Promise<ConsentRequest | { redirect: string }>; decide(id: string, approve: boolean): Promise<string> }
 }

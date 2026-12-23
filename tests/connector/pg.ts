@@ -31,5 +31,7 @@ export function pgClient(db: Awaited<ReturnType<typeof createDb>>, user: string,
     }
     return b
   }
-  return { from, rpc: ((fn: string, a: { p_id: string; p_next: object | null }) => run(`select public.${ident(fn)}($1, $2::jsonb) j`, [a.p_id, a.p_next && JSON.stringify(a.p_next)])) as never } as unknown as Db
+  const TYPE: Record<string, string> = { p_id: 'uuid', p_next: 'jsonb', p_code: 'text' }
+  const rpc = (fn: string, a: Record<string, unknown> = {}) => run(`select to_jsonb(public.${ident(fn)}(${Object.keys(a).map((k, i) => `${ident(k)} => $${i + 1}::${TYPE[k]}`).join(', ')})) j`, Object.values(a).map(v => (v && typeof v === 'object' ? JSON.stringify(v) : v)))
+  return { from, rpc } as unknown as Db
 }

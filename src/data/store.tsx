@@ -43,6 +43,12 @@ export function useTable<T extends TableName>(table: T) {
   return useQuery({ queryKey: qk(table), queryFn: () => backend.list(table) })
 }
 
+/** Reads a loaded table at the moment of the call. For work that finishes later than the render that started it. */
+export function useLatest() {
+  const qc = useQueryClient()
+  return useMemo(() => <T extends TableName>(table: T): Row<T>[] => qc.getQueryData<Row<T>[]>(qk(table)) ?? [], [qc])
+}
+
 /** Several tables at once; `ready` when all have loaded. */
 export function useTables<const T extends readonly TableName[]>(...tables: T) {
   const results = tables.map(t => useTable(t)) // fixed list per call site
@@ -67,7 +73,7 @@ export const useOnline = () => useSyncExternalStore(
 
 function describeError(e: unknown) {
   if (e instanceof TypeError || (e instanceof Error && /fetch|network/i.test(e.message))) return 'Could not reach the server. Your change was not saved.'
-  if (e instanceof Error) return /not saved\.$/.test(e.message) ? e.message : `Not saved: ${e.message}`
+  if (e instanceof Error) return /not saved\.$/i.test(e.message) ? e.message : `Not saved: ${e.message}`
   return 'Not saved.'
 }
 
@@ -123,7 +129,7 @@ export function useWrite() {
         for (const w of withIds) { const id = keyOf(table, w as Row<T>); track(`${table}:${id}`, pending.then(r => r?.find(s => keyOf(table, s) === id) ?? null, () => null)) }
         const saved = await pending
         if (saved) { // upsert: a read that started after the optimistic insert may have dropped the row
-          const ids = new Set(saved.map(s => keyOf(table, s)))
+          const ids = new Set([...saved, ...withIds as Row<T>[]].map(s => keyOf(table, s))) // the server may answer with its own key (settings)
           set(table, [...get(table).filter(x => !ids.has(keyOf(table, x))), ...saved])
         }
         return saved

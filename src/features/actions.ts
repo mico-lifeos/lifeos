@@ -1,12 +1,17 @@
 import { useMemo } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { useSettings, useWrite } from '../data/store'
+import { useBackend, useSettings, useWrite } from '../data/store'
 import { nextTaskOccurrence } from '../domain/recurrence'
+import { isOpen } from '../domain/tasks'
 import type { AcademicRequirement, Task } from '../domain/types'
 import { toast } from '../ui/toast'
 
+/** What a new occurrence takes from the one before it; the same columns as complete_task in the database. */
+const COPIED = ['kind', 'title', 'notes', 'priority', 'category_id', 'project_id', 'subject_id', 'topic_id', 'estimate_min', 'recurrence', 'series_id', 'links', 'sort_order'] as const
+
 export function useTaskActions() {
   const write = useWrite()
+  const backend = useBackend()
   const qc = useQueryClient()
   const { timezone } = useSettings()
 
@@ -14,12 +19,17 @@ export function useTaskActions() {
     const reopen = (t: Task) => write.update('tasks', t.id, { status: 'todo', completed_at: null })
 
     async function complete(t: Task) {
-      const next = t.recurrence && !t.parent_id ? nextTaskOccurrence(t, timezone) : null
+      const next = t.recurrence && !t.parent_id ? nextTaskOccurrence(t, timezone, new Date(), qc.getQueryData<Task[]>(['table', 'tasks'])) : null
       const r = await write.complete(t.id, next)
       if (!r) return
-      const created = r.next
-      if (r.next_skipped) toast({ tone: 'error', message: 'Completed. The next occurrence was not added because one already exists for that date.' })
-      else toast({
+      let created = r.next
+      if (r.next_skipped) { // that date was taken: normal when the next one is already on the list, but a repeat must never just stop
+        const rows = await backend.list('tasks').catch(() => null)
+        if (!rows || rows.some(x => x.series_id === r.task.series_id && isOpen(x))) return toast({ message: 'Completed. The next one is already on your list.' })
+        const again = nextTaskOccurrence(r.task, timezone, new Date(), rows)
+        created = again && ((await write.insert('tasks', [{ ...Object.fromEntries(COPIED.map(k => [k, r.task[k]])), ...again }]))?.[0] ?? null)
+      }
+      toast({
         message: created ? `Completed. Next: ${created.due_date ?? created.due_at?.slice(0, 10) ?? 'scheduled'}` : 'Completed',
         action: { label: 'Undo', run: async () => {
           await write.update('tasks', t.id, { status: t.status === 'completed' ? 'todo' : t.status, completed_at: null }, { force: true })
@@ -57,5 +67,5 @@ export function useTaskActions() {
     }
 
     return { toggle, complete, reopen, remove }
-  }, [write, qc, timezone])
+  }, [write, backend, qc, timezone])
 }

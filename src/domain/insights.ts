@@ -1,7 +1,7 @@
 // Measurements with stated definitions. Each function documents its population, unit and missing-data rule,
 // and METRICS holds the same text for the UI. No composite scores and nothing inferred about focus, mood or effort.
-import { addDays, diffDays, localDate, zoned } from './dates'
-import { busySlots } from './plan'
+import { addDays, diffDays, localDate, weekday, zoned } from './dates'
+import { busySlots, windowFor } from './plan'
 import { dueDay, isOpen, isOverdue } from './tasks'
 import { expected } from './habits'
 import type { CalItem } from './calendar'
@@ -12,8 +12,8 @@ export const METRICS = {
   onTime: 'Of tasks whose deadline fell in the period and has passed: the share finished by the deadline. A date-only deadline ends at midnight. Unfinished ones count as late. Archived tasks and tasks without a deadline are left out.',
   accuracy: 'Tracked time divided by your estimate, for finished tasks that have both. The figure is the median, so one unusual task does not move it much. It needs at least 5 such tasks.',
   focus: 'Minutes from focus sessions you started and stopped. Work you did not track is not included, so this is a minimum.',
-  workload: 'Estimated minutes of open work due each day, against free minutes in your planning hours after classes and events. Tasks without an estimate use your default and are counted as assumptions.',
-  habits: 'Days logged divided by days planned in the period. Days before a habit started, and days still to come, are not counted.',
+  workload: 'Estimated minutes of open work due each day, against free minutes in your planning hours after classes and events. Overdue work counts on today, and today counts only the hours still ahead. Tasks without an estimate use your default and are counted as assumptions.',
+  habits: 'Planned days that were logged, divided by planned days in the period. For habits on fixed weekdays, a log on another day does not make up for a missed one. Days before a habit started, and days still to come, are not counted.',
   overdue: 'Open tasks past their deadline right now. Age is whole days since the deadline.',
 } as const
 
@@ -53,11 +53,12 @@ export function focusBy(sessions: FocusSession[], from: ISODate, to: ISODate, tz
 }
 
 export interface LoadDay { day: ISODate; demand: number; free: number; tasks: number; assumed: number }
-export function workload(tasks: Task[], items: CalItem[], from: ISODate, days: number, tz: string, s: { plan_start: number; plan_end: number; default_estimate: number }): LoadDay[] {
-  const win = { start: s.plan_start, end: s.plan_end }
+/** With `now`, today counts what is left of it: overdue work still to do, and only the hours still ahead. */
+export function workload(tasks: Task[], items: CalItem[], from: ISODate, days: number, tz: string, s: { plan_start: number; plan_end: number; default_estimate: number }, now?: Date): LoadDay[] {
+  const today = now && localDate(now, tz)
   return Array.from({ length: days }, (_, i) => {
-    const day = addDays(from, i)
-    const due = tasks.filter(t => top(t) && isOpen(t) && dueDay(t, tz) === day)
+    const day = addDays(from, i), win = now && day === today ? windowFor(day, now, tz, s) : { start: s.plan_start, end: s.plan_end }
+    const due = tasks.filter(t => top(t) && isOpen(t) && (dueDay(t, tz) === day || (!!now && day === today && isOverdue(t, now, tz))))
     const busy = busySlots(items.filter(x => x.kind !== 'block'), day, win).reduce((n, b) => n + b.end - b.start, 0)
     return { day, demand: due.reduce((n, t) => n + (t.estimate_min ?? s.default_estimate), 0), free: win.end - win.start - busy, tasks: due.length, assumed: due.filter(t => !t.estimate_min).length }
   })
@@ -75,7 +76,7 @@ export function habitAdherence(habits: Habit[], logs: HabitLog[], from: ISODate,
     if (h.archived) continue
     const n = expected(h, from, to < today ? to : today)
     planned += n
-    done += Math.min(n, new Set(logs.filter(l => l.habit_id === h.id && within(l.log_date, from, to)).map(l => l.log_date)).size)
+    done += Math.min(n, new Set(logs.filter(l => l.habit_id === h.id && within(l.log_date, from, to) && (!h.weekdays.length || h.weekdays.includes(weekday(l.log_date)))).map(l => l.log_date)).size)
   }
   return { done, planned, rate: planned ? done / planned : null }
 }

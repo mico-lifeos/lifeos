@@ -26,6 +26,7 @@ export function memoryBackend({ sample = false } = {}): Backend {
   const latency = () => (sample ? Promise.resolve() : new Promise(r => setTimeout(r, params.has('slow') ? 1200 : 60)))
   const store: DocStore = {
     async read(t) { return db.get(t)! },
+    async fresh(t, k) { return db.get(t)!.get(k) ?? null },
     async put(t, k, row) { db.get(t)!.set(k, structuredClone(row)); save() },
     async remove(t, k) { db.get(t)!.delete(k); save() },
   }
@@ -67,6 +68,7 @@ export function memoryBackend({ sample = false } = {}): Backend {
   }
   return {
     ...base,
+    appCode: { available: async () => params.has('connector'), create: async () => { await latency(); return 'demo0code'.repeat(7) } },
     // Synthetic connection requests: "claude", an impostor, and one already used.
     consent: {
       async details(id) {
