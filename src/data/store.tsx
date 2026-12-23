@@ -194,7 +194,8 @@ export function useWrite() {
 // ---------------------------------------------------------------- settings
 export const SETTINGS_DEFAULTS: UserSettings = {
   display_name: null, timezone: DEFAULT_TZ, week_start: 1, appearance: 'system', default_calendar_view: 'week', default_priority: 0,
-  review_ladder: [1, 3, 7, 14, 30], reminders_enabled: true, created_at: '', updated_at: '',
+  review_ladder: [1, 3, 7, 14, 30], reminders_enabled: true, plan_start: 480, plan_end: 1320, default_estimate: 45, today_layout: null,
+  assistant_auto: [], created_at: '', updated_at: '',
 }
 export function useSettings(): UserSettings & { exists: boolean } {
   const { data } = useTable('user_settings')

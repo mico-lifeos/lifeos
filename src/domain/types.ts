@@ -101,6 +101,7 @@ export interface Project extends Base {
   links: Link[]
   notes: string | null
   completed_at: ISOTime | null
+  goal_id: string | null
 }
 
 export interface Milestone extends Base {
@@ -160,6 +161,58 @@ export interface StudyTopic extends Base {
   next_review_on: ISODate | null
 }
 
+export const GOAL_AREAS = ['academics', 'career', 'health', 'finance', 'personal', 'skills'] as const
+export type GoalArea = (typeof GOAL_AREAS)[number]
+export type GoalStatus = 'active' | 'paused' | 'achieved' | 'dropped'
+export interface Goal extends Base {
+  title: string
+  why: string | null
+  area: GoalArea
+  status: GoalStatus
+  target_date: ISODate | null
+  /** Optional measure, e.g. 12 books. Without one, progress comes from linked projects. */
+  metric_unit: string | null
+  metric_target: number | null
+  metric_current: number | null
+  achieved_at: ISOTime | null
+  sort_order: number
+}
+
+export interface Habit extends Base {
+  name: string
+  goal_id: string | null
+  /** Fixed weekdays (0 = Sunday), or empty for "any N days a week". */
+  weekdays: number[]
+  /** Used when weekdays is empty. */
+  times_per_week: number
+  /** Optional quantity, e.g. km, pages. */
+  unit: string | null
+  color: Color
+  start_date: ISODate
+  archived: boolean
+  sort_order: number
+}
+export interface HabitLog extends Base { habit_id: string; log_date: ISODate; amount: number | null }
+
+/** Explicitly tracked work. ended_at null = running now (at most one). */
+export interface FocusSession extends Base {
+  task_id: string | null
+  subject_id: string | null
+  started_at: ISOTime
+  ended_at: ISOTime | null
+}
+
+/** Audit trail of changes made by Claude. `undo` holds what is needed to reverse them. */
+export interface Activity extends Base {
+  source: 'claude' | 'connector'
+  action: string
+  summary: string
+  undo: Record<string, unknown> | null
+  undone_at: ISOTime | null
+}
+
+export interface TodayLayout { order: string[]; hidden: string[] }
+
 export interface UserSettings {
   user_id?: string
   display_name: string | null
@@ -170,6 +223,14 @@ export interface UserSettings {
   default_priority: Priority
   review_ladder: number[]
   reminders_enabled: boolean
+  /** Planning window, minutes after local midnight. */
+  plan_start: number
+  plan_end: number
+  /** Assumed minutes for work without an estimate. Always shown as an assumption. */
+  default_estimate: number
+  today_layout: TodayLayout | null
+  /** Low-risk Claude actions the user allowed without asking each time. */
+  assistant_auto: string[]
   created_at: ISOTime
   updated_at: ISOTime
 }
@@ -187,6 +248,11 @@ export interface Tables {
   grading_categories: GradingCategory
   assessments: Assessment
   study_topics: StudyTopic
+  goals: Goal
+  habits: Habit
+  habit_logs: HabitLog
+  focus_sessions: FocusSession
+  activity: Activity
   user_settings: UserSettings
 }
 export type TableName = keyof Tables
@@ -195,12 +261,27 @@ export type TableName = keyof Tables
 export const KEY: { [T in TableName]: keyof Tables[T] & string } = {
   tasks: 'id', academic_requirements: 'task_id', events: 'id', inbox_items: 'id', projects: 'id', milestones: 'id',
   categories: 'id', terms: 'id', subjects: 'id', grading_categories: 'id', assessments: 'id', study_topics: 'id',
-  user_settings: 'user_id',
+  goals: 'id', habits: 'id', habit_logs: 'id', focus_sessions: 'id', activity: 'id', user_settings: 'user_id',
 }
 
 /** Insert order that satisfies foreign keys (export/import, restore). */
 export const TABLE_ORDER: TableName[] = ['user_settings', 'categories', 'terms', 'subjects', 'grading_categories',
-  'study_topics', 'projects', 'milestones', 'tasks', 'academic_requirements', 'assessments', 'events', 'inbox_items']
+  'study_topics', 'goals', 'projects', 'milestones', 'tasks', 'academic_requirements', 'assessments', 'events', 'inbox_items',
+  'habits', 'habit_logs', 'focus_sessions', 'activity']
+
+/** Foreign keys: [child table, column, parent table, on delete]. Mirrors the migrations; used by document stores and import checks. */
+export const FOREIGN_KEYS: [TableName, string, TableName, 'cascade' | 'null'][] = [
+  ['subjects', 'term_id', 'terms', 'null'], ['grading_categories', 'subject_id', 'subjects', 'cascade'],
+  ['study_topics', 'subject_id', 'subjects', 'cascade'], ['projects', 'category_id', 'categories', 'null'],
+  ['projects', 'subject_id', 'subjects', 'null'], ['projects', 'goal_id', 'goals', 'null'], ['milestones', 'project_id', 'projects', 'cascade'],
+  ['tasks', 'category_id', 'categories', 'null'], ['tasks', 'project_id', 'projects', 'null'], ['tasks', 'subject_id', 'subjects', 'null'],
+  ['tasks', 'topic_id', 'study_topics', 'null'], ['tasks', 'parent_id', 'tasks', 'cascade'],
+  ['academic_requirements', 'task_id', 'tasks', 'cascade'], ['assessments', 'subject_id', 'subjects', 'cascade'],
+  ['assessments', 'category_id', 'grading_categories', 'null'], ['assessments', 'task_id', 'tasks', 'null'],
+  ['events', 'category_id', 'categories', 'null'], ['events', 'subject_id', 'subjects', 'null'],
+  ['habits', 'goal_id', 'goals', 'null'], ['habit_logs', 'habit_id', 'habits', 'cascade'],
+  ['focus_sessions', 'task_id', 'tasks', 'null'], ['focus_sessions', 'subject_id', 'subjects', 'null'],
+]
 
 export const PRIORITY_LABEL: Record<Priority, string> = { 4: 'Urgent', 3: 'High', 2: 'Medium', 1: 'Low', 0: 'No priority' }
 export const STATUS_LABEL: Record<TaskStatus, string> = {

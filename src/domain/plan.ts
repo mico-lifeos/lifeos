@@ -1,0 +1,136 @@
+// Capacity and day planning. Deterministic: fixed commitments never move, proposals never overlap them,
+// every proposal says why it is there, and nothing is saved until the user accepts it.
+import { localDate, localMinutes, zoned } from './dates'
+import { compareTasks, dueDay, isOpen, isOverdue } from './tasks'
+import type { CalItem } from './calendar'
+import type { ISODate, Task } from './types'
+
+export interface Slot { start: number; end: number } // minutes after local midnight of the planned day
+export interface PlanSettings { plan_start: number; plan_end: number; default_estimate: number }
+
+/** Merged busy time on a day, clipped to a window. Deadlines and finished items take no time. */
+export function busySlots(items: CalItem[], day: ISODate, win: Slot): Slot[] {
+  const raw = items.filter(i => !i.allDay && i.kind !== 'deadline' && !i.done && i.startMin !== undefined && i.endMin !== undefined)
+    .map(i => { const shift = (Date.parse(day) - Date.parse(i.date)) / 60_000; return { start: i.startMin! - shift, end: i.endMin! - shift } }) // items that began the day before
+    .map(s => ({ start: Math.max(win.start, s.start), end: Math.min(win.end, s.end) }))
+    .filter(s => s.end > s.start).sort((a, b) => a.start - b.start)
+  const out: Slot[] = []
+  for (const s of raw) { const last = out.at(-1); if (last && s.start <= last.end) last.end = Math.max(last.end, s.end); else out.push({ ...s }) }
+  return out
+}
+
+export function freeSlots(busy: Slot[], win: Slot): Slot[] {
+  const out: Slot[] = []
+  let at = win.start
+  for (const b of busy) { if (b.start > at) out.push({ start: at, end: b.start }); at = Math.max(at, b.end) }
+  if (win.end > at) out.push({ start: at, end: win.end })
+  return out
+}
+const total = (s: Slot[]) => s.reduce((n, x) => n + x.end - x.start, 0)
+
+/** The part of the planning window that is still ahead. */
+export function windowFor(day: ISODate, now: Date, tz: string, s: PlanSettings): Slot {
+  const today = localDate(now, tz)
+  if (day < today) return { start: s.plan_end, end: s.plan_end }
+  if (day > today) return { start: s.plan_start, end: s.plan_end }
+  const next = Math.ceil(localMinutes(now, tz) / 5) * 5
+  return { start: Math.min(s.plan_end, Math.max(s.plan_start, next)), end: s.plan_end }
+}
+
+/** Open top-level work that belongs to a day: chosen priorities, due that day, and (today only) overdue. */
+export function workFor(tasks: Task[], day: ISODate, now: Date, tz: string): Task[] {
+  const isToday = day === localDate(now, tz)
+  return tasks.filter(t => !t.parent_id && isOpen(t) && t.status !== 'waiting' &&
+    (t.focus_date === day || dueDay(t, tz) === day || (isToday && isOverdue(t, now, tz))))
+    .sort((a, b) => Number(b.focus_date === day) - Number(a.focus_date === day) || compareTasks(now, tz)(a, b))
+}
+const hasBlock = (t: Task, day: ISODate, now: Date, tz: string) =>
+  !!t.scheduled_start && !!t.scheduled_end && localDate(t.scheduled_start, tz) === day && new Date(t.scheduled_end) > now
+
+export interface DayLoad {
+  free: number         // unscheduled minutes left in the window
+  committed: number    // classes, events, exams
+  planned: number      // task blocks already on the calendar
+  demand: number       // minutes of today's work that has no block yet
+  assumed: number      // how many of those tasks have no estimate (default minutes used)
+  over: number         // demand that does not fit
+}
+export function dayLoad(tasks: Task[], items: CalItem[], day: ISODate, now: Date, tz: string, s: PlanSettings, factor = 1): DayLoad {
+  const win = windowFor(day, now, tz, s)
+  const committed = total(busySlots(items.filter(i => i.kind !== 'block'), day, win))
+  const all = total(busySlots(items, day, win))
+  const free = win.end - win.start - all
+  const open = workFor(tasks, day, now, tz).filter(t => !hasBlock(t, day, now, tz))
+  const demand = open.reduce((n, t) => n + needed(t, s.default_estimate, factor), 0)
+  return { free, committed, planned: all - committed, demand, assumed: open.filter(t => !t.estimate_min).length, over: Math.max(0, demand - free) }
+}
+const needed = (t: Task, fallback: number, factor: number) => Math.max(5, Math.round(((t.estimate_min ?? fallback) * (t.estimate_min ? factor : 1)) / 5) * 5)
+
+export interface Proposal { task: Task; start: string; end: string; minutes: number; assumed: boolean; partial: number | null; why: string }
+export interface DayPlan { blocks: Proposal[]; unplaced: { task: Task; why: string }[] }
+
+const MIN_BLOCK = 25
+/** Places today's unscheduled work into free time, most important first, earliest slot that fits, with a short break between blocks. */
+export function planDay(o: { tasks: Task[]; items: CalItem[]; day: ISODate; now: Date; tz: string; settings: PlanSettings; factor?: number; gap?: number }): DayPlan {
+  const { tasks, items, day, now, tz, settings, factor = 1, gap = 10 } = o
+  let slots = freeSlots(busySlots(items, day, windowFor(day, now, tz, settings)), windowFor(day, now, tz, settings))
+  const plan: DayPlan = { blocks: [], unplaced: [] }
+  for (const t of workFor(tasks, day, now, tz)) {
+    if (hasBlock(t, day, now, tz)) continue
+    const want = needed(t, settings.default_estimate, factor)
+    // A timed deadline later that day caps when the work must end.
+    const dueSameDay = t.due_at && localDate(t.due_at, tz) === day && new Date(t.due_at) > now
+    const cap = dueSameDay ? localMinutes(t.due_at!, tz) : 1440
+    const room = (s: Slot) => Math.min(s.end, cap) - s.start
+    let slot = slots.find(s => room(s) >= want), len = want
+    if (!slot) { // no slot is long enough: start in the longest one rather than leaving the day empty
+      slot = [...slots].sort((a, b) => room(b) - room(a))[0]
+      len = slot ? Math.floor(room(slot) / 5) * 5 : 0
+      if (!slot || len < MIN_BLOCK) {
+        plan.unplaced.push({ task: t, why: !slots.some(s => s.end - s.start >= MIN_BLOCK) ? 'No free time left in your planning hours' : dueSameDay ? 'No free time before it is due' : `Needs ${want} min; no gap that long is left` })
+        continue
+      }
+    }
+    const start = slot.start, end = start + len
+    plan.blocks.push({ task: t, start: at(day, start, tz), end: at(day, end, tz), minutes: len, assumed: !t.estimate_min, partial: len < want ? want : null, why: reasons(t, day, now, tz)[0] ?? 'Next in your order' })
+    slots = slots.flatMap(s => (s === slot ? [{ start: end + gap, end: s.end }] : [s])).filter(s => s.end - s.start >= 5)
+  }
+  plan.blocks.sort((a, b) => a.start.localeCompare(b.start))
+  return plan
+}
+const at = (day: ISODate, m: number, tz: string) => zoned(day, `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`, tz)
+
+/** Plain facts that explain a task's position, strongest first. */
+export function reasons(t: Task, day: ISODate, now: Date, tz: string): string[] {
+  const out: string[] = []
+  const due = dueDay(t, tz)
+  if (isOverdue(t, now, tz)) { const n = due ? Math.round((Date.parse(localDate(now, tz)) - Date.parse(due)) / 86_400_000) : 0; out.push(n > 0 ? `Overdue by ${n} day${n === 1 ? '' : 's'}` : 'Overdue since earlier today') }
+  if (t.focus_date === day) out.push('One of your priorities')
+  if (!isOverdue(t, now, tz) && due === day) out.push('Due today')
+  else if (due && due > day) { const n = Math.round((Date.parse(due) - Date.parse(day)) / 86_400_000); out.push(n === 1 ? 'Due tomorrow' : `Due in ${n} days`) }
+  if (t.priority >= 3) out.push(t.priority === 4 ? 'Marked urgent' : 'High priority')
+  if (t.status === 'in_progress') out.push('Already started')
+  return out
+}
+
+/**
+ * The single next thing to do. Today's work first, then the soonest deadlines.
+ * When a commitment is close, work that fits the gap comes before work that does not.
+ */
+export function nextAction(tasks: Task[], items: CalItem[], now: Date, tz: string): { task: Task; why: string[]; gap: number | null } | null {
+  const day = localDate(now, tz)
+  const nowMin = localMinutes(now, tz)
+  const next = busySlots(items.filter(i => i.kind !== 'block'), day, { start: nowMin, end: 1440 })[0]
+  const gap = next ? next.start - nowMin : null
+  const current = tasks.find(t => isOpen(t) && t.scheduled_start && t.scheduled_end && new Date(t.scheduled_start) <= now && new Date(t.scheduled_end) > now)
+  if (current) return { task: current, why: ['Planned for now', ...reasons(current, day, now, tz)], gap }
+  const today = workFor(tasks, day, now, tz)
+  const rest = tasks.filter(t => !t.parent_id && isOpen(t) && t.status !== 'waiting' && !today.includes(t)).sort(compareTasks(now, tz))
+  const pool = [...today, ...rest]
+  if (!pool.length) return null
+  const fits = (t: Task) => gap === null || gap <= 0 || !t.estimate_min || t.estimate_min <= gap
+  const pick = pool.slice(0, Math.max(today.length, 3)).find(fits) ?? pool[0]
+  const why = reasons(pick, day, now, tz)
+  if (gap !== null && gap > 0 && pick.estimate_min && pick.estimate_min <= gap) why.push(`Fits the ${gap} min before your next commitment`)
+  return { task: pick, why: why.length ? why : ['Top of your list'], gap }
+}

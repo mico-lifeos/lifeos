@@ -26,7 +26,9 @@ const stamps = { created_at: ts.optional(), updated_at: ts.optional() }
 export const SCHEMAS = {
   user_settings: z.object({ display_name: nul(text(80)), timezone: text(64), week_start: z.union([z.literal(0), z.literal(1), z.literal(6)]),
     appearance: z.enum(['system', 'light', 'dark']), default_calendar_view: z.enum(['day', 'week', 'month', 'agenda']), default_priority: prio,
-    review_ladder: z.array(z.number().int().min(1).max(3650)).min(1).max(12), reminders_enabled: z.boolean(), ...stamps }),
+    review_ladder: z.array(z.number().int().min(1).max(3650)).min(1).max(12), reminders_enabled: z.boolean(),
+    plan_start: z.number().int().min(0).max(1439).default(480), plan_end: z.number().int().min(1).max(1440).default(1320), default_estimate: z.number().int().min(5).max(600).default(45),
+    today_layout: nul(z.object({ order: z.array(text(40)).max(40), hidden: z.array(text(40)).max(40) })), assistant_auto: z.array(text(40)).max(20).default([]), ...stamps }),
   categories: z.object({ id: uuid, name: text(60).min(1), color, sort_order: z.number(), ...stamps }),
   terms: z.object({ id: uuid, name: text(80).min(1), school_year: nul(text(20)), start_date: nul(date), end_date: nul(date), is_current: z.boolean(), ...stamps }),
   subjects: z.object({ id: uuid, term_id: nul(uuid), code: nul(text(30)), name: text(120).min(1), professor: nul(text(120)), units: nul(z.number().min(0).max(30)),
@@ -37,7 +39,7 @@ export const SCHEMAS = {
     step: z.number().int().min(0), last_reviewed_on: nul(date), next_review_on: nul(date), ...stamps }),
   projects: z.object({ id: uuid, name: text(120).min(1), description: nul(text(5000)), objective: nul(text(1000)), category_id: nul(uuid), subject_id: nul(uuid),
     status: z.enum(['planned', 'active', 'on_hold', 'completed', 'archived']), priority: prio, deadline: nul(date), links: z.array(link).max(50),
-    notes: nul(text(20000)), completed_at: nul(ts), ...stamps }),
+    notes: nul(text(20000)), completed_at: nul(ts), goal_id: nul(uuid), ...stamps }),
   milestones: z.object({ id: uuid, project_id: uuid, title: text(200).min(1), due_date: nul(date), completed_at: nul(ts), sort_order: z.number(), ...stamps }),
   tasks: z.object({ id: uuid, kind: z.enum(['task', 'requirement', 'study']), title: text(300).min(1), notes: nul(text(20000)),
     status: z.enum(['inbox', 'todo', 'in_progress', 'waiting', 'completed', 'archived']), priority: prio, category_id: nul(uuid), project_id: nul(uuid),
@@ -53,6 +55,14 @@ export const SCHEMAS = {
     recurrence: nul(recurrence), exdates: z.array(date).max(1000), external_source: nul(z.literal('google')), external_id: nul(text(500)), external_etag: nul(text(500)), ...stamps }),
   inbox_items: z.object({ id: uuid, kind: z.enum(['note', 'task', 'idea', 'url', 'academic', 'project', 'reminder']), content: text(10000).min(1),
     url: nul(text(2000)), processed_at: nul(ts), outcome: nul(z.enum(['task', 'event', 'project', 'requirement', 'archived'])), ...stamps }),
+  goals: z.object({ id: uuid, title: text(200).min(1), why: nul(text(2000)), area: z.enum(['academics', 'career', 'health', 'finance', 'personal', 'skills']),
+    status: z.enum(['active', 'paused', 'achieved', 'dropped']), target_date: nul(date), metric_unit: nul(text(30)), metric_target: nul(z.number().positive()),
+    metric_current: nul(z.number()), achieved_at: nul(ts), sort_order: z.number(), ...stamps }),
+  habits: z.object({ id: uuid, name: text(120).min(1), goal_id: nul(uuid), weekdays: z.array(z.number().int().min(0).max(6)).max(7), times_per_week: z.number().int().min(1).max(7),
+    unit: nul(text(30)), color, start_date: date, archived: z.boolean(), sort_order: z.number(), ...stamps }),
+  habit_logs: z.object({ id: uuid, habit_id: uuid, log_date: date, amount: nul(z.number()), ...stamps }),
+  focus_sessions: z.object({ id: uuid, task_id: nul(uuid), subject_id: nul(uuid), started_at: ts, ended_at: nul(ts), ...stamps }),
+  activity: z.object({ id: uuid, source: z.enum(['claude', 'connector']), action: text(60), summary: text(2000), undo: nul(z.record(z.string(), z.unknown())), undone_at: nul(ts), ...stamps }),
 } satisfies Record<TableName, z.ZodType>
 
 // Cross-field rules mirrored from the database CHECK constraints. A row that would be rejected by the database is
