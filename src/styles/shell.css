@@ -52,6 +52,7 @@
 .hits-go { columns: 3; column-gap: 28px; } .hits-go li { break-inside: avoid; }
 @media (hover: hover) and (pointer: fine) { .hits li[role='option']:hover:not([aria-selected='true']), .hits li button:hover { background: var(--up); } }
 
+[data-host='claude'] .bar { padding-right: 66px; } /* Claude puts its comment button in this corner */
 body:has(.bar-sheet) .toasts { bottom: auto; top: calc(var(--top-h) + 12px); }
 
 /* a task beside the page */
