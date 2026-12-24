@@ -17,7 +17,7 @@
 .dayline-road { position: relative; flex: 1; height: 8px; background: var(--road-2); }
 .dayline-road i { position: absolute; inset-block: 0; background: var(--on); min-width: 2px; } .dayline-road i.work { background: none; box-shadow: inset 0 0 0 1.5px var(--on); }
 .dayline-road b { position: absolute; inset-block: -6px; width: 3px; background: var(--now); }
-.dayline-text { font: 500 1rem/1 var(--fig); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dayline-text { max-width: 60%; font: 500 1rem/1.2 var(--fig); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .local { display: flex; gap: 2px; padding: 0 calc(var(--gut) - 13px); border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
 .local a { display: flex; align-items: center; gap: 7px; min-height: var(--hit); padding: 0 13px; text-decoration: none; color: var(--ink-2); font-weight: 500; white-space: nowrap; }

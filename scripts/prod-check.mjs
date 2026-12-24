@@ -26,9 +26,9 @@ for (const t of Object.values(files)) for (const m of t.matchAll(/(?:\.\/|\/life
 let fontOk = 0, chunkOk = 0
 for (const u of more) { if (files[u.split('/').pop()]) continue; const r = await get(u); files[u.split('/').pop()] = r.text; if (r.status === 200) u.endsWith('.woff2') ? fontOk++ : chunkOk++; else check(`asset 200: ${u}`, false) }
 check('lazy chunks served', chunkOk >= 5, `${chunkOk}`)
-check('Geist font files served', fontOk >= 1, `${fontOk}`)
+check('font files served', fontOk >= 1, `${fontOk}`)
 const sw = await get(new URL('sw.js', BASE).href); files['sw.js'] = sw.text
-check('service worker 200 and stamped', sw.status === 200 && !sw.text.includes('__BUILD_ID__'), sw.text.match(/0\.1\.0-[a-z0-9]+/)?.[0] ?? '')
+check('service worker 200 and stamped', sw.status === 200 && !sw.text.includes('__BUILD_ID__'), sw.text.match(/\d+\.\d+\.\d+-[a-z0-9]+/)?.[0] ?? '')
 const man = await get(new URL('manifest.webmanifest', BASE).href)
 const mj = JSON.parse(man.text)
 check('manifest 200, Road colours', man.status === 200 && mj.theme_color === '#dcdfdd' && mj.background_color === '#dcdfdd')
@@ -44,7 +44,7 @@ const url = `https://${PROD_REF}.supabase.co`
 const key = bundle.match(/sb_publishable_[A-Za-z0-9_-]{10,}/)?.[0]
 check('publishable key present in bundle (expected, public)', !!key)
 const H = { apikey: key, Authorization: `Bearer ${key}` }
-for (const t of ['tasks', 'events', 'subjects', 'user_settings', 'inbox_items']) {
+for (const t of ['tasks', 'events', 'subjects', 'user_settings', 'inbox_items', 'notes', 'money_entries', 'money_budgets']) {
   const r = await get(`${url}/rest/v1/${t}?select=user_id&limit=1`, { headers: H }) // user_id exists on every table
   check(`anon read refused: ${t}`, r.status === 401 || r.status === 403 || (r.status === 200 && r.text === '[]') ? r.status !== 200 : false, `${r.status}`)
 }

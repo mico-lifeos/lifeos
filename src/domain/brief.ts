@@ -17,6 +17,8 @@ export interface Brief {
 }
 
 const clause = (s: string) => s[0].toLowerCase() + s.slice(1)
+/** A very long title would bury the fact; the full one is in the list below. */
+const cut = (s: string) => (s.length > 64 ? `${s.slice(0, 62).trimEnd()}…` : s)
 const about = (t: Task, s: PlanSettings) => (t.estimate_min ? minutesLabel(t.estimate_min) : `about ${minutesLabel(s.default_estimate)}, assumed`)
 
 export function brief({ tasks, items, now, tz, settings, load, tomorrow }: {
@@ -33,27 +35,27 @@ export function brief({ tasks, items, now, tz, settings, load, tomorrow }: {
 
   if (current) {
     const free = next ? Math.max(0, Math.round((+new Date(next.start!) - +new Date(current.end!)) / 60_000)) : null
-    return { mark: `Until ${formatTime(current.end!, tz)}`, rest: `: ${current.title}.`, task: null, why: [],
-      line: next ? (free ? `Then ${minutesLabel(free)} free before ${next.title}.` : `${next.title} follows straight after.`) : task ? `Then nothing fixed. “${task.title}” is first on your list.` : 'Nothing fixed after that.' }
+    return { mark: `Until ${formatTime(current.end!, tz)}`, rest: `: ${cut(current.title)}.`, task: null, why: [],
+      line: next ? (free ? `Then ${minutesLabel(free)} free before ${cut(next.title)}.` : `${cut(next.title)} follows straight after.`) : task ? `Then nothing fixed. “${cut(task.title)}” is first on your list.` : 'Nothing fixed after that.' }
   }
   const block = timed.find(i => i.kind === 'block' && +new Date(i.start!) <= ms && +new Date(i.end!) > ms)
-  if (block) return { mark: `Until ${formatTime(block.end!, tz)}`, rest: `: ${block.title}.`, task, why, line: next ? `${next.title} starts at ${formatTime(next.start!, tz)}.` : 'Nothing fixed after that.' }
+  if (block) return { mark: `Until ${formatTime(block.end!, tz)}`, rest: `: ${cut(block.title)}.`, task, why, line: next ? `${cut(next.title)} starts at ${formatTime(next.start!, tz)}.` : 'Nothing fixed after that.' }
 
   if (at >= settings.plan_end) {
-    const first = tomorrow?.start && `Tomorrow starts with ${tomorrow.title} at ${formatTime(tomorrow.start, tz)}.`
+    const first = tomorrow?.start && `Tomorrow starts with ${cut(tomorrow.title)} at ${formatTime(tomorrow.start, tz)}.`
     return { mark: 'Today is over', rest: ' by your planning hours.', task: null, why: [], line: first || 'Nothing fixed is set for tomorrow.' }
   }
   const gap = next ? Math.round((+new Date(next.start!) - ms) / 60_000) : null
-  const head = next ? { mark: minutesLabel(gap!), rest: ` until ${next.title}.` } : timed.some(i => i.kind !== 'block') ? { mark: 'Nothing fixed', rest: ' is left today.' } : { mark: 'Nothing is fixed', rest: ' today.' }
+  const head = next ? { mark: minutesLabel(gap!), rest: ` until ${cut(next.title)}.` } : timed.some(i => i.kind !== 'block') ? { mark: 'Nothing fixed', rest: ' is left today.' } : { mark: 'Nothing is fixed', rest: ' today.' }
   if (!task) return { ...head, task: null, why: [], line: 'Your list for today is empty.' }
 
   const minutes = task.estimate_min ?? settings.default_estimate
   const reason = reasons(task, today, now, tz)[0]
   const facts = [reason && clause(reason), about(task, settings)].filter(Boolean).join(', ')
-  const line = gap !== null && minutes > gap ? `“${task.title}” is first on your list, but needs more than that: ${facts}.`
-    : gap !== null ? `“${task.title}” fits before it: ${facts}.`
-    : load.over > 0 ? `“${task.title}” is first: ${facts}. The list is ${minutesLabel(load.over)} longer than the time left.`
-    : `“${task.title}” is first: ${facts}.`
+  const line = gap !== null && minutes > gap ? `“${cut(task.title)}” is first on your list, but needs more than that: ${facts}.`
+    : gap !== null ? `“${cut(task.title)}” fits before it: ${facts}.`
+    : load.over > 0 ? `“${cut(task.title)}” is first: ${facts}. The list is ${minutesLabel(load.over)} longer than the time left.`
+    : `“${cut(task.title)}” is first: ${facts}.`
   return { ...head, task, why, line }
 }
 
