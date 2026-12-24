@@ -100,10 +100,10 @@ export default function Settings() {
                 <li>Your records are stored in this artifact’s private database, on Claude’s servers under your account. Its rules let only you, the owner, read or change them, even if the page were shared.</li>
                 <li>Deleting the artifact deletes these records. Keep a backup.</li>
                 <li>This is separate from the LifeOS website. Move records between them with a JSON backup: import skips what is already there.</li>
-                <li>This device keeps display preferences, the calendars you picked and text you typed into the add bar but did not send.</li>
+                <li>This device keeps display preferences, the calendars you picked and text you typed that is not saved yet.</li>
               </> : <><li>Your records are stored in your private database and protected by row-level security. Only the one authorized account can read or change them.</li>
               <li>Public registration is disabled on the server. The app code is public; your data is not.</li>
-              <li>This device keeps only display preferences (theme, appearance, motion, density) and, for the current tab, text you typed into the add bar but did not send. Your records are not stored offline.</li>
+              <li>This device keeps only display preferences (theme, appearance, motion, density) and, for the current tab, text you typed that is not saved yet. Your records are not stored offline.</li>
               <li>Signing out clears all cached records from this browser tab.</li></>}
               <li>Exports contain your personal data. Store them privately.</li>
             </ul>
