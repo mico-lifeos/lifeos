@@ -114,7 +114,7 @@ export default function Tasks() {
 
       <section className="card">
         {list.length === 0 ? (
-          <Empty title={view === 'open' ? 'No open tasks match' : `No ${view} tasks`}>{filter.query || active ? 'Try clearing the search or a filter.' : undefined}</Empty>
+          <Empty title={view === 'open' ? (filter.query || active ? 'No open tasks match' : 'Nothing open') : `No ${view} tasks`}>{filter.query || active ? 'Try clearing the search or a filter.' : undefined}</Empty>
         ) : groups.map(([title, items]) => (
           <div key={title || 'all'}>
             {title && <h2 className="group-title">{title}<span className="fig">{items.length}</span></h2>}

@@ -44,7 +44,7 @@ export function brief({ tasks, items, now, tz, settings, load, tomorrow }: {
     return { mark: 'Today is over', rest: ' by your planning hours.', task: null, why: [], line: first || 'Nothing fixed is set for tomorrow.' }
   }
   const gap = next ? Math.round((+new Date(next.start!) - ms) / 60_000) : null
-  const head = next ? { mark: minutesLabel(gap!), rest: ` until ${next.title}.` } : { mark: 'Nothing fixed', rest: ' is left today.' }
+  const head = next ? { mark: minutesLabel(gap!), rest: ` until ${next.title}.` } : timed.some(i => i.kind !== 'block') ? { mark: 'Nothing fixed', rest: ' is left today.' } : { mark: 'Nothing is fixed', rest: ' today.' }
   if (!task) return { ...head, task: null, why: [], line: 'Your list for today is empty.' }
 
   const minutes = task.estimate_min ?? settings.default_estimate

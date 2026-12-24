@@ -111,7 +111,7 @@ function SignIn() {
         <button type="button" className="btn btn-ghost" onClick={() => { setMode(mode === 'signin' ? 'reset' : 'signin'); setError(''); setSent(false) }}>
           {mode === 'signin' ? 'Forgot password?' : 'Back to sign in'}
         </button>
-        <p className="small muted" style={{ textAlign: 'center' }}>Private app. Registration is closed.</p>
+        <p className="small muted">Private app. Registration is closed.</p>
       </form>
     </main>
   )

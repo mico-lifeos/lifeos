@@ -95,7 +95,7 @@ export default function Academics() {
 
       {!term ? (
         <div className="card"><Empty title="No academic term yet" action={<button className="btn btn-primary" onClick={() => setTermsOpen(true)}>Add a term</button>}>
-          Add your current semester, then its subjects, class schedule and grading rules.</Empty></div>
+          Give the semester its dates. Then paste your registration form, and every subject and class is added at once.</Empty></div>
       ) : <>
         <div className="tiles subjects">
           {subjects.map(s => {
