@@ -1,0 +1,74 @@
+// The sentence at the top of Now, built only from facts on the page. Every clause has a rule and a test; nothing is generated text.
+import { formatDate, formatTime, localDate, localMinutes, minutesLabel, relativeDay } from './dates'
+import type { CalItem } from './calendar'
+import { nextAction, reasons, type DayLoad, type PlanSettings } from './plan'
+import type { ISODate, Task } from './types'
+
+export interface Brief {
+  /** The fact that matters most now, shown marked. */
+  mark: string
+  /** The rest of the sentence. */
+  rest: string
+  /** What the free time is enough for, or how the day adds up. */
+  line: string
+  /** The task `line` speaks about. */
+  task: Task | null
+  why: string[]
+}
+
+const clause = (s: string) => s[0].toLowerCase() + s.slice(1)
+const about = (t: Task, s: PlanSettings) => (t.estimate_min ? minutesLabel(t.estimate_min) : `about ${minutesLabel(s.default_estimate)}, assumed`)
+
+export function brief({ tasks, items, now, tz, settings, load, tomorrow }: {
+  tasks: Task[]; items: CalItem[]; now: Date; tz: string; settings: PlanSettings; load: DayLoad
+  /** First fixed item of the next day, for the evening. */
+  tomorrow?: CalItem
+}): Brief {
+  const today = localDate(now, tz), at = localMinutes(now, tz), ms = +now
+  const timed = items.filter(i => !i.allDay && i.start && i.end && !i.done && !i.free && i.kind !== 'deadline').sort((a, b) => a.start!.localeCompare(b.start!))
+  const current = timed.find(i => +new Date(i.start!) <= ms && +new Date(i.end!) > ms && i.kind !== 'block')
+  const next = timed.find(i => +new Date(i.start!) > ms && i.kind !== 'block' && localDate(i.start!, tz) === today)
+  const pick = nextAction(tasks, items, now, tz)
+  const task = pick?.task ?? null, why = pick?.why ?? []
+
+  if (current) {
+    const free = next ? Math.max(0, Math.round((+new Date(next.start!) - +new Date(current.end!)) / 60_000)) : null
+    return { mark: `Until ${formatTime(current.end!, tz)}`, rest: `: ${current.title}.`, task: null, why: [],
+      line: next ? (free ? `Then ${minutesLabel(free)} free before ${next.title}.` : `${next.title} follows straight after.`) : task ? `Then nothing fixed. “${task.title}” is first on your list.` : 'Nothing fixed after that.' }
+  }
+  const block = timed.find(i => i.kind === 'block' && +new Date(i.start!) <= ms && +new Date(i.end!) > ms)
+  if (block) return { mark: `Until ${formatTime(block.end!, tz)}`, rest: `: ${block.title}.`, task, why, line: next ? `${next.title} starts at ${formatTime(next.start!, tz)}.` : 'Nothing fixed after that.' }
+
+  if (at >= settings.plan_end) {
+    const first = tomorrow?.start && `Tomorrow starts with ${tomorrow.title} at ${formatTime(tomorrow.start, tz)}.`
+    return { mark: 'Today is over', rest: ' by your planning hours.', task: null, why: [], line: first || 'Nothing fixed is set for tomorrow.' }
+  }
+  const gap = next ? Math.round((+new Date(next.start!) - ms) / 60_000) : null
+  const head = next ? { mark: minutesLabel(gap!), rest: ` until ${next.title}.` } : { mark: 'Nothing fixed', rest: ' is left today.' }
+  if (!task) return { ...head, task: null, why: [], line: 'Your list for today is empty.' }
+
+  const minutes = task.estimate_min ?? settings.default_estimate
+  const reason = reasons(task, today, now, tz)[0]
+  const facts = [reason && clause(reason), about(task, settings)].filter(Boolean).join(', ')
+  const line = gap !== null && minutes > gap ? `“${task.title}” is first on your list, but needs more than that: ${facts}.`
+    : gap !== null ? `“${task.title}” fits before it: ${facts}.`
+    : load.over > 0 ? `“${task.title}” is first: ${facts}. The list is ${minutesLabel(load.over)} longer than the time left.`
+    : `“${task.title}” is first: ${facts}.`
+  return { ...head, task, why, line }
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
+const dayName = (d: ISODate, today: ISODate) => (relativeDay(d, today) === 'Today' || relativeDay(d, today) === 'Tomorrow' ? relativeDay(d, today) : formatDate(d, { weekday: 'long', month: 'short', day: 'numeric' }))
+
+/** The sentence at the top of Ahead. `moved` = moves being previewed. */
+export function loadSentence(lines: { day: ISODate; total: number; capacity: number; over: number }[], today: ISODate, moved: number | null): { mark: string; rest: string } {
+  const full = lines.filter(l => l.over > 0), worst = [...full].sort((a, b) => b.over - a.over || a.day.localeCompare(b.day))[0]
+  if (moved !== null) {
+    if (!moved) return { mark: 'No move', rest: ' would help: the days around it are full, or the work is due.' }
+    return worst ? { mark: plural(moved, 'task'), rest: ` would move. ${dayName(worst.day, today)} would still be ${minutesLabel(worst.over)} over.` }
+      : { mark: plural(moved, 'task'), rest: ` would move, and every day would fit.` }
+  }
+  if (!worst) return { mark: 'Every day fits', rest: lines.some(l => l.total) ? ` in these ${lines.length} days.` : ': no work has a day yet.' }
+  const has = worst.capacity ? `room for ${minutesLabel(worst.capacity)}` : 'no room left'
+  return { mark: dayName(worst.day, today), rest: ` has ${minutesLabel(worst.total)} of work and ${has}.${full.length > 1 ? ` ${plural(full.length - 1, 'other day')} ${full.length === 2 ? 'is' : 'are'} over too.` : ''}` }
+}

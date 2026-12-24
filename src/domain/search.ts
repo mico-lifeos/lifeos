@@ -1,12 +1,12 @@
 // One search over everything, plus pages and commands. Every word must match; matches at the start of the title, then of a word, rank first.
 import { formatDate, relativeDay } from './dates'
 import { dueDay, isOpen } from './tasks'
-import type { CalendarEvent, Goal, InboxItem, ISODate, Project, StudyTopic, Subject, Task } from './types'
+import type { CalendarEvent, Goal, InboxItem, ISODate, Note, Project, StudyTopic, Subject, Task } from './types'
 
-export type HitKind = 'command' | 'page' | 'task' | 'event' | 'project' | 'subject' | 'goal' | 'topic' | 'inbox'
+export type HitKind = 'command' | 'page' | 'task' | 'event' | 'project' | 'subject' | 'goal' | 'topic' | 'inbox' | 'note'
 export interface Hit { kind: HitKind; id: string; title: string; sub?: string; faded?: boolean; score: number }
 export interface SearchData {
-  tasks: Task[]; events: CalendarEvent[]; projects: Project[]; subjects: Subject[]; goals: Goal[]; study_topics: StudyTopic[]; inbox_items: InboxItem[]
+  tasks: Task[]; events: CalendarEvent[]; projects: Project[]; subjects: Subject[]; goals: Goal[]; study_topics: StudyTopic[]; inbox_items: InboxItem[]; notes: Note[]
 }
 const plain = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
 
@@ -45,5 +45,6 @@ export function search(query: string, d: SearchData, fixed: { kind: 'command' | 
   for (const g of d.goals) add('goal', g.id, g.title, 'Goal', g.why ?? '', g.status !== 'active')
   for (const t of d.study_topics) add('topic', t.subject_id, t.title, `Study topic · ${code(t.subject_id)}`, '')
   for (const i of d.inbox_items) add('inbox', i.id, i.content.split('\n')[0].slice(0, 120), 'Inbox', i.content, !!i.processed_at)
+  for (const n of d.notes) add('note', n.id, n.title, ['Note', code(n.subject_id) || d.projects.find(p => p.id === n.project_id)?.name].filter(Boolean).join(' · '), n.body ?? '')
   return out.sort((a, b) => b.score - a.score).slice(0, limit)
 }

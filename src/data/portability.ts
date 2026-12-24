@@ -7,7 +7,7 @@ import { FOREIGN_KEYS, KEY, TABLE_ORDER, type CalendarEvent, type TableName, typ
 import type { Backend, Damaged } from './backend'
 
 export const FORMAT = 'lifeos-export'
-export const VERSION = 2 // 2 adds goals, habits, habit_logs, focus_sessions and activity; version 1 files still import
+export const VERSION = 3 // 2 adds goals, habits, habit_logs, focus_sessions and activity; 3 adds notes, money_entries and money_budgets. Older files still import
 
 const uuid = z.uuid()
 const date = z.string().refine(isISODate, 'invalid date')
@@ -15,6 +15,8 @@ const ts = z.iso.datetime({ offset: true })
 const nul = <T extends z.ZodType>(t: T) => t.nullable().optional().default(null as never)
 const text = (max: number) => z.string().max(max)
 const prio = z.number().int().min(0).max(4)
+/** Centavos at most, as the database column stores it: a longer fraction would come back changed. */
+const money = z.number().positive().max(9_999_999_999.99).refine(n => Math.abs(n * 100 - Math.round(n * 100)) < 1e-4, 'more than two decimals')
 const color = z.enum(['gray', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'indigo', 'purple', 'pink'])
 const link = z.object({ label: text(80).optional(), url: z.url({ protocol: /^(https?|mailto)$/ }) })
 const recurrence = z.object({
@@ -28,7 +30,8 @@ export const SCHEMAS = {
     appearance: z.enum(['system', 'light', 'dark']), default_calendar_view: z.enum(['day', 'week', 'month', 'agenda']), default_priority: prio,
     review_ladder: z.array(z.number().int().min(1).max(3650)).min(1).max(12), reminders_enabled: z.boolean(),
     plan_start: z.number().int().min(0).max(1439).default(480), plan_end: z.number().int().min(1).max(1440).default(1320), default_estimate: z.number().int().min(5).max(600).default(45),
-    today_layout: nul(z.object({ order: z.array(text(40)).max(40), hidden: z.array(text(40)).max(40) })), assistant_auto: z.array(text(40)).max(20).default([]), ...stamps }),
+    today_layout: nul(z.object({ order: z.array(text(40)).max(40), hidden: z.array(text(40)).max(40) })), assistant_auto: z.array(text(40)).max(20).default([]),
+    currency: z.string().regex(/^[A-Z]{3}$/).default('PHP'), daily_limit: z.number().int().min(30).max(960).default(300), ...stamps }),
   categories: z.object({ id: uuid, name: text(60).min(1), color, sort_order: z.number(), ...stamps }),
   terms: z.object({ id: uuid, name: text(80).min(1), school_year: nul(text(20)), start_date: nul(date), end_date: nul(date), is_current: z.boolean(), ...stamps }),
   subjects: z.object({ id: uuid, term_id: nul(uuid), code: nul(text(30)), name: text(120).min(1), professor: nul(text(120)), units: nul(z.number().min(0).max(30)),
@@ -63,6 +66,9 @@ export const SCHEMAS = {
   habit_logs: z.object({ id: uuid, habit_id: uuid, log_date: date, amount: nul(z.number()), ...stamps }),
   focus_sessions: z.object({ id: uuid, task_id: nul(uuid), subject_id: nul(uuid), started_at: ts, ended_at: nul(ts), ...stamps }),
   activity: z.object({ id: uuid, source: z.enum(['claude', 'connector']), action: text(60), summary: text(2000), undo: nul(z.record(z.string(), z.unknown())), undone_at: nul(ts), ...stamps }),
+  notes: z.object({ id: uuid, title: text(200).min(1), body: nul(text(20000)), subject_id: nul(uuid), project_id: nul(uuid), pinned: z.boolean(), ...stamps }),
+  money_entries: z.object({ id: uuid, entry_date: date, kind: z.enum(['expense', 'income']), amount: money, category: text(60).min(1), note: nul(text(300)), ...stamps }),
+  money_budgets: z.object({ id: uuid, category: text(60).min(1), monthly_limit: money, ...stamps }),
 } satisfies Record<TableName, z.ZodType>
 
 // Cross-field rules mirrored from the database CHECK constraints. A row that would be rejected by the database is
@@ -133,7 +139,7 @@ export function differences(here: Rows, there: Rows): Difference[] {
       const [x, y] = [a, b].map(r => (r ? SCHEMAS[t].safeParse(r).data as Record<string, unknown> | undefined : undefined))
       if (!b || !x || !y) continue
       const fields = Object.keys(x).filter(k => k !== 'created_at' && k !== 'updated_at' && JSON.stringify(plain(x[k])) !== JSON.stringify(plain(y[k])))
-      if (fields.length) out.push({ table: t, key: b[KEY[t]] as string, title: String(a.title ?? a.name ?? a.content ?? a.log_date ?? (t === 'user_settings' ? 'Preferences' : t.replaceAll('_', ' '))), fields, here: x, there: y })
+      if (fields.length) out.push({ table: t, key: b[KEY[t]] as string, title: String(a.title ?? a.name ?? a.content ?? a.log_date ?? a.category ?? (t === 'user_settings' ? 'Preferences' : t.replaceAll('_', ' '))), fields, here: x, there: y })
     }
   }
   return out
@@ -190,6 +196,10 @@ export function planImport(raw: string, existing: Partial<Record<TableName, Reco
     if (t === 'habit_logs') { // unique (habit_id, log_date)
       const seen = new Set(mode === 'merge' ? (existing.habit_logs ?? []).map(r => `${r.habit_id}|${r.log_date}`) : [])
       for (let k = 0; k < ok.length; k++) { const sig = `${ok[k].habit_id}|${ok[k].log_date}`; if (seen.has(sig)) { ok.splice(k--, 1); dup++ } seen.add(sig) }
+    }
+    if (t === 'money_budgets') { // unique (category)
+      const seen = new Set(mode === 'merge' ? (existing.money_budgets ?? []).map(r => r.category) : [])
+      for (let k = 0; k < ok.length; k++) { const c = ok[k].category; if (seen.has(c)) { ok.splice(k--, 1); dup++ } seen.add(c) }
     }
     if (t === 'focus_sessions') for (let k = ok.length - 1; k >= 0; k--) if (!ok[k].ended_at) { ok.splice(k, 1); invalid++; if (errors.length < 20) errors.push('A focus session that was still running is not imported.') }
     rows[t] = ok

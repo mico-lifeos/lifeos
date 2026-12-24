@@ -114,13 +114,13 @@ describe('measurements', () => {
 
 describe('Today cards, search and connected calendars', () => {
   it('keeps an old arrangement working when cards are added or removed', () => {
-    const l = resolveLayout({ order: ['due', 'retired-card', 'next', 'due'], hidden: ['done', 'nope'] })
-    expect(l.order.slice(0, 4)).toEqual(['due', 'upcoming', 'schedule', 'habits']); expect(new Set(l.order).size).toBe(11); expect([...l.hidden]).toEqual(['done'])
-    expect(moveCard(resolveLayout(null).order, 'priorities', -1).slice(0, 2)).toEqual(['priorities', 'next'])
-    expect(moveCard(resolveLayout(null).order, 'next', -1)).toEqual(resolveLayout(null).order)
+    const l = resolveLayout({ order: ['habits', 'retired-card', 'work', 'habits'], hidden: ['done', 'nope'] })
+    expect(l.order).toEqual(['habits', 'inbox', 'projects', 'work', 'reviews', 'done', 'upcoming']); expect([...l.hidden]).toEqual(['done'])
+    expect(moveCard(resolveLayout(null).order, 'reviews', -1).slice(0, 2)).toEqual(['reviews', 'work'])
+    expect(moveCard(resolveLayout(null).order, 'work', -1)).toEqual(resolveLayout(null).order)
   })
   it('needs every word, ignores accents, and puts open work first', () => {
-    const data = { tasks: [T('1', { title: 'Beam sketch', status: 'completed', completed_at: '2026-12-01T00:00:00Z' }), T('2', { title: 'Señal beam report' })], events: [], projects: [], subjects: [], goals: [], study_topics: [], inbox_items: [] }
+    const data = { tasks: [T('1', { title: 'Beam sketch', status: 'completed', completed_at: '2026-12-01T00:00:00Z' }), T('2', { title: 'Señal beam report' })], events: [], projects: [], subjects: [], goals: [], study_topics: [], inbox_items: [], notes: [] }
     expect(search('beam', data, [], tz, d0).map(h => h.id)).toEqual(['2', '1']); expect(search('senal beam', data, [], tz, d0).map(h => h.id)).toEqual(['2']); expect(search('beam zzz', data, [], tz, d0)).toEqual([])
   })
   it('reads Google events: exclusive all-day ends, free time, and nothing unusable', () => {

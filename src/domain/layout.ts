@@ -1,9 +1,9 @@
-// Order and visibility of the Today cards. Unknown ids are dropped and new cards appear in their default place, so an old saved layout keeps working.
+// Order and visibility of the sections below the road on Now. Unknown ids are dropped and new sections appear in their default place, so an old saved layout keeps working.
 import type { TodayLayout } from './types'
 
 export const TODAY_CARDS = {
-  next: ['Next up', 'main'], priorities: ['Today’s priorities', 'main'], overdue: ['Overdue', 'main'], due: ['Due today', 'main'], upcoming: ['Upcoming deadlines', 'main'],
-  schedule: ['Schedule', 'side'], habits: ['Habits', 'side'], reviews: ['Reviews due', 'side'], exams: ['Upcoming exams', 'side'], projects: ['Project next actions', 'side'], done: ['Done today', 'side'],
+  work: ['For today', 'main'], reviews: ['Reviews due', 'main'], done: ['Done today', 'main'],
+  upcoming: ['Deadlines', 'side'], habits: ['Habits', 'side'], inbox: ['Inbox', 'side'], projects: ['Projects without a next step', 'side'],
 } as const
 export type CardId = keyof typeof TODAY_CARDS
 const ALL = Object.keys(TODAY_CARDS) as CardId[]

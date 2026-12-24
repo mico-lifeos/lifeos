@@ -1,147 +1,49 @@
-// Theme registry. Each theme defines a small set of base colours per scheme; tokens.css derives every
-// surface, border, glow, gradient and state from them, so adding a theme means adding one entry here
-// (contrast is enforced for every theme x scheme by themes.test.ts).
+// Theme registry. A theme is the ground, the road and the colours that carry meaning; styles/base.css uses nothing else, so a new
+// theme is one entry here. Contrast is enforced for every theme and scheme by themes.test.ts.
 export type Scheme = 'dark' | 'light'
 
 export interface ThemeBase {
-  bg: string; bg2: string            // canvas (top -> bottom gradient)
-  surface: string; surface2: string  // opaque base / elevated surfaces
-  ink: string; ink2: string; ink3: string
-  tint: string                       // neutral hue for lines, controls, hovers
-  primary: string                    // brand light: atmosphere, glow, rings, charts
-  secondary: string                  // depth: second atmosphere layer, selected-state blend
-  glint: string                      // highlight: now marker, chart start, reflections
-  ambient: string                    // third, directional atmosphere light (e.g. Aurora's warm edge)
-  accent: string                     // text/icon accent, >= 4.5:1 on surfaces
-  fill1: string; fill2: string       // primary action gradient
-  onFill: string                     // text on the action gradient
-  atmo: [number, number, number, number] // atmosphere strength (% alpha) for primary, secondary, ambient, glint
+  bg: string; up: string             // ground, and a raised or selected surface
+  ink: string; ink2: string          // text, and quieter text
+  line: string                       // rules between things
+  road: string; road2: string        // the band that shows time, and its hour lines
+  on: string; on2: string            // text on the road
+  bar: string; onBar: string; onBar2: string // the command bar
+  now: string; onNow: string         // the present moment and what is chosen; always a fill with dark text
+  over: string                       // too much, late, or lost
+  go: string                         // room, and the limit line
 }
-
 export interface Theme { id: ThemeId; name: string; mood: string; dark: ThemeBase; light: ThemeBase }
 
-export const THEME_IDS = ['aurora', 'glacier', 'nebula', 'emerald', 'eclipse', 'ember', 'obsidian'] as const
+export const THEME_IDS = ['road', 'plain', 'guide'] as const
 export type ThemeId = typeof THEME_IDS[number]
 
 export const THEMES: Record<ThemeId, Theme> = {
-  aurora: {
-    id: 'aurora', name: 'Aurora', mood: 'Signature midnight blue with violet depth and a warm edge',
-    dark: {
-      bg: '#05070d', bg2: '#080d19', surface: '#101725', surface2: '#151e30',
-      ink: '#f3f5fa', ink2: '#a8b2c7', ink3: '#8b97ae', tint: '#94aadc',
-      primary: '#5085ff', secondary: '#8b5cf6', glint: '#50c8ff', ambient: '#f5a86a',
-      accent: '#7ea6ff', fill1: '#3a67e8', fill2: '#5a55ec', onFill: '#ffffff', atmo: [30, 26, 13, 10],
-    },
-    light: {
-      bg: '#eef1f8', bg2: '#e6eaf5', surface: '#ffffff', surface2: '#f6f8fc',
-      ink: '#0e1424', ink2: '#3c4559', ink3: '#5a6478', tint: '#0e1424',
-      primary: '#5085ff', secondary: '#8b5cf6', glint: '#50c8ff', ambient: '#f5a86a',
-      accent: '#2f5bd8', fill1: '#3a67e8', fill2: '#5a55ec', onFill: '#ffffff', atmo: [22, 16, 16, 12],
-    },
+  road: {
+    id: 'road', name: 'Road', mood: 'Concrete by day, asphalt by night, yellow for now',
+    light: { bg: '#dcdfdd', up: '#ebedeb', ink: '#191c1d', ink2: '#474e4f', line: '#b3bab6', road: '#2a2e30', road2: '#43494b', on: '#f1f2ee', on2: '#b9c0be', bar: '#191c1d', onBar: '#f1f2ee', onBar2: '#a9b1af', now: '#ffc51f', onNow: '#191c1d', over: '#a81f18', go: '#005c42' },
+    dark: { bg: '#1a1d1e', up: '#262b2c', ink: '#ecede8', ink2: '#a9b1b0', line: '#3d4344', road: '#0c0e0f', road2: '#2c3132', on: '#ecede8', on2: '#a9b1b0', bar: '#2c3233', onBar: '#ecede8', onBar2: '#b4bcba', now: '#ffc51f', onNow: '#191c1d', over: '#ff8474', go: '#54c79c' },
   },
-  glacier: {
-    id: 'glacier', name: 'Glacier', mood: 'Cool oceanic clarity, ice cyan and sapphire',
-    dark: {
-      bg: '#030b14', bg2: '#05162a', surface: '#0c1928', surface2: '#112236',
-      ink: '#eef8ff', ink2: '#a3bccf', ink3: '#86a0b5', tint: '#8fc2e0',
-      primary: '#38bdf8', secondary: '#2563eb', glint: '#a5f3fc', ambient: '#22d3ee',
-      accent: '#7dd3fc', fill1: '#0277b6', fill2: '#1d4ed8', onFill: '#ffffff', atmo: [24, 30, 12, 9],
-    },
-    light: {
-      bg: '#edf5fa', bg2: '#e1eef7', surface: '#ffffff', surface2: '#f3f9fc',
-      ink: '#071827', ink2: '#2c4457', ink3: '#4c6478', tint: '#071827',
-      primary: '#38bdf8', secondary: '#2563eb', glint: '#a5f3fc', ambient: '#93c5fd',
-      accent: '#0369a1', fill1: '#0277b6', fill2: '#1d4ed8', onFill: '#ffffff', atmo: [22, 12, 18, 18],
-    },
+  plain: {
+    id: 'plain', name: 'Plain', mood: 'White or black with the strongest contrast',
+    light: { bg: '#ffffff', up: '#f0f0f0', ink: '#000000', ink2: '#3a3a3a', line: '#b8b8b8', road: '#000000', road2: '#3d3d3d', on: '#ffffff', on2: '#cfcfcf', bar: '#000000', onBar: '#ffffff', onBar2: '#c4c4c4', now: '#ffd23d', onNow: '#000000', over: '#a30000', go: '#005230' },
+    dark: { bg: '#000000', up: '#1c1c1c', ink: '#ffffff', ink2: '#c9c9c9', line: '#4a4a4a', road: '#141414', road2: '#3a3a3a', on: '#ffffff', on2: '#c9c9c9', bar: '#262626', onBar: '#ffffff', onBar2: '#cccccc', now: '#ffd23d', onNow: '#000000', over: '#ff9a8c', go: '#6fe0b0' },
   },
-  nebula: {
-    id: 'nebula', name: 'Nebula', mood: 'Cosmic violet atmosphere, near-black and luminous',
-    dark: {
-      bg: '#090611', bg2: '#130b24', surface: '#151022', surface2: '#1d1630',
-      ink: '#f6f2fd', ink2: '#b9aecf', ink3: '#9d92b5', tint: '#b8a3e6',
-      primary: '#8b5cf6', secondary: '#6d28d9', glint: '#c4b5fd', ambient: '#c026d3',
-      accent: '#c4b5fd', fill1: '#7c3aed', fill2: '#5b21b6', onFill: '#ffffff', atmo: [36, 34, 12, 12],
-    },
-    light: {
-      bg: '#f3f0fb', bg2: '#ebe5f8', surface: '#ffffff', surface2: '#f8f6fd',
-      ink: '#150d26', ink2: '#3e3456', ink3: '#5e5476', tint: '#150d26',
-      primary: '#8b5cf6', secondary: '#6d28d9', glint: '#c4b5fd', ambient: '#f0abfc',
-      accent: '#6d28d9', fill1: '#7c3aed', fill2: '#5b21b6', onFill: '#ffffff', atmo: [22, 12, 16, 20],
-    },
-  },
-  emerald: {
-    id: 'emerald', name: 'Emerald', mood: 'Calm forest glass with restrained green light',
-    dark: {
-      bg: '#050e0b', bg2: '#071812', surface: '#10201b', surface2: '#152a23',
-      ink: '#effaf5', ink2: '#a8c4b8', ink3: '#8aa89b', tint: '#9ad6bd',
-      primary: '#10b981', secondary: '#059669', glint: '#a7f3d0', ambient: '#84cc16',
-      accent: '#6ee7b7', fill1: '#34d399', fill2: '#0ea371', onFill: '#03140d', atmo: [22, 20, 8, 8],
-    },
-    light: {
-      bg: '#eef6f2', bg2: '#e3f0e9', surface: '#ffffff', surface2: '#f4faf7',
-      ink: '#06170f', ink2: '#2c4a3d', ink3: '#4b6a5c', tint: '#06170f',
-      primary: '#10b981', secondary: '#059669', glint: '#a7f3d0', ambient: '#bef264',
-      accent: '#047857', fill1: '#34d399', fill2: '#0ea371', onFill: '#03140d', atmo: [18, 10, 14, 18],
-    },
-  },
-  eclipse: {
-    id: 'eclipse', name: 'Eclipse', mood: 'Blackened burgundy with controlled magenta light',
-    dark: {
-      bg: '#100710', bg2: '#1a0a19', surface: '#1c111f', surface2: '#26172a',
-      ink: '#fcf2fb', ink2: '#cbb1c9', ink3: '#ae94ad', tint: '#e2a6dd',
-      primary: '#d946ef', secondary: '#ec4899', glint: '#f0abfc', ambient: '#7c3aed',
-      accent: '#f0abfc', fill1: '#b62ac9', fill2: '#be185d', onFill: '#ffffff', atmo: [24, 20, 22, 8],
-    },
-    light: {
-      bg: '#faf0f8', bg2: '#f5e6f2', surface: '#ffffff', surface2: '#fcf6fb',
-      ink: '#220a20', ink2: '#4f3049', ink3: '#6e4f68', tint: '#220a20',
-      primary: '#d946ef', secondary: '#ec4899', glint: '#f0abfc', ambient: '#c4b5fd',
-      accent: '#a21caf', fill1: '#b62ac9', fill2: '#be185d', onFill: '#ffffff', atmo: [16, 12, 16, 16],
-    },
-  },
-  ember: {
-    id: 'ember', name: 'Ember', mood: 'Warm bronze darkness with concentrated amber light',
-    dark: {
-      bg: '#100b08', bg2: '#1a110b', surface: '#201711', surface2: '#2a1f17',
-      ink: '#fcf6ef', ink2: '#cbb9a7', ink3: '#ad9a87', tint: '#e2bc94',
-      primary: '#f59e0b', secondary: '#ea580c', glint: '#fde68a', ambient: '#b45309',
-      accent: '#fcd34d', fill1: '#fbbf24', fill2: '#f07a1a', onFill: '#1c0d02', atmo: [20, 22, 18, 7],
-    },
-    light: {
-      bg: '#faf5ef', bg2: '#f5ecdf', surface: '#ffffff', surface2: '#fcf8f3',
-      ink: '#1f1206', ink2: '#4d3a28', ink3: '#6c5744', tint: '#1f1206',
-      primary: '#f59e0b', secondary: '#ea580c', glint: '#fde68a', ambient: '#fdba74',
-      accent: '#9a4a06', fill1: '#fbbf24', fill2: '#f07a1a', onFill: '#1c0d02', atmo: [18, 12, 18, 22],
-    },
-  },
-  obsidian: {
-    id: 'obsidian', name: 'Obsidian', mood: 'Understated graphite with platinum reflections',
-    dark: {
-      bg: '#080809', bg2: '#0d0d0f', surface: '#141416', surface2: '#1b1b1e',
-      ink: '#f4f4f5', ink2: '#b4b4bb', ink3: '#94949c', tint: '#c8c8d0',
-      primary: '#d4d4d8', secondary: '#71717a', glint: '#f4f4f5', ambient: '#a1a1aa',
-      accent: '#e4e4e7', fill1: '#f4f4f5', fill2: '#a1a1aa', onFill: '#0b0b0c', atmo: [9, 12, 6, 5],
-    },
-    light: {
-      bg: '#f2f2f3', bg2: '#e9e9eb', surface: '#ffffff', surface2: '#f7f7f8',
-      ink: '#0b0b0c', ink2: '#3f3f46', ink3: '#5c5c66', tint: '#0b0b0c',
-      primary: '#a1a1aa', secondary: '#71717a', glint: '#e4e4e7', ambient: '#d4d4d8',
-      accent: '#3f3f46', fill1: '#3f3f46', fill2: '#18181b', onFill: '#ffffff', atmo: [14, 10, 14, 12],
-    },
+  guide: {
+    id: 'guide', name: 'Guide sign', mood: 'Expressway green with white lettering',
+    light: { bg: '#e3eae5', up: '#f1f5f2', ink: '#0c2219', ink2: '#3c5247', line: '#b2c2b8', road: '#0a4a33', road2: '#2a6a51', on: '#ffffff', on2: '#c4dbd0', bar: '#0a3525', onBar: '#ffffff', onBar2: '#b7cfc4', now: '#ffc51f', onNow: '#0c2219', over: '#a3201a', go: '#00563b' },
+    dark: { bg: '#0b231a', up: '#15332a', ink: '#eef5f1', ink2: '#abc4b8', line: '#2f5143', road: '#06150f', road2: '#234236', on: '#eef5f1', on2: '#abc4b8', bar: '#1c4236', onBar: '#eef5f1', onBar2: '#bcd2c8', now: '#ffc51f', onNow: '#0c2219', over: '#ff9c8e', go: '#6cd6ac' },
   },
 }
-
 export const isThemeId = (v: unknown): v is ThemeId => typeof v === 'string' && (THEME_IDS as readonly string[]).includes(v)
 
-const VARS: [keyof Omit<ThemeBase, 'atmo'>, string][] = [
-  ['bg', '--bg'], ['bg2', '--bg-2'], ['surface', '--surface'], ['surface2', '--surface-2'], ['ink', '--ink'], ['ink2', '--ink-2'], ['ink3', '--ink-3'],
-  ['tint', '--tint'], ['primary', '--primary'], ['secondary', '--secondary'], ['glint', '--glint'], ['ambient', '--ambient'], ['accent', '--accent'],
-  ['fill1', '--fill-1'], ['fill2', '--fill-2'], ['onFill', '--accent-ink'],
-]
-/** CSS custom properties for a theme in a scheme (set on <html>, or on a preview element with class "theme-scope"). */
-export function themeVars(id: ThemeId, scheme: Scheme): Record<string, string> {
-  const b = THEMES[id][scheme]
-  const out: Record<string, string> = Object.fromEntries(VARS.map(([k, v]) => [v, b[k]]))
-  b.atmo.forEach((n, i) => { out[`--atmo-${i + 1}`] = `${n}%` })
-  return out
+/** Colours for subjects, projects and habits. They stand beside a name, never alone. */
+export const HUES: Record<Scheme, Record<string, string>> = {
+  light: { red: '#a6261f', orange: '#8f4409', yellow: '#6f5200', green: '#0b5e41', teal: '#0a5c66', blue: '#1b569a', indigo: '#4043a8', purple: '#643a90', pink: '#94265f', gray: '#4a5152' },
+  dark: { red: '#ff9080', orange: '#f0a56a', yellow: '#e3bd4a', green: '#66cfa4', teal: '#62c8d3', blue: '#86bbf4', indigo: '#aeb0ff', purple: '#c9a8ee', pink: '#f39ac4', gray: '#abb3b2' },
 }
+
+const kebab = (k: string) => `--${k.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`).replace(/(\d)/, '-$1')}`
+/** CSS custom properties for a theme in a scheme (set on <html>, or on a preview). */
+export const themeVars = (id: ThemeId, scheme: Scheme): Record<string, string> =>
+  Object.fromEntries([...Object.entries(THEMES[id][scheme]), ...Object.entries(HUES[scheme])].map(([k, v]) => [kebab(k), v]))

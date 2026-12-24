@@ -1,4 +1,4 @@
-// Task and event editors, opened from anywhere via openTask()/openEvent().
+// Task and event forms. openTask(id) shows a saved task in the side panel (TaskPanel); the full form is for new tasks and the rarer fields.
 import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { Play, Plus, Trash2 } from 'lucide-react'
 import type { CalItem } from '../domain/calendar'
@@ -23,10 +23,16 @@ type Open =
 let current: Open = null
 const subs = new Set<() => void>()
 const set = (o: Open) => { current = o; subs.forEach(s => s()) }
-export const openTask = (id?: string, defaults?: Partial<Task> & { requirement_type?: RequirementType }) => set({ type: 'task', id, defaults })
+let panel: string | null = null
+const setPanel = (id: string | null) => { panel = id; subs.forEach(s => s()) }
+export const closePanel = () => setPanel(null)
+export const usePanel = () => useSyncExternalStore(cb => { subs.add(cb); return () => subs.delete(cb) }, () => panel)
+export const openTask = (id?: string, defaults?: Partial<Task> & { requirement_type?: RequirementType }) => (id ? setPanel(id) : set({ type: 'task', defaults }))
+export const editTask = (id: string) => set({ type: 'task', id })
 export const openEvent = (id?: string, defaults?: Partial<CalendarEvent>, occurrence?: string) => set({ type: 'event', id, defaults, occurrence })
 
 export const openExternal = (item: CalItem) => set({ type: 'external', item })
+export function openItem(i: CalItem) { if (i.source === 'external') openExternal(i); else if (i.source === 'task') openTask(i.sourceId); else openEvent(i.sourceId, undefined, i.occurrence) }
 
 export function EditorHost() {
   const o = useSyncExternalStore(cb => { subs.add(cb); return () => subs.delete(cb) }, () => current)

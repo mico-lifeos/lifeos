@@ -101,7 +101,25 @@ export const CONTRACT: Check[] = [
     await b.remove('focus_sessions', [s.id])
     await b.remove('habits', [h.id])
   } },
+  { name: 'keeps notes when their subject goes, exact amounts, and one limit per category', async run(b) {
+    const s = id(), n = id()
+    await b.insert('subjects', [{ id: s, name: 'Subject' }])
+    await b.insert('notes', [{ id: n, title: 'Formula', body: 'M = wL^2/8', subject_id: s }])
+    await b.remove('subjects', [s])
+    const kept = (await b.list('notes')).find(x => x.id === n)
+    same([kept?.subject_id ?? null, kept?.body], [null, 'M = wL^2/8'], 'the note stays')
+    const [m] = await b.insert('money_entries', [{ entry_date: '2026-12-02', amount: 149.5, category: 'Food' }])
+    same([m.amount, m.kind], [149.5, 'expense'], 'amounts are numbers and exact')
+    await fails(b.insert('money_entries', [{ entry_date: '2026-12-02', amount: -1, category: 'Food' }]), 'a negative amount')
+    const [l] = await b.insert('money_budgets', [{ category: 'Food', monthly_limit: 3000 }])
+    await fails(b.insert('money_budgets', [{ category: 'Food', monthly_limit: 5000 }]), 'a second limit for a category')
+    await b.remove('money_budgets', [l.id])
+    await b.remove('money_entries', [m.id])
+    await b.remove('notes', [n])
+  } },
   { name: 'exports, wipes and restores everything with the same ids', async run(b) {
+    await b.insert('money_budgets', [{ category: 'Transport', monthly_limit: 1200.25 }])
+    await b.insert('notes', [{ title: 'Kept', pinned: true }])
     await b.insert('events', [{ title: 'Class', kind: 'class', start_at: '2026-12-21T00:00:00.000Z', end_at: '2026-12-21T01:00:00.000Z', recurrence: { freq: 'weekly', interval: 1, byWeekday: [1] } }])
     const file = JSON.stringify(await exportAll(b))
     const now: Record<string, Record<string, unknown>[]> = {}

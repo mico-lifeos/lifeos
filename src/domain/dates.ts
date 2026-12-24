@@ -77,4 +77,8 @@ export function relativeDay(d: ISODate, todayDate: ISODate) {
   return formatDate(d, sameYear ? { weekday: 'short', month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
+/** “Fri 25”. */
+export const dayLabel = (d: ISODate) => `${formatDate(d, { weekday: 'short' })} ${Number(d.slice(8))}`
+/** Keeps “6 h 30 min” on one line in a headline. */
+export const glue = (s: string) => s.replace(/(\d|h) (?=h\b|min\b|\d+ min\b)/g, '$1\u00a0')
 export const minutesLabel = (m: number) => (m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`)

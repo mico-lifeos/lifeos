@@ -211,6 +211,13 @@ export interface Activity extends Base {
   undone_at: ISOTime | null
 }
 
+/** Plain-text knowledge: a formula, a decision, how something is done. Can belong to a subject or a project. */
+export interface Note extends Base { title: string; body: string | null; subject_id: string | null; project_id: string | null; pinned: boolean }
+
+/** Money is only what the user types in: no accounts, no balances, no bank data. */
+export interface MoneyEntry extends Base { entry_date: ISODate; kind: 'expense' | 'income'; amount: number; category: string; note: string | null }
+export interface MoneyBudget extends Base { category: string; monthly_limit: number }
+
 export interface TodayLayout { order: string[]; hidden: string[] }
 
 export interface UserSettings {
@@ -231,6 +238,10 @@ export interface UserSettings {
   today_layout: TodayLayout | null
   /** Low-risk Claude actions the user allowed without asking each time. */
   assistant_auto: string[]
+  /** ISO 4217 code used to show amounts. */
+  currency: string
+  /** Minutes of planned work that make a full day. Load above it is shown as over. */
+  daily_limit: number
   created_at: ISOTime
   updated_at: ISOTime
 }
@@ -253,6 +264,9 @@ export interface Tables {
   habit_logs: HabitLog
   focus_sessions: FocusSession
   activity: Activity
+  notes: Note
+  money_entries: MoneyEntry
+  money_budgets: MoneyBudget
   user_settings: UserSettings
 }
 export type TableName = keyof Tables
@@ -261,13 +275,13 @@ export type TableName = keyof Tables
 export const KEY: { [T in TableName]: keyof Tables[T] & string } = {
   tasks: 'id', academic_requirements: 'task_id', events: 'id', inbox_items: 'id', projects: 'id', milestones: 'id',
   categories: 'id', terms: 'id', subjects: 'id', grading_categories: 'id', assessments: 'id', study_topics: 'id',
-  goals: 'id', habits: 'id', habit_logs: 'id', focus_sessions: 'id', activity: 'id', user_settings: 'user_id',
+  goals: 'id', habits: 'id', habit_logs: 'id', focus_sessions: 'id', activity: 'id', notes: 'id', money_entries: 'id', money_budgets: 'id', user_settings: 'user_id',
 }
 
 /** Insert order that satisfies foreign keys (export/import, restore). */
 export const TABLE_ORDER: TableName[] = ['user_settings', 'categories', 'terms', 'subjects', 'grading_categories',
   'study_topics', 'goals', 'projects', 'milestones', 'tasks', 'academic_requirements', 'assessments', 'events', 'inbox_items',
-  'habits', 'habit_logs', 'focus_sessions', 'activity']
+  'habits', 'habit_logs', 'focus_sessions', 'activity', 'notes', 'money_entries', 'money_budgets']
 
 /** Foreign keys: [child table, column, parent table, on delete]. Mirrors the migrations; used by document stores and import checks. */
 export const FOREIGN_KEYS: [TableName, string, TableName, 'cascade' | 'null'][] = [
@@ -281,6 +295,7 @@ export const FOREIGN_KEYS: [TableName, string, TableName, 'cascade' | 'null'][] 
   ['events', 'category_id', 'categories', 'null'], ['events', 'subject_id', 'subjects', 'null'],
   ['habits', 'goal_id', 'goals', 'null'], ['habit_logs', 'habit_id', 'habits', 'cascade'],
   ['focus_sessions', 'task_id', 'tasks', 'null'], ['focus_sessions', 'subject_id', 'subjects', 'null'],
+  ['notes', 'subject_id', 'subjects', 'null'], ['notes', 'project_id', 'projects', 'null'],
 ]
 
 export const PRIORITY_LABEL: Record<Priority, string> = { 4: 'Urgent', 3: 'High', 2: 'Medium', 1: 'Low', 0: 'No priority' }

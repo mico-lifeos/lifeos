@@ -1,39 +1,42 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import {
-  CalendarDays, ChartNoAxesColumn, ClipboardCheck, Ellipsis, FolderKanban, GraduationCap, Inbox, ListTodo, LogOut, PanelLeft, Plus, Search as SearchIcon, Settings as SettingsIcon, Sparkles, Sun, Target, WifiOff,
-} from 'lucide-react'
+import { Plus, Settings as SettingsIcon, WifiOff } from 'lucide-react'
 import { href, navigate, useRoute } from './router'
-import { setSidebarCollapsed, sidebarCollapsed } from './prefs'
+import { DayLine } from './DayLine'
 import { useSignOut } from './Auth'
 import { useReminders } from './reminders'
 import { useBackend, useOnline, useSyncStatus, useTable } from '../data/store'
 import { session, usePlatform } from '../platform'
 import { Toaster } from '../ui/toast'
-import { Boundary, Dialog, Loading } from '../ui/ui'
-import { QuickCapture } from '../features/QuickCapture'
+import { Boundary, Loading } from '../ui/ui'
+import { WIDE, useMedia } from '../ui/useMedia'
+import { Bar, CaptureSheet, type PaletteEntry } from '../features/Capture'
 import { EditorHost, openEvent, openTask } from '../features/editors'
 import { FocusBar, useFocus } from '../features/Focus'
-import { SearchPalette, type PaletteEntry } from '../features/Search'
-import Today from '../views/Today'
-import Tasks from '../views/Tasks'
-// Less-frequent pages load on demand to keep the first load small, and are fetched once the first page is idle: they then open at once,
+import { TaskPanel } from '../features/TaskPanel'
+import Now from '../views/Now'
+// Other pages load on demand to keep the first load small, and are fetched once the first page is idle: they then open at once,
 // also offline (the service worker keeps them) and after a release has replaced the files on the server.
 const PAGES = {
+  ahead: () => import('../views/Ahead'), areas: () => import('../views/Areas'), money: () => import('../views/Money'), notes: () => import('../views/Notes'), tasks: () => import('../views/Tasks'),
   calendar: () => import('../views/Calendar'), inbox: () => import('../views/Inbox'), projects: () => import('../views/Projects'), academics: () => import('../views/Academics'),
   review: () => import('../views/Review'), settings: () => import('../views/Settings'), goals: () => import('../views/Goals'), insights: () => import('../views/Insights'), claude: () => import('../views/Claude'),
 }
+const Ahead = lazy(PAGES.ahead), Areas = lazy(PAGES.areas), Money = lazy(PAGES.money), Notes = lazy(PAGES.notes), Tasks = lazy(PAGES.tasks)
 const Calendar = lazy(PAGES.calendar), InboxView = lazy(PAGES.inbox), Review = lazy(PAGES.review), Settings = lazy(PAGES.settings), Goals = lazy(PAGES.goals), Insights = lazy(PAGES.insights), Claude = lazy(PAGES.claude)
 const Projects = lazy(PAGES.projects), ProjectDetail = lazy(() => PAGES.projects().then(m => ({ default: m.ProjectDetail })))
 const Academics = lazy(PAGES.academics), SubjectDetail = lazy(() => PAGES.academics().then(m => ({ default: m.SubjectDetail })))
 
-const NAV = [
-  ['today', 'Today', Sun], ['tasks', 'Tasks', ListTodo], ['calendar', 'Calendar', CalendarDays], ['inbox', 'Inbox', Inbox],
-  ['academics', 'Academics', GraduationCap], ['projects', 'Projects', FolderKanban], ['goals', 'Goals and habits', Target],
-  ['review', 'Weekly review', ClipboardCheck], ['insights', 'Insights', ChartNoAxesColumn], ['claude', 'Ask Claude', Sparkles],
-] as const
-
-const TITLES: Record<string, string> = { today: 'Today', tasks: 'Tasks', calendar: 'Calendar', inbox: 'Inbox', projects: 'Projects', project: 'Project',
-  academics: 'Academics', subject: 'Subject', review: 'Weekly review', goals: 'Goals and habits', insights: 'Insights', claude: 'Ask Claude', settings: 'Settings', notfound: 'Not found' }
+/** Four places, by question: what now, what is coming, what am I carrying, how did it go. Everything else belongs to one of them. */
+const PLACES: { path: string; name: string; pages: [string, string][] }[] = [
+  { path: '/today', name: 'Now', pages: [] },
+  { path: '/ahead', name: 'Ahead', pages: [['/ahead', 'Load'], ['/calendar', 'Timetable']] },
+  { path: '/areas', name: 'Areas', pages: [['/areas', 'Overview'], ['/tasks', 'All work'], ['/inbox', 'Inbox'], ['/academics', 'Study'], ['/projects', 'Projects'], ['/goals', 'Goals and habits'], ['/money', 'Money'], ['/notes', 'Notes'], ['/claude', 'Ask Claude']] },
+  { path: '/review', name: 'Review', pages: [['/review', 'This week'], ['/insights', 'Measures']] },
+]
+/** Other words people look for. */
+const WORDS: Record<string, string> = { '/today': 'today home', '/ahead': 'plan load week', '/calendar': 'calendar', '/tasks': 'tasks', '/academics': 'academics subjects grades', '/money': 'spending budget', '/review': 'weekly review', '/insights': 'insights' }
+const PARENT: Record<string, string> = { today: '/today', project: '/projects', subject: '/academics', note: '/notes' }
+const TITLES: Record<string, string> = { project: 'Project', subject: 'Subject', note: 'Note', settings: 'Settings', notfound: 'Not found' }
 
 function SyncIndicator() {
   const online = useOnline()
@@ -46,58 +49,56 @@ export default function App() {
   const route = useRoute()
   const signOut = useSignOut()
   const online = useOnline()
-  const [collapsed, setCollapsed] = useState(sidebarCollapsed)
-  const [capture, setCapture] = useState(false)
-  const [more, setMore] = useState(false)
+  const wide = useMedia(WIDE)
+  const [sheet, setSheet] = useState(false)
   const main = useRef<HTMLElement>(null)
   const first = useRef(true)
-  const [searching, setSearching] = useState(false)
   const { accounts, kind } = useBackend()
   const { ask } = usePlatform()
   const focus = useFocus()
   const inbox = useTable('inbox_items').data?.filter(i => !i.processed_at).length ?? 0
-  const nav = useMemo(() => NAV.filter(([k]) => k !== 'claude' || ask), [ask])
+  const path = PARENT[route.name] ?? `/${route.name}`
+  const places = useMemo(() => PLACES.map(p => ({ ...p, pages: p.pages.filter(([to]) => to !== '/claude' || ask) })), [ask])
+  const place = places.find(p => p.path === path || p.pages.some(([to]) => to === path))
   const entries = useMemo<PaletteEntry[]>(() => [
-    { kind: 'command', id: 'task', title: 'New task', words: 'add create', run: () => openTask() },
-    { kind: 'command', id: 'event', title: 'New event', words: 'add create calendar', run: () => openEvent() },
-    { kind: 'command', id: 'capture', title: 'Quick capture', words: 'add inbox note', run: () => setCapture(true) },
+    ...places.flatMap(p => (p.pages.length ? p.pages.map(([to, name]) => ({ to, name: to === p.path ? `${p.name}: ${name}` : name })) : [{ to: p.path, name: p.name }]))
+      .map(({ to, name }) => ({ kind: 'page' as const, id: to, title: name, words: `go to open ${WORDS[to] ?? ''}`, run: () => navigate(to) })),
+    { kind: 'page', id: '/settings', title: 'Settings', words: 'preferences theme backup export import calendar', run: () => navigate('/settings') },
+    { kind: 'command', id: 'task', title: 'New task, all fields', words: 'add create', run: () => openTask() },
+    { kind: 'command', id: 'event', title: 'New event, all fields', words: 'add create calendar', run: () => openEvent() },
     focus.running ? { kind: 'command', id: 'focus', title: 'Stop the focus session', words: 'timer', run: () => void focus.stop() } : { kind: 'command', id: 'focus', title: 'Start a focus session', words: 'timer pomodoro', run: () => void focus.start() },
-    ...nav.map(([k, title]) => ({ kind: 'page' as const, id: k, title, words: 'go to open', run: () => navigate(`/${k}`) })),
-    { kind: 'page', id: 'settings', title: 'Settings', words: 'preferences theme backup export import calendar', run: () => navigate('/settings') },
-  ], [nav, focus])
+  ], [places, focus])
   useReminders()
   useEffect(() => { const t = setTimeout(() => Object.values(PAGES).forEach(load => void load().catch(() => {})), 4000); return () => clearTimeout(t) }, [])
-  const active = route.name === 'project' ? 'projects' : route.name === 'subject' ? 'academics' : route.name
 
+  const title = TITLES[route.name] ?? place?.pages.find(([to]) => to === path)?.[1] ?? place?.name ?? 'LifeOS'
   useEffect(() => {
-    document.title = `${TITLES[route.name] ?? 'LifeOS'} · LifeOS`
-    setMore(false)
+    document.title = `${title} · LifeOS`
     if (first.current) { first.current = false; return } // on navigation only: taking focus on load is refused inside a frame
     main.current?.focus({ preventScroll: true })
     window.scrollTo(0, 0)
-  }, [route.name, route.params.id])
+  }, [route.name, route.params.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    const onSidebar = () => setCollapsed(sidebarCollapsed())
-    addEventListener('lifeos:sidebar', onSidebar)
-    return () => removeEventListener('lifeos:sidebar', onSidebar)
-  }, [])
-
-  useEffect(() => {
+    const add = () => { if (matchMedia(WIDE).matches && !document.querySelector('dialog[open]')) dispatchEvent(new Event('lifeos:bar')); else setSheet(true) }
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); if (e.shiftKey) setSearching(true); else setCapture(true) }
       const el = e.target as HTMLElement
-      if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !el.closest('input, textarea, select, dialog, [contenteditable]')) { e.preventDefault(); setSearching(true) }
+      const slash = e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey && !el.closest('input, textarea, select, dialog, [contenteditable]')
+      if (slash || ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k')) { e.preventDefault(); add() }
     }
-    const onCapture = () => setCapture(true) // tray icon and global shortcut in the desktop app
     addEventListener('keydown', onKey)
-    addEventListener('lifeos:capture', onCapture)
-    return () => { removeEventListener('keydown', onKey); removeEventListener('lifeos:capture', onCapture) }
+    addEventListener('lifeos:capture', add) // tray icon and global shortcut in the desktop app
+    return () => { removeEventListener('keydown', onKey); removeEventListener('lifeos:capture', add) }
   }, [])
 
   let view
   switch (route.name) {
-    case 'today': view = <Today />; break
+    case 'today': view = <Now />; break
+    case 'ahead': view = <Ahead />; break
+    case 'areas': view = <Areas />; break
+    case 'money': view = <Money />; break
+    case 'notes': view = <Notes />; break
+    case 'note': view = <Notes id={route.params.id} />; break
     case 'tasks': view = <Tasks />; break
     case 'calendar': view = <Calendar />; break
     case 'inbox': view = <InboxView />; break
@@ -110,82 +111,38 @@ export default function App() {
     case 'insights': view = <Insights />; break
     case 'claude': view = <Claude />; break
     case 'settings': view = <Settings />; break
-    default: view = <div className="state"><h3>Page not found</h3><a href={href('/today')}>Go to Today</a></div>
+    default: view = <div className="state"><h1 className="small">Page not found</h1><a href={href('/today')}>Go to Now</a></div>
   }
+  const mainNav = places.map(p => <a key={p.path} href={href(p.path)} aria-current={place?.path === p.path ? (path === p.path ? 'page' : 'true') : undefined}>{p.name}</a>)
 
   return (
     <>
       <a className="skip-link" href="#main" onClick={e => { e.preventDefault(); main.current?.focus() }}>Skip to content</a>
       {!online && <div className="offline-banner" role="status"><WifiOff size={16} aria-hidden="true" />You are offline. Changes can’t be saved until the connection returns.</div>}
       {kind === 'memory' && !accounts && <div className="offline-banner sample-banner" role="status">Sample data. Nothing you do here is saved.<button type="button" className="btn btn-sm" onClick={() => { session.set('lifeos.sample', null); location.reload() }}>Leave</button></div>}
-      <div className={`shell ${collapsed ? 'collapsed' : ''}`}>
-        <aside className="sidebar" aria-label="Sidebar">
-          <div className="sidebar-head">
-            <div className="brand"><span className="brand-mark" aria-hidden="true" /><span className="brand-text">LifeOS</span></div>
-            <button className="icon-btn sm" aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} aria-pressed={collapsed}
-              onClick={() => { setCollapsed(!collapsed); setSidebarCollapsed(!collapsed); dispatchEvent(new Event('lifeos:sidebar')) }}><PanelLeft size={18} /></button>
-          </div>
-          <button className="btn btn-primary" onClick={() => setCapture(true)} title="Quick capture (Ctrl/⌘ K)" aria-keyshortcuts="Control+K Meta+K">
-            <Plus size={16} aria-hidden="true" /><span className="capture-label">New</span>
-          </button>
-          <button type="button" className="nav-item nav-button" onClick={() => setSearching(true)} title="Search (/)" aria-keyshortcuts="/ Control+Shift+K">
-            <SearchIcon size={18} aria-hidden="true" /><span className="nav-label">Search</span><kbd className="nav-label" aria-hidden="true">/</kbd>
-          </button>
-          <div className="nav-sep" />
-          <nav aria-label="Main" style={{ display: 'grid', gap: 2 }}>
-            {nav.map(([key, label, Icon]) => (
-              <a key={key} className="nav-item" href={href(`/${key}`)} aria-current={active === key ? 'page' : undefined} title={collapsed ? label : undefined}>
-                <Icon size={18} aria-hidden="true" /><span className="nav-label">{label}</span>
-                {key === 'inbox' && inbox > 0 && <span className="badge" aria-label={`${inbox} unprocessed`}>{inbox}</span>}
-              </a>
-            ))}
-          </nav>
-          <div className="sidebar-foot">
-            <SyncIndicator />
-            <a className="nav-item" href={href('/settings')} aria-current={active === 'settings' ? 'page' : undefined} title={collapsed ? 'Settings' : undefined}>
-              <SettingsIcon size={18} aria-hidden="true" /><span className="nav-label">Settings</span>
-            </a>
-            {accounts && <button className="nav-item nav-button" onClick={signOut} title={collapsed ? 'Sign out' : undefined}>
-              <LogOut size={18} aria-hidden="true" /><span className="nav-label">Sign out</span>
-            </button>}
-          </div>
-        </aside>
-
-        <div style={{ minWidth: 0 }}>
-          <header className="mobile-head">
-            <div className="brand"><span className="brand-mark" aria-hidden="true" />{TITLES[route.name] ?? 'LifeOS'}</div>
-            <SyncIndicator />
-            <button type="button" className="icon-btn" aria-label="Search" onClick={() => setSearching(true)}><SearchIcon size={20} /></button>
-          </header>
-          <main id="main" ref={main} tabIndex={-1} className="main"><Boundary key={`${route.name}${route.params.id ?? ''}`}><Suspense fallback={<Loading />}>{view}</Suspense></Boundary></main>
+      <header className="top">
+        <div className="top-row">
+          <a className="brand" href={href('/today')} aria-label="LifeOS, go to Now"><span className="brand-mark" aria-hidden="true" />LifeOS</a>
+          {wide && <nav aria-label="Main" className="places">{mainNav}</nav>}
+          <span className="spacer" />
+          <SyncIndicator />
+          <a className="icon-btn" href={href('/settings')} aria-label="Settings" aria-current={route.name === 'settings' ? 'page' : undefined}><SettingsIcon size={19} aria-hidden="true" /></a>
+          {accounts && <button type="button" className="btn btn-sm btn-ghost sign-out" onClick={signOut}>Sign out</button>}
         </div>
+        {route.name !== 'today' && <DayLine />}
+        {!!place?.pages.length && <nav aria-label={place.name} className={`local ${place.pages.length > 3 ? 'many' : ''}`} data-at={path === place.path ? 'top' : 'page'}>
+          {place.pages.map(([to, name]) => <a key={to} href={href(to)} aria-current={to === path ? 'page' : undefined}>{to === place.path && place.pages.length > 3 && path !== to ? <><span className="local-back" aria-hidden="true">‹ </span><span className="local-full">{name}</span><span className="local-short">{place.name}</span></> : name}{to === '/inbox' && inbox > 0 && <span className="count" aria-label={`, ${inbox} to process`}>{inbox}</span>}</a>)}
+        </nav>}
+      </header>
+      <div className="desk">
+        <main id="main" ref={main} tabIndex={-1} className={`main at-${route.name}`}><Boundary key={`${route.name}${route.name === 'note' ? '' : route.params.id ?? ''}`}><Suspense fallback={<Loading />}>{view}</Suspense></Boundary></main>
+        <TaskPanel />
       </div>
-
-      <nav className="tabbar" aria-label="Main (mobile)">
-        <a href={href('/today')} aria-current={active === 'today' ? 'page' : undefined}><Sun size={22} aria-hidden="true" />Today</a>
-        <a href={href('/tasks')} aria-current={active === 'tasks' ? 'page' : undefined}><ListTodo size={22} aria-hidden="true" />Tasks</a>
-        <button className="capture" onClick={() => setCapture(true)} aria-label="Quick capture"><Plus size={22} aria-hidden="true" /></button>
-        <a href={href('/calendar')} aria-current={active === 'calendar' ? 'page' : undefined}><CalendarDays size={22} aria-hidden="true" />Calendar</a>
-        <button onClick={() => setMore(true)} aria-haspopup="dialog" aria-current={!['today', 'tasks', 'calendar'].includes(active) ? 'page' : undefined}>
-          <Ellipsis size={22} aria-hidden="true" />More{inbox > 0 && <span className="sr-only">, {inbox} inbox items</span>}
-        </button>
-      </nav>
-
-      <Dialog open={more} onClose={() => setMore(false)} title="More">
-        <nav aria-label="More" style={{ display: 'grid', gap: 4 }}>
-          {nav.slice(3).map(([key, label, Icon]) => (
-            <a key={key} className="nav-item" style={{ minHeight: 44 }} href={href(`/${key}`)} onClick={() => setMore(false)}>
-              <Icon size={20} aria-hidden="true" />{label}{key === 'inbox' && inbox > 0 && <span className="badge">{inbox}</span>}
-            </a>
-          ))}
-          <a className="nav-item" style={{ minHeight: 44 }} href={href('/settings')} onClick={() => setMore(false)}><SettingsIcon size={20} aria-hidden="true" />Settings</a>
-          {accounts && <button className="nav-item nav-button" style={{ minHeight: 44 }} onClick={signOut}><LogOut size={20} aria-hidden="true" />Sign out</button>}
-        </nav>
-      </Dialog>
-
       <FocusBar />
-      <QuickCapture open={capture} onClose={() => setCapture(false)} />
-      <SearchPalette open={searching} onClose={() => setSearching(false)} entries={entries} />
+      {wide ? <Bar entries={entries} onMany={() => setSheet(true)} /> : (
+        <nav className="dock" aria-label="Main">{mainNav.slice(0, 2)}<button type="button" className="dock-add" aria-label="Add or find" onClick={() => setSheet(true)}><Plus size={26} aria-hidden="true" /></button>{mainNav.slice(2)}</nav>
+      )}
+      {sheet && <CaptureSheet entries={entries} onClose={() => setSheet(false)} />}
       <EditorHost />
       <Toaster />
     </>

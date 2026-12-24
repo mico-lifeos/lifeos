@@ -4,7 +4,7 @@ import { useSaveSettings, useSettings } from '../data/store'
 import { TODAY_CARDS, column, moveCard, resolveLayout, type CardId } from '../domain/layout'
 import { Dialog } from '../ui/ui'
 
-/** Show, hide and reorder the Today cards. Buttons instead of dragging, so it works the same by touch, mouse and keyboard. */
+/** Show, hide and reorder the sections under the road. Buttons instead of dragging, so it works the same by touch, mouse and keyboard. */
 export function CustomizeToday({ onClose }: { onClose: () => void }) {
   const { today_layout } = useSettings()
   const save = useSaveSettings()
@@ -18,12 +18,12 @@ export function CustomizeToday({ onClose }: { onClose: () => void }) {
   }
   const toggle = (id: CardId) => setL(s => { const hidden = new Set(s.hidden); if (!hidden.delete(id)) hidden.add(id); return { ...s, hidden } })
   return (
-    <Dialog open onClose={onClose} title="Customize Today" footer={<>
+    <Dialog open onClose={onClose} title="Arrange Now" footer={<>
       <div className="left"><button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void commit(null)}>Reset to default</button></div>
       <button type="button" className="btn" onClick={onClose}>Cancel</button>
       <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void commit(l)}>Save</button>
     </>}>
-      <p className="small muted">Cards with nothing to show (overdue, habits, reviews, exams) stay hidden on their own.</p>
+      <p className="small muted">Sections with nothing to show stay hidden on their own.</p>
       {(['main', 'side'] as const).map(c => {
         const ids = l.order.filter(id => column(id) === c)
         return (

@@ -49,6 +49,7 @@ export function docBackend(kind: Backend['kind'], store: DocStore, owner: string
       for (const [k, r] of await store.read('tasks')) if (k !== row.id && r.series_id === row.series_id && dayOf(r) === dayOf(row)) throw coded('This repeating task already has an occurrence on that date.', '23505')
     }
     if (table === 'habit_logs') for (const [k, r] of await store.read(table)) if (k !== row.id && r.habit_id === row.habit_id && r.log_date === row.log_date) throw coded('Already logged for that day.', '23505')
+    if (table === 'money_budgets') for (const [k, r] of await store.read(table)) if (k !== row.id && r.category === row.category) throw coded('This category already has a limit.', '23505')
     if (table === 'focus_sessions' && !row.ended_at) for (const [k, r] of await store.read(table)) if (k !== row.id && !r.ended_at) throw coded('A focus session is already running.', '23505')
   }
 

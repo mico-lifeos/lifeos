@@ -25,7 +25,10 @@ export const DEFAULTS: { [T in TableName]: Partial<Tables[T]> } = {
   habit_logs: { amount: null },
   focus_sessions: { task_id: null, subject_id: null, ended_at: null },
   activity: { source: 'claude', undo: null, undone_at: null },
+  notes: { body: null, subject_id: null, project_id: null, pinned: false },
+  money_entries: { kind: 'expense', note: null },
+  money_budgets: {},
   user_settings: { display_name: null, timezone: 'Asia/Manila', week_start: 1, appearance: 'system', default_calendar_view: 'week',
     default_priority: 0, review_ladder: [1, 3, 7, 14, 30], reminders_enabled: true, plan_start: 480, plan_end: 1320, default_estimate: 45,
-    today_layout: null, assistant_auto: [] },
+    today_layout: null, assistant_auto: [], currency: 'PHP', daily_limit: 300 },
 }

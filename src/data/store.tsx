@@ -212,7 +212,7 @@ export function useWrite() {
 export const SETTINGS_DEFAULTS: UserSettings = {
   display_name: null, timezone: DEFAULT_TZ, week_start: 1, appearance: 'system', default_calendar_view: 'week', default_priority: 0,
   review_ladder: [1, 3, 7, 14, 30], reminders_enabled: true, plan_start: 480, plan_end: 1320, default_estimate: 45, today_layout: null,
-  assistant_auto: [], created_at: '', updated_at: '',
+  assistant_auto: [], currency: 'PHP', daily_limit: 300, created_at: '', updated_at: '',
 }
 /** Saves preferences; the first save creates the row. */
 export function useSaveSettings() {

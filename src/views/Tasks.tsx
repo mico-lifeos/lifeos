@@ -1,12 +1,10 @@
 import { useMemo, useState } from 'react'
-import { Plus, Search } from 'lucide-react'
+import { Search } from 'lucide-react'
 import { useSettings, useTables, useWrite } from '../data/store'
 import { addDays, today } from '../domain/dates'
 import { dueDay, filterTasks, isOverdue, sortTasks, type SortKey, type TaskFilter } from '../domain/tasks'
 import { PRIORITY_LABEL, type Priority, type Task } from '../domain/types'
-import { QuickAdd } from '../features/QuickAdd'
 import { TaskRow } from '../features/TaskRow'
-import { openTask } from '../features/editors'
 import { useTaskActions } from '../features/actions'
 import { Empty, ErrorState, Loading, PageHead, Segmented } from '../ui/ui'
 import { toast } from '../ui/toast'
@@ -62,9 +60,7 @@ export default function Tasks() {
 
   return (
     <>
-      <PageHead title="Tasks" sub={`${list.length} ${view === 'open' ? 'open' : view} task${list.length === 1 ? '' : 's'}`}>
-        <button className="btn btn-primary" onClick={() => openTask()}><Plus size={16} aria-hidden="true" />New task</button>
-      </PageHead>
+      <PageHead title="All work" sub={`${list.length} ${view === 'open' ? 'open' : view} task${list.length === 1 ? '' : 's'}`} />
 
       <div className="toolbar task-filters">
         <Segmented label="Show" value={view} onChange={v => { setView(v); setSelected(new Set()) }}
@@ -116,9 +112,6 @@ export default function Tasks() {
       )}
 
       <section className="card">
-        {view === 'open' && (
-          <QuickAdd label="Add a task" placeholder="Add a task, such as “Lab report fri 2h”, and press Enter" onAdd={async row => !!(await write.insert('tasks', [row]))} />
-        )}
         {list.length === 0 ? (
           <Empty title={view === 'open' ? 'No open tasks match' : `No ${view} tasks`}>{filter.query || filter.due !== 'any' ? 'Try clearing a filter.' : undefined}</Empty>
         ) : groups.map(([title, items]) => (

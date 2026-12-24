@@ -88,6 +88,10 @@ export function seed(user: string): { [T in keyof Tables]?: Partial<Tables[T]>[]
       T(21, { title: 'Renew library card', status: 'waiting', category_id: cPersonal }),
       T(22, { kind: 'study', title: 'Study: moment distribution', subject_id: s1, topic_id: id(130), category_id: cSchool,
         scheduled_start: zoned(addDays(d0, 1), '19:00', TZ), scheduled_end: zoned(addDays(d0, 1), '20:00', TZ) }),
+      // One day with more work than it can hold, so Ahead has something true to say.
+      T(23, { kind: 'requirement', title: 'Plate 5: shear and moment diagrams', subject_id: s1, category_id: cSchool, priority: 3, due_date: addDays(d0, 3), estimate_min: 180 }),
+      T(24, { title: 'Quiz 3 review: open channels', subject_id: s2, category_id: cSchool, priority: 2, due_date: addDays(d0, 3), estimate_min: 120 }),
+      T(25, { title: 'Plot field notes', subject_id: s3, category_id: cSchool, priority: 1, due_date: addDays(d0, 3), estimate_min: 90 }),
       ...finished.map(([title, est, , ago], i) => T(30 + i, { title, subject_id: i % 2 ? s2 : s1, category_id: cSchool, estimate_min: est, status: 'completed' as const, due_date: addDays(d0, -ago), completed_at: past(ago, '16:00', est)[1] })),
     ],
     goals: [{ ...base, id: gTerm, title: 'Finish the term above 85%', why: 'Keeps the scholarship.', area: 'academics', status: 'active', target_date: addDays(d0, 45), metric_unit: null, metric_target: null, metric_current: null, achieved_at: null, sort_order: 1 },
@@ -112,6 +116,20 @@ export function seed(user: string): { [T in keyof Tables]?: Partial<Tables[T]>[]
         end_at: zoned(addDays(mon, -52), '16:00', TZ), recurrence: { freq: 'weekly', interval: 1, byWeekday: [5], until: addDays(mon, 60) } }),
       E(303, { title: 'Org meeting', category_id: cPersonal, start_at: zoned(d0, '15:00', TZ), end_at: zoned(d0, '16:00', TZ) }),
       E(304, { title: 'Semester break', all_day: true, start_date: addDays(d0, 20), end_date: addDays(d0, 26) }),
+    ],
+    notes: [
+      { ...base, id: id(600), title: 'Sign convention for moments', body: 'Counterclockwise on the member end is positive.\nCheck the joint: the two member ends must sum to zero.', subject_id: s1, project_id: null, pinned: true },
+      { ...base, id: id(601), title: 'Balsa supplier comparison', body: '3 mm sheets are consistent. 5 mm varies by batch, weigh each one.', subject_id: null, project_id: pBridge, pinned: false },
+    ],
+    money_budgets: [
+      { ...base, id: id(610), category: 'Food', monthly_limit: 4500 },
+      { ...base, id: id(611), category: 'Transport', monthly_limit: 1200 },
+    ],
+    money_entries: [
+      { ...base, id: id(620), entry_date: d0, kind: 'expense', amount: 135, category: 'Food', note: 'lunch' },
+      { ...base, id: id(621), entry_date: addDays(d0, -1), kind: 'expense', amount: 56, category: 'Transport', note: 'jeep and tricycle' },
+      { ...base, id: id(622), entry_date: addDays(d0, -2), kind: 'expense', amount: 420, category: 'School', note: 'plate paper and balsa' },
+      { ...base, id: id(623), entry_date: addDays(d0, -4), kind: 'income', amount: 6000, category: 'Allowance', note: null },
     ],
     inbox_items: [
       { ...base, id: id(400), kind: 'idea', content: 'Use a spreadsheet template for truss member forces', url: null, processed_at: null, outcome: null },

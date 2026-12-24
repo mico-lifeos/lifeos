@@ -59,7 +59,7 @@ describe('merging a file', () => {
   })
 })
 
-describe('the website on a database without the 0.2.0 update', () => {
+describe('the website on a database without the newer tables', () => {
   afterEach(() => vi.unstubAllGlobals())
   /** Answers like PostgREST on the old schema: unknown tables and columns are refused. */
   function old() {
@@ -68,7 +68,7 @@ describe('the website on a database without the 0.2.0 update', () => {
       const u = new URL(String(url)), table = u.pathname.split('/').pop()!, body = init.body ? JSON.parse(String(init.body)) : null
       const json = (status: number, x: unknown) => new Response(JSON.stringify(x), { status, headers: { 'content-type': 'application/json' } })
       sent.push({ method: init.method ?? 'GET', path: table, body })
-      if (['goals', 'habits', 'habit_logs', 'focus_sessions', 'activity'].includes(table)) return json(404, { code: 'PGRST205', message: `Could not find the table 'public.${table}'` })
+      if (['goals', 'habits', 'habit_logs', 'focus_sessions', 'activity', 'notes', 'money_entries', 'money_budgets'].includes(table)) return json(404, { code: 'PGRST205', message: `Could not find the table 'public.${table}'` })
       if ([body].flat().some(r => r && ('goal_id' in r || 'plan_start' in r)) || /goal_id|plan_start/.test(u.search)) return json(400, { code: 'PGRST204', message: 'Could not find the column in the schema cache' })
       return json(200, [body].flat().filter(Boolean))
     })
@@ -79,9 +79,9 @@ describe('the website on a database without the 0.2.0 update', () => {
     const b = supabaseBackend('https://ref.supabase.co', 'sb_publishable_test')
     expect(await b.insert('projects', [{ id: id(1), name: 'P', goal_id: null }])).toEqual([{ id: id(1), name: 'P' }])
     expect(await b.update('user_settings', id(1), { plan_start: 480, default_estimate: 45, display_name: 'M' })).toEqual({ display_name: 'M' })
-    await expect(b.update('projects', id(1), { goal_id: id(2) })).rejects.toThrow(/needs its 0\.2\.0 update/)
-    await expect(b.update('user_settings', id(1), { plan_start: 540 })).rejects.toThrow(/needs its 0\.2\.0 update/)
-    await expect(b.insert('goals', [{ title: 'G' }])).rejects.toThrow(/needs its 0\.2\.0 update/)
+    await expect(b.update('projects', id(1), { goal_id: id(2) })).rejects.toThrow(/needs its latest update/)
+    await expect(b.update('user_settings', id(1), { plan_start: 540 })).rejects.toThrow(/needs its latest update/)
+    await expect(b.insert('goals', [{ title: 'G' }])).rejects.toThrow(/needs its latest update/)
     expect(await b.list('goals')).toEqual([])
   })
   it('a full replacement is refused before the first delete when it could not be finished', async () => {

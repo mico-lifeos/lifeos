@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Download, Trash2, Upload } from 'lucide-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useBackend, useSaveSettings, useSettings, useTables, useWrite } from '../data/store'
-import { storedAppearance } from '../app/prefs'
+import { storedLook } from '../app/prefs'
 import { platform } from '../platform'
 import { AppearanceSettings } from '../features/AppearanceSettings'
 import { CalendarSettings, ClaudeSettings, DeviceSettings } from '../features/SurfaceSettings'
@@ -23,7 +23,7 @@ export default function Settings() {
   const signOut = useSignOut()
   const { data, ready } = useTables('categories', 'tasks', 'events', 'assessments')
   const zones = useMemo(() => { try { return Intl.supportedValuesOf('timeZone') } catch { return ['Asia/Manila', 'UTC'] } }, [])
-  const init = useMemo(() => ({ ...settings, ladder: settings.review_ladder.join(', '), from: hhmm(settings.plan_start), to: hhmm(settings.plan_end), estimate: String(settings.default_estimate) }), [settings.updated_at]) // eslint-disable-line react-hooks/exhaustive-deps
+  const init = useMemo(() => ({ ...settings, ladder: settings.review_ladder.join(', '), from: hhmm(settings.plan_start), to: hhmm(settings.plan_end), estimate: String(settings.default_estimate), full: String(settings.daily_limit / 60) }), [settings.updated_at]) // eslint-disable-line react-hooks/exhaustive-deps
   const [f, setF] = useState(init)
   const [err, setErr] = useState('')
   const [email, setEmail] = useState<string | null>(null)
@@ -38,7 +38,10 @@ export default function Settings() {
     const plan_start = mins(f.from), plan_end = f.to === '00:00' ? 1440 : mins(f.to), default_estimate = Number(f.estimate)
     if (!(plan_end > plan_start)) return setErr('Planning hours must end after they start.')
     if (!Number.isInteger(default_estimate) || default_estimate < 5 || default_estimate > 600) return setErr('The usual task length must be 5 to 600 minutes.')
-    const row: Partial<UserSettings> = { plan_start, plan_end, default_estimate, display_name: f.display_name?.trim() || null, timezone: f.timezone, week_start: f.week_start, appearance: storedAppearance(), // synced copy of this device's appearance
+    const daily_limit = Math.round(Number(f.full) * 60), currency = f.currency.trim().toUpperCase()
+    if (!(daily_limit >= 30 && daily_limit <= 960)) return setErr('A full day of work must be 0.5 to 16 hours.')
+    if (!/^[A-Z]{3}$/.test(currency)) return setErr('The currency is a three-letter code, such as PHP.')
+    const row: Partial<UserSettings> = { plan_start, plan_end, default_estimate, daily_limit, currency, display_name: f.display_name?.trim() || null, timezone: f.timezone, week_start: f.week_start, appearance: storedLook().appearance, // synced copy of this device's appearance
       default_calendar_view: f.default_calendar_view, default_priority: f.default_priority, review_ladder: ladder, reminders_enabled: f.reminders_enabled }
     setErr('')
     if (await save_(row)) toast({ message: 'Settings saved' })
@@ -53,7 +56,7 @@ export default function Settings() {
           <Card title="Preferences">
             <form className="form-grid" onSubmit={save} noValidate>
               {err && <p className="form-error full" role="alert">{err}</p>}
-              <Field label="Display name" hint="Shown in the Today greeting."><input className="input" value={f.display_name ?? ''} onChange={e => setF({ ...f, display_name: e.target.value })} /></Field>
+              <Field label="Display name" hint="Used by Claude when you ask it something."><input className="input" value={f.display_name ?? ''} onChange={e => setF({ ...f, display_name: e.target.value })} /></Field>
               <Field label="Time zone"><select className="select" value={f.timezone} onChange={e => setF({ ...f, timezone: e.target.value })}>{zones.map(z => <option key={z}>{z}</option>)}</select></Field>
               <Field label="Week starts on"><select className="select" value={f.week_start} onChange={e => setF({ ...f, week_start: Number(e.target.value) as 0 | 1 | 6 })}>
                 <option value={1}>Monday</option><option value={0}>Sunday</option><option value={6}>Saturday</option></select></Field>
@@ -61,9 +64,11 @@ export default function Settings() {
                 <option value="day">Day</option><option value="week">Week</option><option value="month">Month</option><option value="agenda">Agenda</option></select></Field>
               <Field label="Default task priority"><select className="select" value={f.default_priority} onChange={e => setF({ ...f, default_priority: Number(e.target.value) as Priority })}>
                 {([4, 3, 2, 1, 0] as Priority[]).map(p => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}</select></Field>
-              <Field label="Planning hours start" hint="“Plan my day” and free time stay within these hours."><input className="input" type="time" step={300} value={f.from} onChange={e => setF({ ...f, from: e.target.value })} /></Field>
+              <Field label="Planning hours start" hint="Suggested times and free time stay within these hours."><input className="input" type="time" step={300} value={f.from} onChange={e => setF({ ...f, from: e.target.value })} /></Field>
               <Field label="Planning hours end"><input className="input" type="time" step={300} value={f.to} onChange={e => setF({ ...f, to: e.target.value })} /></Field>
               <Field label="Usual task length (minutes)" hint="Assumed when a task has no estimate."><input className="input" type="number" min={5} max={600} step={5} value={f.estimate} onChange={e => setF({ ...f, estimate: e.target.value })} /></Field>
+              <Field label="A full day of work (hours)" hint="Ahead marks a day as over when its work passes this, or the free time that classes leave."><input className="input" type="number" min={0.5} max={16} step={0.5} value={f.full} onChange={e => setF({ ...f, full: e.target.value })} /></Field>
+              <Field label="Currency" hint="Three-letter code for the Money page."><input className="input" maxLength={3} autoCapitalize="characters" value={f.currency} onChange={e => setF({ ...f, currency: e.target.value })} /></Field>
               <Field label="Study review intervals (days)" hint="Used for spaced review of study topics."><input className="input" value={f.ladder} onChange={e => setF({ ...f, ladder: e.target.value })} /></Field>
               <label className="check full"><input type="checkbox" checked={f.reminders_enabled} onChange={e => setF({ ...f, reminders_enabled: e.target.checked })} />
                 Reminders: a notice 15 minutes before timed deadlines and events while LifeOS is open</label>
@@ -72,8 +77,8 @@ export default function Settings() {
           </Card>
           <Categories categories={data.categories} />
           <Card title="Academic configuration">
-            <p className="small muted" style={{ marginBottom: 10 }}>Terms, subjects, class schedules and grading weights are managed in Academics.</p>
-            <a className="btn" href="#/academics">Open Academics</a>
+            <p className="small muted" style={{ marginBottom: 10 }}>Terms, subjects, class schedules and grading weights are managed in Study.</p>
+            <a className="btn" href="#/academics">Open Study</a>
           </Card>
         </div>
         <div className="stack">
@@ -95,10 +100,10 @@ export default function Settings() {
                 <li>Your records are stored in this artifact’s private database, on Claude’s servers under your account. Its rules let only you, the owner, read or change them, even if the page were shared.</li>
                 <li>Deleting the artifact deletes these records. Keep a backup.</li>
                 <li>This is separate from the LifeOS website. Move records between them with a JSON backup: import skips what is already there.</li>
-                <li>This device keeps display preferences, the calendars you picked and an unsent quick-capture draft.</li>
+                <li>This device keeps display preferences, the calendars you picked and text you typed into the add bar but did not send.</li>
               </> : <><li>Your records are stored in your private database and protected by row-level security. Only the one authorized account can read or change them.</li>
               <li>Public registration is disabled on the server. The app code is public; your data is not.</li>
-              <li>This device keeps only display preferences (theme, appearance, motion, density, sidebar), an unsent quick-capture draft and a once-per-session flag for the Today entrance animation, for the current tab. Your records are not stored offline.</li>
+              <li>This device keeps only display preferences (theme, appearance, motion, density) and, for the current tab, text you typed into the add bar but did not send. Your records are not stored offline.</li>
               <li>Signing out clears all cached records from this browser tab.</li></>}
               <li>Exports contain your personal data. Store them privately.</li>
             </ul>

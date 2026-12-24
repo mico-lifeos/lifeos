@@ -3,38 +3,20 @@ import { ArrowLeft, BookOpen, CalendarPlus, ClipboardPaste, Plus, Trash2 } from 
 import { useSettings, useTables, useWrite } from '../data/store'
 import { addDays, formatDate, formatTime, localDate, relativeDay, today, weekday, zoned } from '../domain/dates'
 import { computeGrades, weightedAverage } from '../domain/grades'
-import { STAGES, STAGE_LABEL, stageOf, toStage } from '../domain/academics'
+import { stageOf } from '../domain/academics'
 import { isDue, review } from '../domain/study'
 import { compareTasks, dueDay, isOpen } from '../domain/tasks'
 import { describe as describeRule } from '../domain/recurrence'
 import { COLORS, type AcademicRequirement, type Color, type Subject, type Task, type Term } from '../domain/types'
 import { href, navigate } from '../app/router'
 import { openEvent, openTask } from '../features/editors'
+import { Pipeline } from '../features/Pipeline'
 import { ScheduleImport } from '../features/ScheduleImport'
 import { Card, Dialog, Empty, ErrorState, Field, Loading, PageHead, ask } from '../ui/ui'
 import { toast } from '../ui/toast'
 import { useNow } from './useNow'
 
 // ---------------------------------------------------------------- shared pieces
-function Pipeline({ task, req }: { task: Task; req?: AcademicRequirement }) {
-  const write = useWrite()
-  const stage = stageOf(task, req)
-  const idx = STAGES.indexOf(stage)
-  async function go(s: (typeof STAGES)[number]) {
-    const ch = toStage(s, task, req, new Date().toISOString())
-    if (!(await write.update('tasks', task.id, ch.task))) return
-    if (req) await write.update('academic_requirements', task.id, ch.req)
-    else await write.insert('academic_requirements', [{ task_id: task.id, ...ch.req }])
-  }
-  return (
-    <div className="pipeline" role="group" aria-label={`Stage of ${task.title}: ${STAGE_LABEL[stage]}`}>
-      {STAGES.map((s, i) => (
-        <button key={s} type="button" aria-pressed={s === stage} className={i < idx ? 'past' : ''} onClick={() => s !== stage && go(s)}>{STAGE_LABEL[s]}</button>
-      ))}
-    </div>
-  )
-}
-
 function RequirementList({ tasks, reqs, subjects, tz, d0 }: { tasks: Task[]; reqs: AcademicRequirement[]; subjects: Subject[]; tz: string; d0: string }) {
   if (!tasks.length) return <Empty title="No requirements" />
   return (

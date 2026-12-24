@@ -3,9 +3,9 @@
 // Whatever is not recognised stays in the title: text is never dropped. "Quoted text" is taken literally.
 // When a fragment has a second common meaning (3m is a length, 1/2 a part, Tom a person, p1 a page), it stays text.
 import { addDays, addMonths, daysInMonth, isISODate, localDate, localMinutes, makeDate, parts, weekday, zoned } from './dates'
-import type { CalendarEvent, Category, InboxItem, ISODate, Priority, Project, Recurrence, RequirementType, Subject, Task } from './types'
+import type { CalendarEvent, Category, InboxItem, ISODate, Note, Priority, Project, Recurrence, RequirementType, Subject, Task } from './types'
 
-export type CaptureKind = 'task' | 'requirement' | 'event' | 'inbox'
+export type CaptureKind = 'task' | 'requirement' | 'event' | 'inbox' | 'note'
 export type CaptureField = 'date' | 'time' | 'estimate' | 'priority' | 'repeat' | 'subject' | 'project' | 'category' | 'kind'
 export interface CaptureSpan { from: number; to: number; field: CaptureField; label: string }
 export interface CaptureContext {
@@ -89,7 +89,7 @@ export function parseCapture(input: string, ctx: CaptureContext, literal: string
   let forced: CaptureKind | null = null
   take(/^\s*(task|event|note|idea|req|requirement):/i, 'kind', m => {
     const k = m[1].toLowerCase()
-    forced = k === 'task' || k === 'event' ? k : k.startsWith('req') ? 'requirement' : 'inbox'
+    forced = k === 'task' || k === 'event' || k === 'note' ? k : k.startsWith('req') ? 'requirement' : 'inbox'
     return forced === 'inbox' ? 'Inbox' : forced[0].toUpperCase() + forced.slice(1)
   })
 
@@ -268,7 +268,7 @@ function plannedMinutes(c: Capture, kind: CaptureKind): number | null {
 }
 /** How the line will be saved, in words. */
 export function describeCapture(c: Capture, kind: CaptureKind, today: ISODate): string {
-  if (kind === 'inbox' || !c.date) return ''
+  if (kind === 'inbox' || kind === 'note' || !c.date) return ''
   const day = describeDay(c.date, today).replace(/^To/, 'to'), at = c.time ? `, ${formatClock(c.time)}` : ''
   if (kind === 'event') return c.time ? `Event ${day}${at}${c.endTime ? ` to ${formatClock(c.endTime)}` : ''}` : `All-day event ${day}`
   const m = plannedMinutes(c, kind)
@@ -279,12 +279,14 @@ export type CaptureRows =
   | { table: 'tasks'; row: Partial<Task>; requirement?: { requirement_type: RequirementType } }
   | { table: 'events'; row: Partial<CalendarEvent> }
   | { table: 'inbox_items'; row: Partial<InboxItem> }
+  | { table: 'notes'; row: Partial<Note> }
 
 /** Rows to save for a capture, as the chosen kind. Returns a message instead when something essential is missing. */
 export function captureRows(c: Capture, kind: CaptureKind, raw: string, tz: string, defaultPriority: Priority, safeUrl: (s: string) => string | null): CaptureRows | string {
   const text = raw.trim()
   if (!text) return 'Type something to capture.'
   if (kind === 'inbox') { const url = safeUrl(text); return { table: 'inbox_items', row: { content: text.slice(0, 10000), kind: url ? 'url' : 'note', url } } }
+  if (kind === 'note') { const t = text.replace(/^\s*note:\s*/i, ''); return t ? { table: 'notes', row: { title: t.slice(0, 200), body: t.length > 200 ? t.slice(0, 20000) : null, subject_id: c.subject_id, project_id: c.project_id } } : 'Type something to capture.' }
   const title = (c.title || text).slice(0, 300)
   const links = { subject_id: c.subject_id, category_id: c.category_id }
   if (kind === 'event') {
