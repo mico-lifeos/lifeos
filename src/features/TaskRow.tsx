@@ -11,9 +11,11 @@ const SUBMISSION: Record<string, string> = { not_submitted: 'Not submitted', sub
 export const swatch = (color: string) => <i className="swatch" style={{ background: `var(--${color})` }} aria-hidden="true" />
 
 /** One line of work: what, where it belongs, when it is due and how long it takes. Opening it shows everything else beside the page. */
-export function TaskRow({ task, all, tz, now, subjects, projects, reqs, selectable, selected, onSelect, hideDue, side }: {
+export function TaskRow({ task, all, tz, now, subjects, projects, reqs, selectable, selected, onSelect, hideDue, side, pace }: {
   task: Task; all: Task[]; tz: string; now: Date; subjects?: Subject[]; projects?: Project[]; reqs?: AcademicRequirement[]
   selectable?: boolean; selected?: boolean; onSelect?: (on: boolean) => void; hideDue?: boolean; side?: ReactNode
+  /** Minutes at the user's usual pace, when that differs from the estimate. */
+  pace?: number
 }) {
   const actions = useTaskActions()
   const done = task.status === 'completed'
@@ -48,7 +50,7 @@ export function TaskRow({ task, all, tz, now, subjects, projects, reqs, selectab
       <div className="task-side">
         {side}
         {link && <a className="icon-btn sm" href={link} target="_blank" rel="noopener noreferrer" aria-label={`Open link for ${task.title}`}><ExternalLink size={15} /></a>}
-        {!done && task.estimate_min && <span className="fig" aria-label={`Takes ${minutesLabel(task.estimate_min)}`}>{minutesLabel(task.estimate_min)}</span>}
+        {!done && task.estimate_min && <span className="fig"><span className="sr-only">Takes </span>{minutesLabel(pace ?? task.estimate_min)}{pace && <small className="muted"> at your pace</small>}</span>}
       </div>
     </li>
   )

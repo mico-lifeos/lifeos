@@ -85,7 +85,7 @@ Off until set up (docs/connector.md). It lets Claude use the website's database 
   everything through the REST API.
 - The consent page approves only requests that return to `https://claude.ai` or `https://claude.com`.
 - Fixed tools, a fixed table list, no free SQL.
-- **A chat gets a short list.** It may be reading a page or an e-mail that tells it what to do. It can read every record, your notes and money entries included, and add, change, plan and complete, through the same checks
+- **A chat gets a short list.** It may be reading a page or an e-mail that tells it what to do. It can read every record except your notes and money entries, which only the app itself gets, and add, change, plan and complete, through the same checks
   as the artifact. The record in `activity` is written before the change, with the way back, and cannot be switched off. It cannot delete, change
   settings, or touch that record. Whatever looks wrong comes back as a question instead of being saved.
 - **The artifact proves that it is the artifact.** Its other writes need a code that only the website can create, with a normal sign-in and never with a connector

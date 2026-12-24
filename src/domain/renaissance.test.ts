@@ -3,10 +3,10 @@ import { describe, expect, it } from 'vitest'
 import { applyMoves, ahead, level, workDay } from './level'
 import { brief, loadSentence } from './brief'
 import { road } from './road'
-import { formatMoney, monthSummary, parseMoney } from './money'
+import { formatMoney, monthSummary, parseMoney, sameCategory } from './money'
 import { captureRows, parseCapture } from './capture'
 import { itemsInRange } from './calendar'
-import { dayLoad, planDay } from './plan'
+import { dayLoad, nextAction, planDay } from './plan'
 import { safeUrl } from './tasks'
 import { DEFAULTS } from './defaults'
 import type { AcademicRequirement, CalendarEvent, MoneyBudget, MoneyEntry, Task } from './types'
@@ -52,6 +52,17 @@ describe('levelling', () => {
     const tasks = [T('a', { focus_date: d0, estimate_min: 200 }), T('b', { focus_date: d0, estimate_min: 150 }), T('c', { due_date: '2026-12-24', estimate_min: 250 })]
     expect(level(lines(tasks), d0, tz).map(m => [m.task.id, m.to])).toEqual([['a', '2026-12-25']])
   })
+  it('leaves an exam with a length on its day', () => {
+    const l = lines([T('exam', { due_date: '2026-12-25', estimate_min: 400 }), T('read', { due_date: '2026-12-25', estimate_min: 60 })], [], [{ task_id: 'exam', requirement_type: 'exam' }])
+    expect(l[2]).toMatchObject({ total: 460, over: 160 })
+    expect(level(l, d0, tz).map(m => m.task.id)).toEqual(['read'])
+  })
+  it('does not put work after its hour on the day it is due', () => {
+    const work = (hour: string) => [T('a', { focus_date: '2026-12-25', due_at: `2026-12-26T${hour}:00Z`, estimate_min: 120 }), T('b', { due_date: '2026-12-25', estimate_min: 240 }), T('c', { due_date: '2026-12-24', estimate_min: 290 }), T('d', { due_date: d0, estimate_min: 290 })]
+    expect(level(lines(work('01:00')), d0, tz)).toEqual([]) // 9:00 AM: one hour after the day starts
+    expect(level(lines(work('07:00')), d0, tz).map(m => [m.task.id, m.to])).toEqual([['a', '2026-12-26']]) // 3:00 PM
+    expect(level(ahead({ tasks: work('07:00'), items: itemsInRange([E('Class', '08:00', '14:00', '2026-12-26')], [], d0, '2027-01-10', tz), reqs: [], from: d0, days: 7, now, tz, settings }), d0, tz)).toEqual([]) // only an hour is free before then
+  })
   it('says what it could not fix', () => {
     const huge = lines([T('huge', { due_date: '2026-12-25', estimate_min: 540 }), T('small', { due_date: '2026-12-25', estimate_min: 60 })])
     const moves = level(huge, d0, tz)
@@ -71,26 +82,60 @@ describe('the sentence on Now', () => {
   }
   const bill = T('Pay bill', { due_date: '2026-12-22', estimate_min: 15 })
   it('names the next fixed item and what fits before it', () => expect(say([bill], [E('Lecture', '10:50', '12:00')])).toBe('50 min until Lecture. “Pay bill” fits before it: overdue by 1 day, 15 min.'))
-  it('does not claim that something fits when it does not', () => expect(say([T('Essay', { due_date: d0, estimate_min: 90 })], [E('Lecture', '10:50', '12:00')])).toBe('50 min until Lecture. “Essay” is first on your list, but needs more than that: due today, 1 h 30 min.'))
+  it('does not claim that something fits when it does not', () => expect(say([T('Essay', { due_date: d0, estimate_min: 90 })], [E('Lecture', '10:50', '12:00')])).toBe('50 min until Lecture. “Essay” is first on your list. It needs 1 h 30 min, so start it after Lecture: due today.'))
+  it('counts with your usual pace when the suggested times do', () => {
+    const items = itemsInRange([E('Lecture', '10:50', '12:00')], [], d0, d0, tz), b = brief({ tasks: [T('Essay', { due_date: d0, estimate_min: 45 })], items, now, tz, settings, load: dayLoad([], items, d0, now, tz, settings), pace: 1.35 })
+    expect(b.line).toBe('“Essay” is first on your list. It needs 1 h at your pace, so start it after Lecture: due today.')
+  })
   it('knows when a class is on', () => expect(say([bill], [E('Lecture', '09:30', '11:00'), E('Lab', '13:00', '16:00')])).toBe('Until 11:00 AM: Lecture. Then 2 h free before Lab.'))
-  it('adds up a day without fixed items', () => expect(say([T('Long', { due_date: d0, estimate_min: 800 })], [])).toBe('Nothing is fixed today. “Long” is first: due today, 13 h 20 min. The list is 1 h 20 min longer than the time left.'))
+  it('adds up a day without fixed items', () => expect(say([T('Long', { due_date: d0, estimate_min: 800 })], [])).toBe('No classes or events today. “Long” is first: due today, 13 h 20 min. The list is 1 h 20 min longer than the time left.'))
   it('marks an assumed length', () => expect(say([T('Read', { focus_date: d0 })], [])).toMatch(/one of your priorities, about 45 min, assumed\.$/))
+  it('counts down to your own planned work too', () => {
+    const essay = T('Essay', { due_date: d0, estimate_min: 60, scheduled_start: '2026-12-23T03:00:00Z', scheduled_end: '2026-12-23T04:00:00Z' })
+    expect(say([essay], [E('Lab', '13:00', '16:00')])).toBe('1 h until Essay. You planned it for 11:00 AM: due today, 1 h.')
+    expect(say([essay, bill], [])).toBe('1 h until Essay. “Pay bill” fits before it: overdue by 1 day, 15 min.')
+  })
+  it('names an all-day event and one after the planning hours', () => {
+    const trip = { ...DEFAULTS.events, id: 'trip', title: 'Field trip', all_day: true, start_date: d0, end_date: d0 } as CalendarEvent
+    expect(say([], [trip])).toBe('All day: Field trip. Nothing is planned yet.')
+    expect(say([bill], [E('Bus', '23:00', '23:30')], new Date('2026-12-23T14:30:00Z'))).toBe('30 min until Bus. Your planning hours are over.')
+  })
   it('looks at tomorrow in the evening', () => {
     const tomorrow = itemsInRange([E('Lecture', '08:00', '09:30', '2026-12-24')], [], '2026-12-24', '2026-12-24', tz)[0]
-    expect(say([bill], [], new Date('2026-12-23T14:30:00Z'), tomorrow)).toBe('Today is over by your planning hours. Tomorrow starts with Lecture at 8:00 AM.')
+    expect(say([bill], [], new Date('2026-12-23T14:30:00Z'), tomorrow)).toBe('Your planning hours are over. Tomorrow starts with Lecture at 8:00 AM.')
+  })
+})
+
+describe('work planned for a later day', () => {
+  const tasks = [T('later', { due_date: d0, focus_date: '2026-12-24', estimate_min: 60 }), T('today', { due_date: d0, estimate_min: 30 })]
+  it('is neither placed today nor counted against it, and is not the next thing', () => {
+    const plan = planDay({ tasks, items: [], day: d0, now, tz, settings })
+    expect(plan.blocks.map(b => b.task.id)).toEqual(['today'])
+    expect(plan.unplaced).toMatchObject([{ task: { id: 'later' }, why: 'Already planned for Thu, Dec 24' }])
+    expect(dayLoad(tasks, [], d0, now, tz, settings).demand).toBe(30)
+    expect(nextAction(tasks, [], now, tz)?.task.id).toBe('today')
   })
 })
 
 describe('the road', () => {
+  it('draws what began yesterday and what ends tomorrow at its place in this day', () => {
+    const night = [E('Overnight', '22:00', '23:00', '2026-12-22'), E('Tonight', '23:00', '23:59')]
+    night[0].end_at = '2026-12-22T22:00:00.000Z' // 6:00 AM today
+    night[1].end_at = '2026-12-23T18:00:00.000Z' // 2:00 AM tomorrow
+    const r = road(itemsInRange(night, [], d0, d0, tz), [], { start: 480, end: 1320 }, null, tz, d0)
+    expect(r.stretches.filter(s => s.kind === 'item').map(s => [s.key, s.start, s.end])).toEqual([[`e:Overnight:2026-12-22`, 0, 360], [`e:Tonight:${d0}`, 1380, 1440]])
+    const block = [T('late work', { scheduled_start: '2026-12-22T15:00:00Z', scheduled_end: '2026-12-22T17:00:00Z' })] // 11 PM to 1 AM
+    expect(road(itemsInRange([], block, d0, d0, tz), [], { start: 480, end: 1320 }, null, tz, d0).stretches[0]).toMatchObject({ start: 0, end: 60 })
+  })
   it('fills the day with fixed items, suggestions and what is free between them, without overlaps', () => {
     const tasks = [T('a', { due_date: d0, estimate_min: 60 })], items = itemsInRange([E('Early', '08:00', '09:30'), E('Class', '13:00', '16:00')], tasks, d0, d0, tz)
     const plan = planDay({ tasks, items, day: d0, now, tz, settings })
-    const r = road(items, plan.blocks, { start: 480, end: 1320 }, 600, tz)
+    const r = road(items, plan.blocks, { start: 480, end: 1320 }, 600, tz, d0)
     expect(r.stretches.map(s => [s.kind, s.start, s.end])).toEqual([['item', 480, 570], ['idea', 600, 660], ['free', 660, 780], ['item', 780, 960], ['free', 960, 1320]])
     expect(r.stretches[0].past).toBe(true)
     expect([r.from, r.to]).toEqual([480, 1320])
   })
-  it('grows for something outside the planning hours', () => expect(road(itemsInRange([E('Flight', '05:30', '07:00')], [], d0, d0, tz), [], { start: 480, end: 1320 }, null, tz)).toMatchObject({ from: 300, to: 1320 }))
+  it('grows for something outside the planning hours', () => expect(road(itemsInRange([E('Flight', '05:30', '07:00')], [], d0, d0, tz), [], { start: 480, end: 1320 }, null, tz, d0)).toMatchObject({ from: 300, to: 1320 }))
 })
 
 describe('money', () => {
@@ -102,7 +147,19 @@ describe('money', () => {
     ['paid 1,200.50 for bills internet', { amount: 1200.5, category: 'Bills', note: 'internet' }], ['received 5000 from allowance', { kind: 'income', amount: 5000, category: 'Income', note: 'allowance' }],
     ['php 40 photocopy', { amount: 40, category: 'Other', note: 'photocopy' }], ['spent 60 pesos fun', { amount: 60, category: 'Fun', note: null }],
   ])('reads “%s”', (text, x) => expect(parseMoney(text, past, [])).toMatchObject(x))
-  it.each(['150 lunch boxes', 'pay 2 bills', 'paid', 'spend three hours on essay', '$20 book', 'spent 1.5.2 x', 'Quiz 3 fri 9am'])('leaves “%s” alone', text => expect(parseMoney(text, past, [])).toBeNull())
+  it.each(['150 lunch boxes', 'pay 2 bills', 'paid', 'spend three hours on essay', '$20 book', 'spent 1.5.2 x', 'Quiz 3 fri 9am',
+    'spend 2 hours on thesis friday', 'spent 3 hours reading', 'bought 3 notebooks', 'got 3 quizzes', 'received 2 emails', 'received 12 emails', 'paid 2 bills', 'got 95 on quiz 3', 'spend 30 min on review'])('leaves “%s” alone', text => expect(parseMoney(text, past, [])).toBeNull())
+  it('takes the sign of the set currency only', () => {
+    expect(parseMoney('$20 book', [], [], 'USD')).toMatchObject({ amount: 20 })
+    expect(parseMoney('€20 book', [], [], 'USD')).toBeNull()
+    expect(parseMoney('₱20 book', [], [], 'EUR')).toBeNull()
+    expect(parseMoney('bought ₱60 pens', [], [])).toMatchObject({ amount: 60, note: 'pens' })
+  })
+  it('keeps one spelling per category and whole centavos per day', () => {
+    expect(sameCategory('food ', ['Food'])).toBe('Food')
+    expect(sameCategory('Books', ['Food'])).toBe('Books')
+    expect(monthSummary([], [budget('Food', 26.1)], '2026-12', d0).perDay).toBe(2.9)
+  })
   it('adds up a month and spreads what is left over the days that remain', () => {
     const s = monthSummary([entry({ amount: 0.1 }), entry({ amount: 0.2 }), entry({ amount: 900, category: 'Books' }), entry({ amount: 5000, kind: 'income', category: 'Income' }), entry({ amount: 999, entry_date: '2026-11-30' })], [budget('Food', 900.3)], '2026-12', d0)
     expect(s).toMatchObject({ income: 5000, spent: 900.3, limit: 900.3, limited: 0.3, left: 900, daysLeft: 9, perDay: 100 }) // 23 to 31 December is nine days

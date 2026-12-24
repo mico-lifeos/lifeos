@@ -85,7 +85,7 @@ export interface InboxItem extends Base {
   content: string
   url: string | null
   processed_at: ISOTime | null
-  outcome: 'task' | 'event' | 'project' | 'requirement' | 'archived' | null
+  outcome: 'task' | 'event' | 'project' | 'requirement' | 'note' | 'money' | 'archived' | null
 }
 
 export type ProjectStatus = 'planned' | 'active' | 'on_hold' | 'completed' | 'archived'

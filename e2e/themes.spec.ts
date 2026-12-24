@@ -76,7 +76,7 @@ test.describe('themes and appearance', () => {
     await add(page, 'E2E themed task', 'Task')
     await page.getByRole('checkbox', { name: 'Complete E2E themed task' }).click()
     await expect(toast(page)).toContainText('Completed')
-    await toast(page).getByRole('button', { name: 'Undo' }).click()
+    await toast(page).getByRole('button', { name: 'Undo' }).last().click() // the newest one
     await expect(page.locator('li.task', { hasText: 'E2E themed task' })).toBeVisible()
   })
 

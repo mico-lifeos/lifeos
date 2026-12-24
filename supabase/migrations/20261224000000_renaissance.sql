@@ -43,6 +43,10 @@ alter table public.user_settings
   add column currency text not null default 'PHP' check (currency ~ '^[A-Z]{3}$'),
   add column daily_limit smallint not null default 300 check (daily_limit between 30 and 960);
 
+-- An inbox line can also become a note or a money entry.
+alter table public.inbox_items drop constraint inbox_items_outcome_check,
+  add constraint inbox_items_outcome_check check (outcome in ('task', 'event', 'project', 'requirement', 'note', 'money', 'archived'));
+
 -- Same guard as every other personal table: owner only, through RLS, with no privileges for anon.
 do $$
 declare t text;

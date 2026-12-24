@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 
-export interface Toast { id: number; message: string; tone?: 'info' | 'error'; action?: { label: string; run: () => void }; duration?: number }
+export interface Toast { id: number; message: string; tone?: 'info' | 'error'; action?: { label: string; run: () => void }; undo?: () => void; duration?: number }
 let toasts: Toast[] = []
 let seq = 0
 const subs = new Set<() => void>()
@@ -12,7 +12,7 @@ export function toast(t: Omit<Toast, 'id'>) {
   const id = ++seq
   toasts = [...toasts.slice(-2), { ...t, id }]
   emit()
-  const ms = t.duration ?? (t.tone === 'error' ? 8000 : t.action ? 6000 : 3000)
+  const ms = t.duration ?? (t.tone === 'error' ? 8000 : t.action || t.undo ? 6000 : 3000)
   if (ms > 0) setTimeout(() => dismiss(id), ms)
   return id
 }
@@ -36,6 +36,7 @@ export function Toaster() {
         <div key={t.id} className={`toast ${t.tone === 'error' ? 'error' : ''}`} role={t.tone === 'error' ? 'alert' : 'status'}>
           <p>{t.message}</p>
           {t.action && <button onClick={() => { dismiss(t.id); t.action!.run() }}>{t.action.label}</button>}
+          {t.undo && <button onClick={() => { dismiss(t.id); t.undo!() }}>Undo</button>}
           <button className="x" aria-label="Dismiss" onClick={() => dismiss(t.id)}><X size={16} /></button>
         </div>
       ))}

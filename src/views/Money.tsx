@@ -3,8 +3,8 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { ChevronLeft, ChevronRight, Trash2 } from 'lucide-react'
 import { useSettings, useTables, useWrite } from '../data/store'
 import { addDays, addMonths, formatDate, isISODate, parts, relativeDay, startOfMonth, today } from '../domain/dates'
-import { categories, formatMoney, monthSummary, parseMoney } from '../domain/money'
-import type { MoneyEntry } from '../domain/types'
+import { categories, formatMoney, monthSummary, parseMoney, sameCategory } from '../domain/money'
+import type { MoneyBudget, MoneyEntry } from '../domain/types'
 import { Card, Empty, ErrorState, Loading, Progress } from '../ui/ui'
 import { toast } from '../ui/toast'
 import { useNow } from './useNow'
@@ -35,11 +35,11 @@ export default function Money() {
     e.preventDefault()
     if (!seen) return setErr('Start with the amount, for example “150 lunch” or “received 5000 allowance”.')
     if (day && !isISODate(day)) return setErr('Choose a valid day.')
-    if (await write.insert('money_entries', [{ entry_date: day || (current ? d0 : last), ...seen }])) { setLine(''); setErr('') }
+    if (await write.insert('money_entries', [{ entry_date: day || (current ? d0 : last), ...seen }])) { setLine(l => (l === line ? '' : l)); setErr('') }
   }
   async function addLimit(e: FormEvent) {
     e.preventDefault()
-    const n = Math.round(Number(limit.replaceAll(',', '')) * 100) / 100, name = cat.trim().slice(0, 60)
+    const n = Math.round(Number(limit.replaceAll(',', '')) * 100) / 100, name = sameCategory(cat.trim().slice(0, 60), names)
     if (!name || !(n > 0) || n > 9_999_999_999) return toast({ tone: 'error', message: 'A limit needs a category and an amount above 0.' })
     const old = data.money_budgets.find(b => b.category.toLowerCase() === name.toLowerCase())
     if (old ? await write.update('money_budgets', old.id, { monthly_limit: n }) : await write.insert('money_budgets', [{ category: name, monthly_limit: n }])) { setCat(''); setLimit('') }
@@ -49,12 +49,17 @@ export default function Money() {
     if (await write.remove('money_entries', [e.id])) toast({ message: `Deleted ${f(e.amount)}, ${e.note ?? e.category}`, action: { label: 'Undo', run: () => void write.insert('money_entries', [snap]) } })
   }
 
+  async function removeLimit(b: MoneyBudget) {
+    const { user_id: _u, created_at: _c, updated_at: _m, ...snap } = b
+    if (await write.remove('money_budgets', [b.id])) toast({ message: `Removed the limit of ${f(b.monthly_limit)} for ${b.category}`, action: { label: 'Undo', run: () => void write.insert('money_budgets', [snap]) } })
+  }
+
   return (
     <div className="money">
       <header className="say">
         <h1>{!m.limit ? <><mark>{f(m.spent)}</mark> spent in {formatDate(anchor, { month: 'long' })}.</> : m.left < 0 ? <><mark>{f(-m.left)}</mark> over your limits in {formatDate(anchor, { month: 'long' })}.</>
           : m.perDay !== null ? <><mark>{f(m.perDay)}</mark> a day until {formatDate(last)}.</> : <><mark>{f(m.left)}</mark> was left of your limits.</>}</h1>
-        <p className="say-line">{m.limit ? <>Limits add up to {f(m.limit)}. {f(m.limited)} of that is spent{m.perDay !== null && m.left > 0 && <>, which leaves {f(m.left)} for {m.daysLeft} day{m.daysLeft === 1 ? '' : 's'}</>}.</> : 'Set a monthly limit below to see what is left per day.'}{m.income > 0 && <> Received this month: {f(m.income)}.</>}</p>
+        <p className="say-line">{m.limit ? <>Limits add up to {f(m.limit)}. {f(m.limited)} of that is spent{m.perDay !== null && m.left > 0 && <>, which leaves {f(m.left)} for {m.daysLeft} day{m.daysLeft === 1 ? '' : 's'}</>}.{m.spent > m.limited && <> Another {f(Math.round((m.spent - m.limited) * 100) / 100)} went to categories without a limit.</>}</> : 'Set a monthly limit below to see what is left per day.'}{m.income > 0 && <> Received this month: {f(m.income)}.</>}</p>
         <div className="row"><button type="button" className="icon-btn" aria-label="Previous month" onClick={() => setAnchor(a => addMonths(a, -1))}><ChevronLeft size={18} /></button><span className="fig" aria-live="polite">{monthName}</span>
           <button type="button" className="icon-btn" aria-label="Next month" disabled={current} onClick={() => setAnchor(a => addMonths(a, 1))}><ChevronRight size={18} /></button></div>
       </header>
@@ -74,7 +79,7 @@ export default function Money() {
         <Card title="Categories">
           {m.rows.length ? <ul className="limits">{m.rows.map(r => <li key={r.category} className={r.left !== null && r.left < 0 ? 'is-over' : ''}>
             <div className="row"><b>{r.category}</b><span className="spacer" /><span className="fig">{f(r.spent)}{r.limit !== null && <span className="muted"> of {f(r.limit)}</span>}</span>
-              {r.budget && <button type="button" className="icon-btn sm" aria-label={`Remove the limit for ${r.category}`} onClick={() => void write.remove('money_budgets', [r.budget!.id])}><Trash2 size={15} /></button>}</div>
+              {r.budget && <button type="button" className="icon-btn sm" aria-label={`Remove the limit for ${r.category}`} onClick={() => void removeLimit(r.budget!)}><Trash2 size={15} /></button>}</div>
             {r.limit !== null ? <><Progress value={(r.spent / r.limit) * 100} label={`${r.category}: ${f(r.spent)} of ${f(r.limit)}`} /><span className={`small ${r.left! < 0 ? 'text-red' : 'muted'}`}>{r.left! < 0 ? `${f(-r.left!)} over` : `${f(r.left!)} left`}</span></> : <span className="small muted">No limit set</span>}</li>)}</ul>
             : <p className="muted">Categories appear with your first entry or limit.</p>}
           <form className="quick-add limit-form" onSubmit={addLimit}>

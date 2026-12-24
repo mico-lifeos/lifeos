@@ -1,4 +1,4 @@
-import { Component, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { Component, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode, useLayoutEffect } from 'react'
 import { Check, X } from 'lucide-react'
 import { registerToastHost } from './toast'
 
@@ -21,6 +21,7 @@ export function Dialog({ open, onClose, title, children, footer, wide, dirty }: 
     if (!open && d.open) d.close()
     return open && toastHost.current ? registerToastHost(toastHost.current) : undefined
   }, [open])
+  useLayoutEffect(() => { const d = ref.current; return () => { if (d?.open) d.close() } }, []) // closing, not only removing, returns the focus
   const close = async () => { if (!dirty || await confirmDiscard()) onClose() }
   return (
     <dialog ref={ref} className={`dialog ${wide ? 'wide' : ''}`} aria-labelledby={id}

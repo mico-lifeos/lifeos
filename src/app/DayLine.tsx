@@ -11,7 +11,7 @@ export function DayLine() {
   const { data, ready } = useTables('events', 'tasks')
   const { timezone: tz, plan_start, plan_end } = useSettings()
   const now = useNow(), d0 = today(tz, now), at = localMinutes(now, tz)
-  const r = useMemo(() => road(itemsInRange(data.events, data.tasks, d0, d0, tz), [], { start: plan_start, end: plan_end }, at, tz), [data.events, data.tasks, d0, tz, plan_start, plan_end, at])
+  const r = useMemo(() => road(itemsInRange(data.events, data.tasks, d0, d0, tz), [], { start: plan_start, end: plan_end }, at, tz, d0), [data.events, data.tasks, d0, tz, plan_start, plan_end, at])
   if (!ready) return <div className="dayline" aria-hidden="true" />
   const pc = (m: number) => `${((m - r.from) / (r.to - r.from)) * 100}%`
   const items = r.stretches.filter(s => s.kind === 'item')

@@ -31,7 +31,7 @@ only the website can create; the database keeps its hash, the artifact keeps it 
 | Tool | For | Does | Marked |
 |---|---|---|---|
 | `lifeos_overview` | chats | Today and the coming days in words | read-only |
-| `read_tables` | both | Rows of named tables, in pages. Includes notes and money entries | read-only |
+| `read_tables` | both | Rows of named tables, in pages. Notes and money only with the code of the app | read-only |
 | `add_items` | chats | Adds tasks, subtasks, events and inbox entries, but no notes or money. Recorded, can be undone | write |
 | `change_tasks` | chats | Changes, plans, completes tasks. Recorded, can be undone | destructive |
 | `app_check`, `app_insert`, `app_update`, `app_complete`, `app_delete` | the artifact, with its code | Every other write | destructive |

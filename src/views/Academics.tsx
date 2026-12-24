@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { ArrowLeft, CalendarPlus, ClipboardPaste, Plus, Trash2 } from 'lucide-react'
+import { CalendarPlus, ClipboardPaste, Plus, Trash2 } from 'lucide-react'
 import { useSettings, useTables, useWrite } from '../data/store'
 import { addDays, dayIn, formatDate, formatTime, localDate, relativeDay, today, weekday, zoned } from '../domain/dates'
 import { computeGrades, weightedAverage } from '../domain/grades'
@@ -38,7 +38,7 @@ function RequirementList({ tasks, reqs, subjects, tz, d0 }: { tasks: Task[]; req
                 {due && <span className={overdue ? 'text-red' : ''}>{overdue ? 'Overdue, was due ' : 'Due '}{dayIn(due, d0)}{t.due_at ? `, ${formatTime(t.due_at, tz)}` : ''}</span>}
               </span>
             </button>
-            <Pipeline task={t} req={r} />
+            <Pipeline task={t} req={r} brief />
           </li>
         )
       })}
@@ -100,11 +100,11 @@ export default function Academics() {
         <div className="tiles subjects">
           {subjects.map(s => {
             const g = computeGrades(data.grading_categories.filter(c => c.subject_id === s.id), data.assessments.filter(a => a.subject_id === s.id), s.grading_method, s.target_percent)
-            const next = data.tasks.filter(t => t.subject_id === s.id && t.kind === 'requirement' && isOpen(t)).sort(compareTasks(now, tz))[0]
+            const next = data.tasks.filter(t => t.subject_id === s.id && !t.parent_id && isOpen(t)).sort(compareTasks(now, tz))[0]
             return (
               <a key={s.id} className="tile" href={href(`/academics/subjects/${s.id}`)}>
                 <div><h3>{swatch(s.color)}{s.name}</h3><span className="small muted">{[s.code, s.units ? `${s.units} units` : null].filter(Boolean).join(', ')}</span></div>
-                <div>{next ? <><span>{next.title}</span>{dueDay(next, tz) && <span className="small muted">due {dayIn(dueDay(next, tz)!, d0)}</span>}</> : <span className="muted">No open requirements</span>}
+                <div>{next ? <><span>{next.title}</span>{dueDay(next, tz) && <span className="small muted">due {dayIn(dueDay(next, tz)!, d0)}</span>}</> : <span className="muted">No open work</span>}
                   {!g.weightsValid && g.categories.length > 0 && <span className="small text-orange">Weights total {g.weightTotal}%, not 100%</span>}</div>
                 <div className="end"><span className="standing">{g.current === null ? 'No grades' : `${g.current.toFixed(1)}%`}</span>{g.current !== null && <span className="small muted">estimated{s.target_percent ? `, target ${s.target_percent}%` : ''}</span>}</div>
               </a>
@@ -233,6 +233,9 @@ export function SubjectDetail({ id }: { id: string }) {
   const d0 = today(tz, now)
   const reqTasks = data.tasks.filter(t => t.subject_id === id && t.kind === 'requirement' && !t.parent_id).sort(compareTasks(now, tz))
 
+  const g = computeGrades(data.grading_categories.filter(c => c.subject_id === id), data.assessments.filter(a => a.subject_id === id), s.grading_method, s.target_percent)
+  const standing = g.current === null ? 'No grades yet.' : `${g.current.toFixed(1)}% so far${s.target_percent ? `, aiming for ${s.target_percent}%` : ''}.`
+
   async function del() {
     if (!await ask({ title: `Delete ${s!.name}?`, body: 'Its grading setup, grades and study topics are deleted. Tasks and events are kept without a subject. This cannot be undone.', confirm: 'Delete subject', danger: true })) return
     if (await write.remove('subjects', [id])) { toast({ message: 'Subject deleted' }); navigate('/academics') }
@@ -240,14 +243,13 @@ export function SubjectDetail({ id }: { id: string }) {
 
   return (
     <>
-      <a className="btn btn-sm btn-ghost" href={href('/academics')} style={{ marginBottom: 8 }}><ArrowLeft size={15} aria-hidden="true" />Study</a>
-      <PageHead title={s.name} sub={[s.code, s.professor, s.units ? `${s.units} units` : null].filter(Boolean).join(' · ')}>
+      <PageHead title={s.name} sub={`${standing} ${[s.code, s.professor, s.units ? `${s.units} units` : null].filter(Boolean).join(', ')}`}>
         <button className="btn" onClick={() => setEditing(true)}>Edit</button>
         <button className="btn" onClick={() => openTask(undefined, { kind: 'study', subject_id: id, title: `Study: ${s.name}` })}>Plan study session</button>
         <button className="btn btn-primary" onClick={() => openTask(undefined, { kind: 'requirement', subject_id: id })}><Plus size={16} aria-hidden="true" />Requirement</button>
       </PageHead>
       <div className="tabs" role="tablist" aria-label="Subject sections">
-        {([['requirements', 'Requirements'], ['grades', 'Grades'], ['schedule', 'Class schedule'], ['study', 'Study']] as [Tab, string][]).map(([k, l]) => (
+        {([['requirements', 'Requirements'], ['grades', 'Grades'], ['schedule', 'Class schedule'], ['study', 'Topics']] as [Tab, string][]).map(([k, l]) => (
           <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}>{l}</button>
         ))}
       </div>

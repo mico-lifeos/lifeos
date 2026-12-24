@@ -1,5 +1,5 @@
 // Ahead: two weeks of work against the time each day really has, and one action that evens it out.
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useSettings, useTables, useWrite } from '../data/store'
 import { loadSentence } from '../domain/brief'
@@ -27,6 +27,10 @@ export default function Ahead() {
   const d0 = today(tz, now)
   const [weeks, setWeeks] = useState(0)
   const [moves, setMoves] = useState<Move[] | null>(null)
+  // The buttons change with the preview: the focus goes to the first of the new ones, and the result is read out.
+  const acts = useRef<HTMLDivElement>(null), refocus = useRef(false)
+  useEffect(() => { if (refocus.current) { refocus.current = false; acts.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus() } }, [moves])
+  const preview = (m: Move[] | null) => { refocus.current = true; setMoves(m) }
   const [busy, setBusy] = useState(false)
   const from = addDays(d0, weeks * 7), to = addDays(from, DAYS - 1)
   const external = useExternal(from, to)
@@ -47,7 +51,7 @@ export default function Ahead() {
     const list = live!
     setBusy(true)
     const saved = await Promise.all(list.map(m => write.update('tasks', m.task.id, { focus_date: m.to })))
-    setBusy(false); setMoves(null)
+    setBusy(false); preview(null)
     const n = saved.filter(Boolean).length
     if (n) toast({ message: `${n} task${n === 1 ? '' : 's'} moved. Deadlines are unchanged.`, action: { label: 'Undo', run: () => list.forEach((m, i) => { if (saved[i]) void write.update('tasks', m.task.id, { focus_date: m.task.focus_date }, { force: true }) }) } })
   }
@@ -56,11 +60,12 @@ export default function Ahead() {
     <div className="ahead">
       <header className="say">
         <h1><mark>{glue(say.mark)}</mark>{glue(say.rest)}</h1>
+        <p className="sr-only" role="status">{live ? `${say.mark}${say.rest}` : ''}</p>
         <p className="say-line">{live ? 'Only the day you work on it changes. Deadlines stay, and nothing is saved until you keep it.'
           : over ? 'Levelling moves whole tasks to the nearest day with room, never past a deadline.' : `A full day is ${minutesLabel(settings.daily_limit)} of work, less when classes take the time.`}</p>
-        <div className="row">
-          {live ? <>{live.length > 0 && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void keep()}>{busy ? 'Saving…' : 'Keep these moves'}</button>}<button type="button" className="btn" onClick={() => setMoves(null)}>{live.length ? 'Put everything back' : 'OK'}</button></>
-            : over && <button type="button" className="btn btn-primary" onClick={() => setMoves(level(lines, d0, tz))}>Level the load</button>}
+        <div className="row" ref={acts}>
+          {live ? <>{live.length > 0 && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void keep()}>{busy ? 'Saving…' : 'Keep these moves'}</button>}<button type="button" className="btn" onClick={() => preview(null)}>{live.length ? 'Put everything back' : 'OK'}</button></>
+            : over && <button type="button" className="btn btn-primary" onClick={() => preview(level(lines, d0, tz))}>Level the load</button>}
           <span className="spacer" />
           <span className="pager"><button type="button" className="icon-btn" aria-label="A week earlier" disabled={weeks === 0} onClick={() => { setMoves(null); setWeeks(w => w - 1) }}><ChevronLeft size={18} /></button>
           <span className="fig" aria-live="polite">{formatDate(from)} to {formatDate(to)}</span>

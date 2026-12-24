@@ -9,25 +9,30 @@ export type CallTool = (tool: string, input: object) => Promise<any> // eslint-d
 /** `code`: proves to the connector that this is LifeOS and not a chat; without a valid one only reading works. */
 export function linkedBackend(call: CallTool, code: string, auth: Omit<Backend, 'kind' | 'list' | 'insert' | 'update' | 'remove' | 'completeTask' | 'onChange' | 'damaged' | 'refuses'>): Backend {
   type Batch = { tables: Set<TableName>; done: Promise<Record<string, unknown[]>> }
-  let batch: Batch | null = null
+  const batches: { own: Batch | null; rest: Batch | null } = { own: null, rest: null }
   async function readAll(tables: TableName[]) {
     const out: Record<string, unknown[]> = {}
+    if (!tables.length) return out
     for (let next: unknown = null; ;) {
-      const r = await call('read_tables', { tables, next })
+      const r = await call('read_tables', { tables, next, code })
       for (const [t, rows] of Object.entries(r.tables as Record<string, unknown[]>)) out[t] = [...(out[t] ?? []), ...rows]
       if (!r.next) return out
       next = r.next
     }
   }
+  // Apart from the rest: these need the code, and a connector from before 0.3 does not know them. The other pages keep working then.
+  const own = new Set<TableName>(['notes', 'money_entries', 'money_budgets'])
+  const readOwn = (tables: TableName[]) => readAll(tables).catch((e: Error & { code?: string }) => { throw e.code || !/invalid/i.test(e.message) ? e : new Error('The LifeOS connector is older than this app. Update it to see notes and money.') })
   return {
     ...auth,
     kind: 'linked',
     async list<T extends TableName>(table: T) {
-      if (!batch) {
+      const kind = own.has(table) ? 'own' : 'rest'
+      if (!batches[kind]) {
         const tables = new Set<TableName>()
-        batch = { tables, done: new Promise(r => setTimeout(r, 25)).then(() => { batch = null; return readAll([...tables]) }) }
+        batches[kind] = { tables, done: new Promise(r => setTimeout(r, 25)).then(() => { batches[kind] = null; return (kind === 'own' ? readOwn : readAll)([...tables]) }) }
       }
-      const mine = batch
+      const mine = batches[kind]
       mine.tables.add(table)
       return ((await mine.done)[table] ?? []) as Row<T>[]
     },

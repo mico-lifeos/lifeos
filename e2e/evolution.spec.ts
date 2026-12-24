@@ -200,7 +200,7 @@ test('insights match the known demo records', async ({ app: page }) => {
   await expect(page.getByRole('region', { name: 'Tasks completed' }).locator('.big-num')).toHaveText('7')
   await expect(page.getByRole('region', { name: 'Tracked focus' }).locator('.big-num')).toHaveText('8 h 5 min')
   await expect(page.getByRole('region', { name: 'Finished on time' })).toContainText('6 of 8 deadlines')
-  await expect(page.locator('section', { has: page.getByRole('heading', { name: 'Estimates against real time' }) })).toContainText('1.33×')
+  await expect(page.locator('section', { has: page.getByRole('heading', { name: 'Estimates against real time' }) })).toContainText('1.35×') // 1.33 in steps of 0.05, the figure the suggested times use
 })
 
 test('leaving a form with changes asks first, inside the app', async ({ app: page }) => {

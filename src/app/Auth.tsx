@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { pendingWrites, useBackend } from '../data/store'
 import type { Session } from '../data/backend'
 import { session } from '../platform'
+import { dropTexts, unsavedTexts } from '../features/useDraft'
 import { Field, Loading, ask } from '../ui/ui'
 import { clearToasts } from '../ui/toast'
 
@@ -16,11 +17,14 @@ export function useSignOut() {
   const backend = useBackend()
   const qc = useQueryClient()
   return async () => {
-    if (pendingWrites() > 0 && !await ask({ title: 'Sign out now?', body: 'A change is still being saved and may be lost.', confirm: 'Sign out', danger: true })) return
+    dispatchEvent(new Event('lifeos:flush')) // text that is still being typed
+    for (let i = 0; i < 30 && pendingWrites() > 0; i++) await new Promise(r => setTimeout(r, 100))
+    if ((pendingWrites() > 0 || unsavedTexts() > 0) && !await ask({ title: 'Sign out now?', body: 'A change is not saved yet and would be lost.', confirm: 'Sign out', danger: true })) return
     await backend.signOut()
     qc.clear()
     clearToasts()
     session.set('lifeos.draft', null)
+    dropTexts()
     location.hash = ''
   }
 }

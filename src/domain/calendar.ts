@@ -78,11 +78,11 @@ export function taskItems(tasks: Task[], from: ISODate, to: ISODate, tz: string)
     const base = { title: t.title, source: 'task' as const, sourceId: t.id, recurring: !!t.recurrence,
       subjectId: t.subject_id, categoryId: t.category_id, done: !isOpen(t) }
     if (t.scheduled_start && t.scheduled_end) {
-      const d = localDate(t.scheduled_start, tz)
-      if (d >= from && d <= to) {
+      const d = localDate(t.scheduled_start, tz), last = localDate(new Date(new Date(t.scheduled_end).getTime() - 1), tz)
+      if (last >= from && d <= to) {
         const startMin = localMinutes(t.scheduled_start, tz)
         const len = (new Date(t.scheduled_end).getTime() - new Date(t.scheduled_start).getTime()) / 60_000
-        out.push({ ...base, key: `b:${t.id}`, kind: 'block', date: d, endDate: localDate(new Date(new Date(t.scheduled_end).getTime() - 1), tz),
+        out.push({ ...base, key: `b:${t.id}`, kind: 'block', date: d, endDate: last,
           allDay: false, start: t.scheduled_start, end: t.scheduled_end, startMin, endMin: startMin + len })
       }
     }
@@ -114,6 +114,10 @@ export function itemsInRange(events: CalendarEvent[], tasks: Task[], from: ISODa
 }
 
 export const itemsOn = (items: CalItem[], d: ISODate) => items.filter(i => i.date <= d && i.endDate >= d)
+
+/** The timed items of a day in minutes of that day: one that began the evening before starts below 0, one that runs on ends above 1440. */
+export const timedOn = (items: CalItem[], d: ISODate) => itemsOn(items, d).filter(i => !i.allDay && i.startMin !== undefined)
+  .map(i => { const shift = diffDays(i.date, d) * 1440; return shift ? { ...i, startMin: i.startMin! - shift, endMin: i.endMin === undefined ? undefined : i.endMin - shift } : i })
 
 /** Side-by-side lanes for overlapping timed items in one day column. */
 export function layoutDay(items: CalItem[]): (CalItem & { lane: number; lanes: number })[] {

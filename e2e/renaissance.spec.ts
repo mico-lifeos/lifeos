@@ -138,7 +138,7 @@ test('notes: saved while typing, kept with a subject, found again, deleted with 
   await page.getByLabel('Text', { exact: true }).fill('Q = 1.84 L H^1.5, suppressed')
   await go(page, '#/academics/subjects/00000000-0000-4000-9000-000000000102') // leaving at once keeps the last words
   await expect.poll(async () => (await rows(page, 'notes')).find(n => n.title === 'Weir formula')?.body).toBe('Q = 1.84 L H^1.5, suppressed')
-  await page.getByRole('tab', { name: 'Study' }).click()
+  await page.getByRole('tab', { name: 'Topics' }).click()
   await page.getByRole('link', { name: 'Weir formula' }).click()
   await page.locator('.note-foot').getByRole('button', { name: 'Delete' }).click()
   await expect.poll(async () => (await rows(page, 'notes')).some(n => n.title === 'Weir formula')).toBe(false)

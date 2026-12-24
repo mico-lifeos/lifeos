@@ -57,6 +57,19 @@ describe('connector tools', () => {
       await expect(call('add_items', { items: [{ type: 'create_task', title: 'x' }] })).resolves.toMatchObject({ saved: [], not_possible: [expect.stringMatching(/row-level security/)] })
     }
   })
+  it('keep notes and money to the app itself', async () => {
+    await as(db, OWNER, `insert into public.notes (title, body) values ('Diary', 'text')`)
+    for (const c of [undefined, '', code.slice(0, -1)]) await expect(chat()('read_tables', { tables: ['tasks', 'notes'], ...(c !== undefined && { code: c }) })).rejects.toMatchObject({ code: 'app_only' })
+    for (const t of ['money_entries', 'money_budgets']) await expect(chat()('read_tables', { tables: [t] })).rejects.toMatchObject({ code: 'app_only' })
+    expect(JSON.stringify(await chat()('lifeos_overview', {}))).not.toContain('Diary')
+    expect((await linkedBackend(chat(), code, auth).list('notes')).map(n => n.title)).toContain('Diary')
+  })
+  it('let the other pages work when the connector is older than the app', async () => {
+    const old: CallTool = async (tool, input) => { if ((input as { tables: string[] }).tables.includes('notes')) throw new Error('MCP error -32602: Input validation error: Invalid arguments for tool read_tables'); return chat()(tool, input) }
+    const b = linkedBackend(old, code, auth), [tasks, notes] = await Promise.allSettled([b.list('tasks'), b.list('notes')])
+    expect(tasks.status).toBe('fulfilled')
+    expect(notes).toMatchObject({ status: 'rejected', reason: { message: expect.stringMatching(/older than this app/) } })
+  })
   it('refuse unknown tables, other owners and oversized calls', async () => {
     await expect(chat()('read_tables', { tables: ['app_owner'] })).rejects.toThrow()
     await expect(chat()('app_insert', { code, table: 'tasks', rows: Array.from({ length: 201 }, () => ({ title: 'x' })) })).rejects.toThrow()

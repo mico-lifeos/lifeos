@@ -94,10 +94,10 @@ export function useWrite() {
     const set = <T extends TableName>(t: T, rows: Row<T>[]) => { void qc.cancelQueries({ queryKey: qk(t) }); qc.setQueryData(qk(t), rows) }
     const keyOf = <T extends TableName>(t: T, r: Row<T>) => (r as unknown as Record<string, unknown>)[KEY[t]] as string
 
-    async function run<R>(table: TableName, op: () => Promise<R>, rollback: () => void, retry?: () => Promise<unknown>): Promise<R | null> {
+    async function run<R>(table: TableName, op: () => Promise<R>, rollback: () => void, retry?: () => Promise<unknown>, quiet = false): Promise<R | null> {
       if (!navigator.onLine) {
         rollback()
-        toast({ tone: 'error', message: 'You are offline. This change was not saved.' })
+        if (!quiet) toast({ tone: 'error', message: 'You are offline. This change was not saved.' })
         return null
       }
       setSync({ pending: sync.pending + 1 })
@@ -110,7 +110,7 @@ export function useWrite() {
         setSync({ pending: sync.pending - 1, failed: true })
         rollback()
         if (e instanceof ConflictError) throw e
-        toast({ tone: 'error', message: describeError(e), action: retry ? { label: 'Retry', run: () => void retry() } : undefined })
+        if (!quiet) toast({ tone: 'error', message: describeError(e), action: retry ? { label: 'Retry', run: () => void retry() } : undefined })
         return null
       } finally { setTimeout(() => working(table, -1)) } // after the caller has put the saved row in the cache
     }
@@ -138,7 +138,7 @@ export function useWrite() {
       /** Update one row. Conflicts are surfaced with a choice; the cache never silently drops the user's edit.
        *  Updates to the same row are sent one at a time, each based on the version the previous one saved,
        *  so quick successive edits are not mistaken for a change made on another device. */
-      async update<T extends TableName>(table: T, key: string, patch: Partial<Row<T>>, opts: { force?: boolean } = {}): Promise<Row<T> | null> {
+      async update<T extends TableName>(table: T, key: string, patch: Partial<Row<T>>, opts: { force?: boolean; /** The caller shows failures and conflicts itself. */ quiet?: boolean } = {}): Promise<Row<T> | null> {
         const id = `${table}:${key}`
         const apply = (rows: Row<T>[]) => rows.map(r => (keyOf(table, r) === key ? { ...r, ...patch } : r))
         let prev = get(table).find(r => keyOf(table, r) === key)
@@ -157,7 +157,7 @@ export function useWrite() {
           const expected = opts.force ? undefined : (prev as { updated_at?: string } | undefined)?.updated_at
           result = await run(table, () => backend.update(table, key, patch, expected),
             () => set(table, get(table).map(r => (keyOf(table, r) === key && prev ? prev : r))),
-            () => api.update(table, key, patch, opts))
+            () => api.update(table, key, patch, opts), opts.quiet)
           if (result) { const saved = result; set(table, get(table).map(r => (keyOf(table, r) === key ? saved : r))) }
           return result
         } catch (e) {
@@ -165,7 +165,7 @@ export function useWrite() {
           const current = e.current as Row<T> | null
           if (current) set(table, get(table).map(r => (keyOf(table, r) === key ? current : r)))
           else set(table, get(table).filter(r => keyOf(table, r) !== key))
-          toast({
+          if (!current || !opts.quiet) toast({
             tone: 'error', duration: 15000,
             message: current ? 'This item was changed on another device. Showing the latest version; your edit was not applied.'
               : 'This item was deleted on another device.',

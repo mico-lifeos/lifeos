@@ -24,7 +24,9 @@ let current: Open = null
 const subs = new Set<() => void>()
 const set = (o: Open) => { current = o; subs.forEach(s => s()) }
 let panel: string | null = null
-const setPanel = (id: string | null) => { panel = id; subs.forEach(s => s()) }
+/** What opened the panel last: it gets the focus back. */
+export const panelOpener: { el: HTMLElement | null } = { el: null }
+const setPanel = (id: string | null) => { if (id && !(document.activeElement as HTMLElement | null)?.closest('.panel')) panelOpener.el = document.activeElement as HTMLElement | null; panel = id; subs.forEach(s => s()) }
 export const closePanel = () => setPanel(null)
 export const usePanel = () => useSyncExternalStore(cb => { subs.add(cb); return () => subs.delete(cb) }, () => panel)
 export const openTask = (id?: string, defaults?: Partial<Task> & { requirement_type?: RequirementType }) => (id ? setPanel(id) : set({ type: 'task', defaults }))

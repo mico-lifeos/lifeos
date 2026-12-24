@@ -46,6 +46,12 @@ describe('comparing two sides', () => {
 })
 
 describe('merging a file', () => {
+  it('lists a money limit that is not the same, although each side gave it its own id', () => {
+    const limit = (n: number, amount: number) => ({ ...DEFAULTS.money_budgets, id: id(n), category: 'Food', monthly_limit: amount })
+    const plan = planImport(JSON.stringify({ format: 'lifeos-export', version: 2, tables: { money_budgets: [limit(1, 4000)] } }), { money_budgets: [limit(2, 5000)] } as unknown as Rows, 'merge')
+    expect(plan.rows.money_budgets).toEqual([])
+    expect(plan.differ!.map(d => [d.table, d.key, d.fields])).toEqual([['money_budgets', id(2), ['monthly_limit']]])
+  })
   it('points out records it would skip although they differ, and takes the file’s version only when asked', async () => {
     const b = docBackend('claude', store({ tasks: { [id(1)]: task(1, { notes: 'here' }), [id(2)]: task(2) } }), 'owner', auth), cur = { tasks: await b.list('tasks') } as unknown as Rows
     const file = JSON.stringify({ format: 'lifeos-export', version: 2, tables: { tasks: [task(1, { notes: 'file', due_date: '2026-12-30' }), task(2), task(3)] } }), plan = planImport(file, cur, 'merge')

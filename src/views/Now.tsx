@@ -10,7 +10,7 @@ import { dueToday as habitDue } from '../domain/habits'
 import { MIN_ACCURACY_SAMPLE, estimateAccuracy, paceFactor } from '../domain/insights'
 import { column, resolveLayout, type CardId } from '../domain/layout'
 import { workDay } from '../domain/level'
-import { dayLoad, planDay } from '../domain/plan'
+import { dayLoad, needed, planDay } from '../domain/plan'
 import { compareTasks, dueDay, isOpen, isOverdue } from '../domain/tasks'
 import { isDue, review } from '../domain/study'
 import type { Task } from '../domain/types'
@@ -58,7 +58,7 @@ export default function Now() {
     const upcoming = open.filter(t => { const d = dueDay(t, tz); return d && d > d0 && diffDays(d0, d) <= (exam(t) ? 21 : 7) }).sort((a, b) => dueDay(a, tz)!.localeCompare(dueDay(b, tz)!) || cmp(a, b))
     const active = data.projects.filter(p => p.status === 'active')
     return {
-      items: mine, work, plan, load, factor, upcoming, exam,
+      items: mine, work, plan, load, factor, used, upcoming, exam,
       tomorrow: itemsOn(items, d1).filter(i => !i.allDay && i.kind !== 'deadline' && i.kind !== 'block' && i.start).sort((a, b) => a.start!.localeCompare(b.start!))[0],
       done: top.filter(t => t.status === 'completed' && t.completed_at && localDate(t.completed_at, tz) === d0),
       reviews: data.study_topics.filter(t => isDue(t, d0)),
@@ -81,15 +81,24 @@ export default function Now() {
   if (error) return <ErrorState error={error} onRetry={refetch} />
   if (!ready) return <Loading label="Loading today" />
 
-  const say = briefly({ tasks: data.tasks.filter(t => !skipped.has(t.id)), items: v.items, now, tz, settings, load: v.load, tomorrow: v.tomorrow })
+  const say = briefly({ tasks: data.tasks.filter(t => !skipped.has(t.id)), items: v.items, now, tz, settings, load: v.load, tomorrow: v.tomorrow, pace: v.used })
   const { order, hidden } = resolveLayout(settings.today_layout)
   const empty = !data.tasks.length && !data.events.length && !data.projects.length && !data.subjects.length
   const rowProps = { all: data.tasks, tz, now, subjects: data.subjects, projects: data.projects, reqs: data.academic_requirements }
   const running = say.task && focus.running?.task_id === say.task.id
   const skip = (id: string) => { skipped = new Set(skipped).add(id); redraw(n => n + 1) }
-  const minutesOf = (t: Task) => v.plan.blocks.find(b => b.task.id === t.id)?.minutes ?? t.estimate_min ?? settings.default_estimate
+  const minutesOf = (t: Task) => v.plan.blocks.find(b => b.task.id === t.id)?.minutes ?? needed(t, settings.default_estimate, v.used)
   const unplaced = v.work.filter(t => !t.scheduled_start || localDate(t.scheduled_start, tz) !== d0 || new Date(t.scheduled_end!) <= now)
   const late = v.work.filter(t => isOverdue(t, now, tz))
+  const paced = (t: Task) => (v.used !== 1 && t.estimate_min && needed(t, 0, v.used) !== t.estimate_min ? needed(t, 0, v.used) : undefined)
+  // Once the planning hours are over, what is left can go to tomorrow in one press. Exams and quizzes stay on their day.
+  const rest = localMinutes(now, tz) >= settings.plan_end ? unplaced.filter(t => !data.academic_requirements.some(r => r.task_id === t.id && ['exam', 'quiz', 'recitation'].includes(r.requirement_type))) : []
+
+  async function tomorrow() {
+    const saved = await Promise.all(rest.map(t => write.update('tasks', t.id, { focus_date: d1, scheduled_start: null, scheduled_end: null })))
+    const n = saved.filter(Boolean).length
+    if (n) toast({ message: `${n} task${n === 1 ? '' : 's'} set for tomorrow. Deadlines are unchanged.`, undo: () => rest.forEach((t, i) => { if (saved[i]) void write.update('tasks', t.id, { focus_date: t.focus_date, scheduled_start: t.scheduled_start, scheduled_end: t.scheduled_end }, { force: true }) }) })
+  }
 
   async function place(list: { task: Task; start: string; minutes: number }[]) {
     if (list.length === 1) { const el = page.current?.querySelector(`.st-idea [data-task="${list[0].task.id}"], .now-work [data-row="${list[0].task.id}"]`); if (el) moving.current = { id: list[0].task.id, from: el.getBoundingClientRect() } }
@@ -106,7 +115,7 @@ export default function Now() {
         {v.work.length ? <ul className="list">
           {v.work.map(t => {
             const idea = v.plan.blocks.find(b => b.task.id === t.id), why = v.plan.unplaced.find(u => u.task.id === t.id)?.why
-            return <TaskRow key={t.id} task={t} {...rowProps} side={<>{isOverdue(t, now, tz) && <Reschedule tasks={[t]} label={`Move ${t.title}`} compact />}{unplaced.includes(t) ? (idea
+            return <TaskRow key={t.id} task={t} {...rowProps} pace={paced(t)} side={<>{isOverdue(t, now, tz) && <Reschedule tasks={[t]} label={`Move ${t.title}`} compact />}{unplaced.includes(t) ? (idea
               ? <button type="button" className="btn btn-sm" data-row={t.id} title={idea.why} onClick={() => void place([idea])}>Place at {formatTime(idea.start, tz)}<span className="sr-only">, {t.title}</span></button>
               : <span className="small muted no-place">{skipped.has(t.id) ? 'Not now' : why ?? ''}</span>) : <span className="fig on-road">{formatTime(t.scheduled_start!, tz)}</span>}</>} />
           })}
@@ -148,10 +157,11 @@ export default function Now() {
           <button type="button" className="btn" onClick={() => void (running ? focus.finish(say.task!) : actions.complete(say.task!))}>Done</button>
           <button type="button" className="btn btn-ghost" onClick={() => skip(say.task!.id)}>Not now</button>
         </div>}
+        {!say.task && rest.length > 0 && <div className="row"><button type="button" className="btn" onClick={() => void tomorrow()}>Do the other {rest.length === 1 ? 'task' : `${rest.length} tasks`} tomorrow</button></div>}
       </header>
       {external.error && <p className="note warn" role="status">{external.error}</p>}
       <Road items={v.items} ideas={v.plan.blocks} win={{ start: settings.plan_start, end: settings.plan_end }} now={localMinutes(now, tz)} day={d0} tz={tz}
-        waiting={unplaced.map(task => ({ task, minutes: minutesOf(task) }))} onPlace={(task, start, minutes) => void place([{ task, start, minutes }])} />
+        waiting={unplaced.map(task => ({ task, minutes: minutesOf(task) }))} soon={v.upcoming.filter(t => !t.scheduled_start && !v.exam(t)).slice(0, 5).map(task => ({ task, minutes: minutesOf(task) }))} onPlace={(task, start, minutes) => void place([{ task, start, minutes }])} />
       <div className="now-grid">
         <div className="stack">{empty && <Welcome />}{col('main')}</div>
         <div className="stack">{col('side')}<button type="button" className="btn btn-sm btn-ghost customize" onClick={() => setCustomizing(true)}>Arrange this page</button></div>

@@ -57,7 +57,7 @@ export const SCHEMAS = {
     category_id: nul(uuid), subject_id: nul(uuid), all_day: z.boolean(), start_at: nul(ts), end_at: nul(ts), start_date: nul(date), end_date: nul(date),
     recurrence: nul(recurrence), exdates: z.array(date).max(1000), external_source: nul(z.literal('google')), external_id: nul(text(500)), external_etag: nul(text(500)), ...stamps }),
   inbox_items: z.object({ id: uuid, kind: z.enum(['note', 'task', 'idea', 'url', 'academic', 'project', 'reminder']), content: text(10000).min(1),
-    url: nul(text(2000)), processed_at: nul(ts), outcome: nul(z.enum(['task', 'event', 'project', 'requirement', 'archived'])), ...stamps }),
+    url: nul(text(2000)), processed_at: nul(ts), outcome: nul(z.enum(['task', 'event', 'project', 'requirement', 'note', 'money', 'archived'])), ...stamps }),
   goals: z.object({ id: uuid, title: text(200).min(1), why: nul(text(2000)), area: z.enum(['academics', 'career', 'health', 'finance', 'personal', 'skills']),
     status: z.enum(['active', 'paused', 'achieved', 'dropped']), target_date: nul(date), metric_unit: nul(text(30)), metric_target: nul(z.number().positive()),
     metric_current: nul(z.number()), achieved_at: nul(ts), sort_order: z.number(), ...stamps }),
@@ -198,8 +198,12 @@ export function planImport(raw: string, existing: Partial<Record<TableName, Reco
       for (let k = 0; k < ok.length; k++) { const sig = `${ok[k].habit_id}|${ok[k].log_date}`; if (seen.has(sig)) { ok.splice(k--, 1); dup++ } seen.add(sig) }
     }
     if (t === 'money_budgets') { // unique (category)
-      const seen = new Set(mode === 'merge' ? (existing.money_budgets ?? []).map(r => r.category) : [])
-      for (let k = 0; k < ok.length; k++) { const c = ok[k].category; if (seen.has(c)) { ok.splice(k--, 1); dup++ } seen.add(c) }
+      const mine = new Map(mode === 'merge' ? (existing.money_budgets ?? []).map(r => [r.category, r.id]) : []), seen = new Set(mine.keys())
+      for (let k = 0; k < ok.length; k++) {
+        const c = ok[k].category
+        if (seen.has(c)) { const [r] = ok.splice(k--, 1); dup++; if (mine.has(c)) (known[t] ??= []).push({ ...r, id: mine.get(c) }) } // listed as a difference when the limit is not the same
+        seen.add(c)
+      }
     }
     if (t === 'focus_sessions') for (let k = ok.length - 1; k >= 0; k--) if (!ok[k].ended_at) { ok.splice(k, 1); invalid++; if (errors.length < 20) errors.push('A focus session that was still running is not imported.') }
     rows[t] = ok

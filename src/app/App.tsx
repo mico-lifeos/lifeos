@@ -75,7 +75,7 @@ export default function App() {
   useEffect(() => {
     document.title = `${title} · LifeOS`
     if (first.current) { first.current = false; return } // on navigation only: taking focus on load is refused inside a frame
-    main.current?.focus({ preventScroll: true })
+    if (!main.current?.contains(document.activeElement)) main.current?.focus({ preventScroll: true }) // unless the page put it in a field of its own
     window.scrollTo(0, 0)
   }, [route.name, route.params.id]) // eslint-disable-line react-hooks/exhaustive-deps
 

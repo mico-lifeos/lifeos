@@ -42,7 +42,7 @@ export default function Review() {
       nextWeek: top.filter(t => { const d = dueDay(t, tz); return isOpen(t) && d && d >= nextFrom && d <= nextTo }).sort(cmp),
       nextEvents: [...itemsInRange(data.events, [], nextFrom, nextTo, tz), ...external.items],
       milestones: data.milestones.filter(m => inWeek(m.completed_at)),
-      requirements: top.filter(t => t.kind === 'requirement' && t.status !== 'archived' && !['confirmed', 'graded'].includes(stageOf(t, data.academic_requirements.find(r => r.task_id === t.id)))).sort(cmp),
+      requirements: top.filter(t => t.kind === 'requirement' && t.status !== 'archived' && !['submitted', 'confirmed', 'graded'].includes(stageOf(t, data.academic_requirements.find(r => r.task_id === t.id)))).sort(cmp),
       study: top.filter(t => t.kind === 'study' && t.status === 'completed' && inWeek(t.completed_at)),
       reviewed: data.study_topics.filter(t => t.last_reviewed_on && t.last_reviewed_on >= from && t.last_reviewed_on <= to),
       inbox: data.inbox_items.filter(i => !i.processed_at),
@@ -123,8 +123,8 @@ export default function Review() {
               <span><span className="task-title">{m.title}</span> <span className="task-meta">{data.projects.find(p => p.id === m.project_id)?.name}</span></span></li>)}</ul>
               : <p className="small muted">None this week.</p>}
           </Card>
-          <Card title="Remaining academic requirements" count={v.requirements.length}>
-            {v.requirements.length ? <ul className="list">{v.requirements.map(t => <TaskRow key={t.id} task={t} {...rowProps} />)}</ul> : <Empty title="All requirements confirmed or graded" />}
+          <Card title="Requirements to hand in" count={v.requirements.length}>
+            {v.requirements.length ? <ul className="list">{v.requirements.map(t => <TaskRow key={t.id} task={t} {...rowProps} />)}</ul> : <Empty title="Everything is handed in" />}
           </Card>
           <Card title="Study" count={`${v.study.length} sessions`}>
             {v.study.length + v.reviewed.length ? <ul className="list">

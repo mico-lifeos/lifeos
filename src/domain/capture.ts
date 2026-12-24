@@ -287,8 +287,8 @@ export function captureRows(c: Capture, kind: CaptureKind, raw: string, tz: stri
   if (!text) return 'Type something to capture.'
   if (kind === 'inbox') { const url = safeUrl(text); return { table: 'inbox_items', row: { content: text.slice(0, 10000), kind: url ? 'url' : 'note', url } } }
   if (kind === 'note') { const t = text.replace(/^\s*note:\s*/i, ''); return t ? { table: 'notes', row: { title: t.slice(0, 200), body: t.length > 200 ? t.slice(0, 20000) : null, subject_id: c.subject_id, project_id: c.project_id } } : 'Type something to capture.' }
-  const title = (c.title || text).slice(0, 300)
-  const links = { subject_id: c.subject_id, category_id: c.category_id }
+  const whole = c.title || text, title = whole.slice(0, 300)
+  const links = { subject_id: c.subject_id, category_id: c.category_id, ...(whole.length > 300 && { notes: whole.slice(0, 20000) }) } // nothing typed is cut off
   if (kind === 'event') {
     if (!c.date) return 'An event needs a day, for example “tomorrow” or “Jan 12”.'
     if (!c.time) return { table: 'events', row: { ...links, title, all_day: true, start_date: c.date, end_date: c.date, recurrence: c.recurrence } }

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useSettings, useTables, useWrite } from '../data/store'
-import { addDays, formatDateTime, today, zoned } from '../domain/dates'
+import { addDays, dayIn, formatDateTime, localDate, today, zoned } from '../domain/dates'
+import { formatMoney, parseMoney } from '../domain/money'
 import { safeUrl } from '../domain/tasks'
 import type { InboxItem, InboxKind } from '../domain/types'
 import { navigate } from '../app/router'
@@ -9,11 +10,11 @@ import { Empty, ErrorState, Loading, PageHead, Segmented } from '../ui/ui'
 import { toast } from '../ui/toast'
 
 const KIND_LABEL: Record<InboxKind, string> = { note: 'Note', task: 'Task', idea: 'Idea', url: 'Link', academic: 'Academic', project: 'Project', reminder: 'Reminder' }
-const OUTCOME: Record<string, string> = { task: 'Became a task', event: 'Became an event', project: 'Became a project', requirement: 'Became a requirement', archived: 'Archived' }
+const OUTCOME: Record<string, string> = { task: 'Became a task', event: 'Became an event', project: 'Became a project', requirement: 'Became a requirement', note: 'Became a note', money: 'Entered in Money', archived: 'Archived' }
 
 export default function Inbox() {
-  const { data, ready, error, refetch } = useTables('inbox_items')
-  const { timezone: tz } = useSettings()
+  const { data, ready, error, refetch } = useTables('inbox_items', 'money_entries', 'money_budgets')
+  const { timezone: tz, currency } = useSettings()
   const write = useWrite()
   const [show, setShow] = useState<'open' | 'processed'>('open')
   const [text, setText] = useState('')
@@ -29,7 +30,7 @@ export default function Inbox() {
     const v = text.trim()
     if (!v) return
     const url = safeUrl(v)
-    if (await write.insert('inbox_items', [{ content: v.slice(0, 10000), kind: url ? 'url' : 'note', url }])) setText('')
+    if (await write.insert('inbox_items', [{ content: v.slice(0, 10000), kind: url ? 'url' : 'note', url }])) setText(t => (t.trim() === v ? '' : t))
   }
   const done = (i: InboxItem, outcome: InboxItem['outcome']) => write.update('inbox_items', i.id, { processed_at: new Date().toISOString(), outcome })
   const titleOf = (i: InboxItem) => i.content.split('\n')[0].slice(0, 300)
@@ -57,6 +58,19 @@ export default function Inbox() {
     if (!(await write.insert('projects', [{ id, name: titleOf(i).slice(0, 120), description: notesOf(i), links: linksOf(i), status: 'planned' }]))) return
     await done(i, 'project')
     navigate(`/projects/${id}`)
+  }
+  async function toNote(i: InboxItem) {
+    const id = crypto.randomUUID()
+    if (!(await write.insert('notes', [{ id, title: titleOf(i).slice(0, 200), body: i.content.length > 200 || notesOf(i) ? i.content.slice(0, 20000) : null }]))) return
+    await done(i, 'note')
+    navigate(`/notes/${id}`)
+  }
+  const moneyIn = (i: InboxItem) => [i.content, `spent ${i.content}`].map(t => parseMoney(t, data.money_entries, data.money_budgets, currency)).find(Boolean)
+  async function toMoney(i: InboxItem) {
+    const m = moneyIn(i)!, id = crypto.randomUUID()
+    if (!(await write.insert('money_entries', [{ id, entry_date: localDate(i.created_at, tz), ...m }]))) return
+    await done(i, 'money')
+    toast({ message: `${formatMoney(m.amount, currency)} ${m.kind === 'income' ? 'received' : `spent on ${m.category}`}, ${dayIn(localDate(i.created_at, tz), today(tz))}`, action: { label: 'Undo', run: () => { void write.remove('money_entries', [id]); void write.update('inbox_items', i.id, { processed_at: null, outcome: null }, { force: true }) } } })
   }
   async function archive(i: InboxItem) {
     if (await done(i, 'archived')) toast({ message: 'Archived', action: { label: 'Undo', run: () => void write.update('inbox_items', i.id, { processed_at: null, outcome: null }, { force: true }) } })
@@ -91,7 +105,7 @@ export default function Inbox() {
                   </div>
                   <div className="task-side">
                     {!i.processed_at ? <div className="segmented" role="group" aria-label={`What is “${titleOf(i)}”?`}>
-                      {([['Task', () => toTask(i)], ['Requirement', () => toTask(i, true)], ['Event', () => toEvent(i)], ['Project', () => toProject(i)], ['Archive', () => archive(i)], ['Delete', () => remove(i)]] as [string, () => unknown][]).map(([name, run]) => <button key={name} type="button" onClick={() => void run()}>{name}</button>)}
+                      {([['Task', () => toTask(i)], ['Requirement', () => toTask(i, true)], ['Event', () => toEvent(i)], ['Project', () => toProject(i)], ['Note', () => toNote(i)], ...(moneyIn(i) ? [['Money', () => toMoney(i)]] : []), ['Archive', () => archive(i)], ['Delete', () => remove(i)]] as [string, () => unknown][]).map(([name, run]) => <button key={name} type="button" onClick={() => void run()}>{name}</button>)}
                     </div> : <button type="button" className="btn btn-sm" onClick={() => write.update('inbox_items', i.id, { processed_at: null, outcome: null })}>Move back</button>}
                     {i.processed_at && <button type="button" className="btn btn-sm btn-ghost" aria-label={`Delete ${titleOf(i)}`} onClick={() => remove(i)}>Delete</button>}
                   </div>

@@ -24,6 +24,8 @@ const row = z.record(z.string(), z.unknown())
 const code = z.string().max(200).describe('Held by the LifeOS app only. A chat does not have it and must not ask for it.')
 const APP_ONLY = 'For the LifeOS app itself. A chat cannot use this; use add_items or change_tasks.'
 const PAGE = 1000
+/** Read by the app only: a chat gets no notes and no money, whoever asks it to. */
+export const PRIVATE_TABLES: TableName[] = ['notes', 'money_entries', 'money_budgets']
 /** Answers stay well under the size a page or a chat accepts; the rest follows with the next cursor. */
 export const MAX_BYTES = 400_000
 
@@ -45,6 +47,8 @@ export function lifeosServer(sb: Db, now = () => new Date()): McpServer {
     return Object.fromEntries(await Promise.all(names.map(async n => { const out: Row[] = []; for (let i = 0, more = true; more; i += PAGE) { const p = await page(n, i); out.push(...p.rows); more = p.more } return [n, out] }))) as never
   }
 
+  const isApp = async (c: string) => { const { data, error } = await sb.rpc('check_app_code', { p_code: c }); return !error && data === true }
+
   // ---------------------------------------------------------------- for chats
   server.registerTool('lifeos_overview', { title: 'Today and the coming days', description: 'Current date, free time, schedule, overdue and upcoming work, projects, subjects and goals, as short text with ids. Use it before answering questions about plans.', inputSchema: z.object({}), annotations: { readOnlyHint: true } }, async () => {
     try {
@@ -53,11 +57,12 @@ export function lifeosServer(sb: Db, now = () => new Date()): McpServer {
     } catch (e) { return failed(e as Problem) }
   })
 
-  server.registerTool('read_tables', { title: 'Read records', description: 'All rows of the named tables. When `next` is not null, call again with it to get the rest.', annotations: { readOnlyHint: true },
-    inputSchema: z.object({ tables: z.array(table).min(1).max(TABLE_ORDER.length), next: z.object({ table, start: z.number().int().min(0) }).nullish() }) }, async ({ tables, next }) => {
+  server.registerTool('read_tables', { title: 'Read records', description: `All rows of the named tables. When \`next\` is not null, call again with it to get the rest. ${PRIVATE_TABLES.join(', ')} are for the LifeOS app only and are refused in a chat.`, annotations: { readOnlyHint: true },
+    inputSchema: z.object({ tables: z.array(table).min(1).max(TABLE_ORDER.length), next: z.object({ table, start: z.number().int().min(0) }).nullish(), code: code.optional() }) }, async ({ tables, next, code: c }) => {
     const out: Partial<Record<TableName, unknown[]>> = {}
     let size = 0
     try {
+      if (tables.some(t => PRIVATE_TABLES.includes(t)) && !(c && await isApp(c))) return failed({ message: 'Notes and money can be read in the LifeOS app only, not in a chat.', code: 'app_only' })
       for (const t of tables.slice(next ? tables.indexOf(next.table) : 0)) {
         out[t] = []
         for (let start = next?.table === t ? next.start : 0; ;) {
@@ -122,7 +127,6 @@ export function lifeosServer(sb: Db, now = () => new Date()): McpServer {
     ({ items, despite_warnings }) => change(CHANGING, items, despite_warnings))
 
   // ---------------------------------------------------------------- for the LifeOS artifact
-  const isApp = async (c: string) => { const { data, error } = await sb.rpc('check_app_code', { p_code: c }); return !error && data === true }
   const app = <I extends { code: string }>(f: (i: I) => Promise<{ data: unknown; error: Problem | null } | { answer: unknown }>) => async (i: I) => {
     try {
       if (!await isApp(i.code)) return failed({ message: 'This tool needs the code of the LifeOS app. In a chat, use add_items or change_tasks.', code: 'app_only' })

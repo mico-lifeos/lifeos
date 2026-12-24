@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEven
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { useSettings, useTables, useWrite } from '../data/store'
 import { addDays, addMonths, formatDate, formatTime, localMinutes, startOfMonth, startOfWeek, today, zoned } from '../domain/dates'
-import { itemsInRange, itemsOn, layoutDay, markConflicts, type CalItem } from '../domain/calendar'
+import { itemsInRange, itemsOn, layoutDay, markConflicts, timedOn, type CalItem } from '../domain/calendar'
 import { openEvent, openExternal, openTask } from '../features/editors'
 import { useExternal } from '../features/External'
-import { Empty, ErrorState, Loading, PageHead, Segmented } from '../ui/ui'
+import { swatch } from '../features/TaskRow'
+import { Empty, ErrorState, Loading, Segmented } from '../ui/ui'
 import { toast } from '../ui/toast'
 import { useNow } from './useNow'
 
@@ -43,26 +44,25 @@ export default function Calendar() {
 
   const step = (n: number) => setAnchor(a => view === 'month' ? addMonths(startOfMonth(a), n) : addDays(a, n * (view === 'week' ? 7 : view === 'agenda' ? 30 : 1)))
   const title = view === 'month' ? formatDate(startOfMonth(anchor), { month: 'long', year: 'numeric' })
-    : view === 'day' ? formatDate(anchor, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })
+    : view === 'day' ? formatDate(anchor, { weekday: 'long', month: 'long', day: 'numeric', ...(anchor.slice(0, 4) !== d0.slice(0, 4) && { year: 'numeric' }) })
     : `${formatDate(from, { month: 'short', day: 'numeric' })} – ${formatDate(to, { month: 'short', day: 'numeric', year: 'numeric' })}`
   const conflicts = items.filter(i => i.conflict).length
 
   return (
     <>
-      <PageHead title="Timetable" sub={conflicts ? `${conflicts} overlapping items in view` : undefined}>
-        <button className="btn btn-primary" onClick={() => openEvent(undefined, { start_at: zoned(anchor, '09:00', tz), end_at: zoned(anchor, '10:00', tz) })}>
-          <Plus size={16} aria-hidden="true" />New event</button>
-      </PageHead>
-      <div className="cal-head">
-        <div className="row" style={{ gap: 4 }}>
+      <header className="cal-head">
+        <h1 aria-live="polite"><span className="sr-only">Timetable, </span>{title}</h1>
+        <div className="pager">
           <button className="icon-btn" aria-label="Previous" onClick={() => step(-1)}><ChevronLeft size={18} /></button>
           <button className="btn btn-sm" onClick={() => setAnchor(d0)}>Today</button>
           <button className="icon-btn" aria-label="Next" onClick={() => step(1)}><ChevronRight size={18} /></button>
         </div>
-        <h2 aria-live="polite">{title}</h2>
         <span className="spacer" />
         <Segmented label="Calendar view" value={view} onChange={setView} options={[['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['agenda', 'Agenda']]} />
-      </div>
+        <button className="btn btn-primary" onClick={() => openEvent(undefined, { start_at: zoned(anchor, '09:00', tz), end_at: zoned(anchor, '10:00', tz) })}>
+          <Plus size={16} aria-hidden="true" /><span>New event</span></button>
+      </header>
+      {conflicts > 0 && <p className="text-red cal-note">{conflicts} items here overlap.</p>}
 
       {external.error && <p className="note warn" role="status" style={{ marginBottom: 12 }}>{external.error}</p>}
       {view === 'month' ? <Month from={from} anchor={anchor} items={items} d0={d0} onPick={d => { setAnchor(d); setView('day') }} />
@@ -87,7 +87,7 @@ function TimeGrid({ days, items, d0, tz, now }: { days: string[]; items: CalItem
     if (el) el.scrollTop = Math.max(0, (days.includes(d0) ? localMinutes(now, tz) / 60 - 2 : 7) * 48)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const movable = (i: CalItem) => (i.kind === 'block' || (i.source === 'event' && !i.recurring)) && !i.allDay
+  const movable = (i: CalItem) => i.startMin! >= 0 && (i.kind === 'block' || (i.source === 'event' && !i.recurring)) && !i.allDay
 
   function onDown(e: RPointerEvent, item: CalItem) {
     if (!movable(item) || e.button !== 0) return
@@ -138,13 +138,13 @@ function TimeGrid({ days, items, d0, tz, now }: { days: string[]; items: CalItem
       <div className="cal-allday-label">all-day</div>
       {allDayRows.map((list, i) => (
         <div key={days[i]} className="cal-allday">
-          {list.map(it => <Chip key={it.key} item={it} />)}
+          {list.map(it => <Chip key={it.key} item={it} d0={d0} />)}
         </div>
       ))}
       <div className="cal-scroll" ref={scroller}>
         <div className="cal-hours" aria-hidden="true">{Array.from({ length: 23 }, (_, h) => <span key={h} style={{ top: `calc(var(--hour) * ${h + 1})` }}>{(h + 1) % 12 || 12} {h + 1 < 12 ? 'AM' : 'PM'}</span>)}</div>
         {days.map(d => {
-          const laid = layoutDay(itemsOn(items, d).filter(i => !i.allDay && i.date === d))
+          const laid = layoutDay(timedOn(items, d))
           return (
             <div key={d} className={`cal-day ${d === d0 ? 'is-today' : ''}`} data-date={d} role="group" aria-label={formatDate(d, { weekday: 'long', month: 'long', day: 'numeric' })}>
               {Array.from({ length: 48 }, (_, s) => (
@@ -153,26 +153,27 @@ function TimeGrid({ days, items, d0, tz, now }: { days: string[]; items: CalItem
               ))}
               {d === d0 && <div className="now-line" style={{ top: `calc(var(--hour) * ${localMinutes(now, tz) / 60})` }} aria-hidden="true" />}
               {laid.map(i => {
-                const dragging = drag?.key === i.key
-                const top = i.startMin! + (dragging ? drag.dy : 0)
+                const before = i.startMin! < 0 // began the evening before: only its last part is here, and it is moved from its own day
+                const dragging = drag?.key === i.key && !before
+                const top = Math.max(0, i.startMin!) + (dragging ? drag.dy : 0)
                 const end = i.kind === 'deadline' ? i.startMin! + 22 : Math.min(i.endMin!, 1440)
                 const hidden = dragging && drag.day !== d
                 return (
                   <button key={i.key} type="button"
-                    className={`ev k-${i.kind} ${i.done ? 'done' : ''} ${i.conflict ? 'conflict' : ''} ${dragging ? 'dragging' : ''}`}
-                    style={{ top: `calc(var(--hour) * ${top / 60})`, height: `max(20px, calc(var(--hour) * ${(end - i.startMin!) / 60} - 2px))`,
+                    className={`ev k-${i.kind} ${isLate(i, now, d0) ? 'late' : ''} ${i.done ? 'done' : ''} ${i.conflict ? 'conflict' : ''} ${dragging ? 'dragging' : ''}`}
+                    style={{ top: `calc(var(--hour) * ${top / 60})`, height: `max(20px, calc(var(--hour) * ${(end - Math.max(0, i.startMin!)) / 60} - 2px))`,
                       left: `calc(${(i.lane / i.lanes) * 100}% + 2px)`, width: `calc(${100 / i.lanes}% - 4px)`, visibility: hidden ? 'hidden' : undefined,
                       cursor: movable(i) ? 'grab' : 'pointer' }}
                     onPointerDown={e => onDown(e, i)} onPointerMove={onMove} onPointerUp={() => onUp(i)}
                     onPointerCancel={() => { dragInfo.current = null; setDrag(null) }}
                     onClick={e => { if (!movable(i)) open(i); e.preventDefault() }}
                     onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(i) } }}>
-                    <span className="sr-only">{KIND_LABEL[i.kind]}: </span>{i.kind === 'deadline' && <span aria-hidden="true">⚑ </span>}{i.title}
-                    {i.kind !== 'deadline' && i.start && <span className={end - i.startMin! >= 45 ? 't' : 'sr-only'}>{formatTime(i.start, tz)}{i.end && ` – ${formatTime(i.end, tz)}`}</span>}{i.conflict && <span className="sr-only">, overlaps another item</span>}
+                    <span className="sr-only">{KIND_LABEL[i.kind]}: </span><span><Tint item={i} />{i.kind === 'deadline' && <span aria-hidden="true">⚑ </span>}{i.title}</span>
+                    {i.kind !== 'deadline' && i.start && <> <span className={end - i.startMin! >= 45 ? 't' : 'sr-only'}>{formatTime(i.start, tz)}{i.end && ` – ${formatTime(i.end, tz)}`}</span></>}{i.conflict && <span className="sr-only">, overlaps another item</span>}
                   </button>
                 )
               })}
-              {drag && drag.day === d && !laid.some(l => l.key === drag.key) && (() => {
+              {drag && drag.day === d && !laid.some(l => l.key === drag.key && l.startMin! >= 0) && (() => {
                 const it = items.find(x => x.key === drag.key)
                 if (!it) return null
                 const top = it.startMin! + drag.dy
@@ -186,11 +187,18 @@ function TimeGrid({ days, items, d0, tz, now }: { days: string[]; items: CalItem
   )
 }
 
-function Chip({ item }: { item: CalItem }) {
+/** A deadline is marked red once it has passed, not before. */
+const isLate = (i: CalItem, now: Date, d0: string) => i.kind === 'deadline' && !i.done && (i.start ? new Date(i.start) < now : i.date < d0)
+function Tint({ item }: { item: CalItem }) {
+  const s = useTables('subjects').data.subjects.find(x => x.id === item.subjectId)
+  return s ? swatch(s.color) : null
+}
+
+function Chip({ item, d0 }: { item: CalItem; d0: string }) {
   return (
-    <button type="button" className={`chip k-${item.kind} ${item.done ? 'done' : ''} ${item.conflict ? 'conflict' : ''}`} onClick={() => open(item)}
+    <button type="button" className={`chip k-${item.kind} ${isLate(item, new Date(), d0) ? 'late' : ''} ${item.done ? 'done' : ''} ${item.conflict ? 'conflict' : ''}`} onClick={() => open(item)}
       title={item.title}>
-      <span className="sr-only">{KIND_LABEL[item.kind]}: </span>{item.kind === 'deadline' && <span aria-hidden="true">⚑ </span>}{item.title}
+      <span className="sr-only">{KIND_LABEL[item.kind]}: </span><Tint item={item} />{item.kind === 'deadline' && <span aria-hidden="true">⚑ </span>}{item.title}
     </button>
   )
 }
@@ -208,7 +216,7 @@ function Month({ from, anchor, items, d0, onPick }: { from: string; anchor: stri
             <button className={`month-date ${d === d0 ? 'is-today' : ''}`} onClick={() => onPick(d)} aria-label={`${formatDate(d, { weekday: 'long', month: 'long', day: 'numeric' })}, ${list.length} items. Open day.`}>
               {Number(d.slice(8))}
             </button>
-            {list.slice(0, 4).map(i => <Chip key={i.key} item={i} />)}
+            {list.slice(0, 4).map(i => <Chip key={i.key} item={i} d0={d0} />)}
             {list.length > 4 && <button className="chip" style={{ background: 'none', color: 'var(--ink-2)' }} onClick={() => onPick(d)}>+{list.length - 4} more</button>}
           </div>
         )
@@ -231,7 +239,7 @@ function Agenda({ from, to, items, d0, tz }: { from: string; to: string; items: 
               <li key={i.key} className="tl-item">
                 <span className="tl-time">{i.allDay ? 'All day' : i.start ? formatTime(i.start, tz) : ''}</span>
                 <button className={`tl-body k-${i.kind} ${i.done ? 'done' : ''}`} onClick={() => open(i)}>
-                  <span style={{ display: 'block', fontWeight: 500 }}>{i.title}</span>
+                  <span style={{ display: 'block', fontWeight: 500 }}><Tint item={i} />{i.title}</span>
                   <span className="small muted">{KIND_LABEL[i.kind]}{i.end && i.kind !== 'deadline' && !i.allDay ? ` · until ${formatTime(i.end, tz)}` : ''}{i.conflict ? ' · overlaps' : ''}</span>
                 </button>
               </li>

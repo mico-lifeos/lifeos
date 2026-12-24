@@ -1,7 +1,8 @@
 // One day as a road: fixed items, planned work, suggested work and the free stretches between them, in order.
 import { localMinutes } from './dates'
-import { layoutDay, type CalItem } from './calendar'
+import { layoutDay, timedOn, type CalItem } from './calendar'
 import type { Proposal, Slot } from './plan'
+import type { ISODate } from './types'
 
 export type Stretch =
   | { kind: 'item'; key: string; start: number; end: number; item: CalItem; lane: number; lanes: number; past: boolean }
@@ -12,8 +13,8 @@ export type Stretch =
 const SHORTEST = 15
 
 /** `win`: the planning hours. The road grows past them for anything that lies outside. */
-export function road(items: CalItem[], ideas: Proposal[], win: Slot, now: number | null, tz: string): { from: number; to: number; stretches: Stretch[] } {
-  const timed = layoutDay(items.filter(i => i.kind !== 'deadline' && !i.allDay && i.startMin !== undefined && i.endMin !== undefined))
+export function road(items: CalItem[], ideas: Proposal[], win: Slot, now: number | null, tz: string, day: ISODate): { from: number; to: number; stretches: Stretch[] } {
+  const timed = layoutDay(timedOn(items, day).filter(i => i.kind !== 'deadline' && i.endMin !== undefined))
   const placed: Stretch[] = [
     ...timed.map(i => ({ kind: 'item' as const, key: i.key, start: Math.max(0, i.startMin!), end: Math.min(1440, i.endMin!), item: i, lane: i.lane, lanes: i.lanes, past: now !== null && i.endMin! <= now })),
     ...ideas.map(p => { const start = localMinutes(p.start, tz); return { kind: 'idea' as const, key: `i:${p.task.id}`, start, end: start + p.minutes, idea: p, past: false as const } }),

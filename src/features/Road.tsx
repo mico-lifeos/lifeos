@@ -1,10 +1,11 @@
 // Today drawn as a road. Solid = fixed, outlined = work you gave a time, dashed = suggested, open road = free.
 // One list in the page for every screen: across on wide screens, down on phones (styles/pages.css).
-import { useState, type CSSProperties } from 'react'
-import { formatTime, localDate, localMinutes, minutesLabel, zoned } from '../domain/dates'
+import { useState, type CSSProperties, type ReactNode } from 'react'
+import { dayIn, formatTime, localDate, localMinutes, minutesLabel, zoned } from '../domain/dates'
 import type { CalItem } from '../domain/calendar'
 import type { Proposal, Slot } from '../domain/plan'
 import { road, type Stretch } from '../domain/road'
+import { dueDay } from '../domain/tasks'
 import type { ISODate, Task } from '../domain/types'
 import { Dialog, Field } from '../ui/ui'
 import { openEvent, openItem } from './editors'
@@ -14,22 +15,25 @@ export const clock = (m: number) => { const h = Math.floor(m / 60) % 24; return 
 const short = (m: number) => `${Math.floor(m / 60) % 12 || 12}${m % 60 ? `:${String(m % 60).padStart(2, '0')}` : ''}`
 const KIND: Record<string, string> = { event: 'Event', class: 'Class', exam: 'Exam', block: 'Your work' }
 
-export function Road({ items, ideas, win, now, day, tz, waiting, onPlace }: {
+interface Pick { task: Task; minutes: number }
+export function Road({ items, ideas, win, now, day, tz, waiting, soon, onPlace }: {
   items: CalItem[]; ideas: Proposal[]; win: Slot; now: number; day: ISODate; tz: string
   /** Work without a time, for the question "what goes here?". */
-  waiting: { task: Task; minutes: number }[]
+  waiting: Pick[]
+  /** Work for the coming days, for a stretch that today does not fill. */
+  soon: Pick[]
   onPlace: (task: Task, start: string, minutes: number) => unknown
 }) {
   const [gap, setGap] = useState<Slot | null>(null)
   const [earlier, setEarlier] = useState(false)
-  const r = road(items, ideas, win, now, tz)
+  const r = road(items, ideas, win, now, tz, day)
   const span = r.to - r.from, pc = (m: number) => ((m - r.from) / span) * 100
   const past = r.stretches.filter(s => s.past).length
   const style = (s: Stretch): CSSProperties => ({ ['--s' as string]: `${pc(s.start)}%`, ['--l' as string]: `${pc(s.end) - pc(s.start)}%`, ['--m' as string]: s.end - s.start,
     ...(s.kind === 'item' && { ['--lane' as string]: s.lane, ['--lanes' as string]: s.lanes }) })
   const allDay = items.filter(i => i.allDay && i.kind !== 'deadline')
   /** What is drawn is short; what is read out is the whole fact. */
-  const text = (title: string, sub: string, said: string, before = '') => <span className="st-text"><b>{before && <span className="sr-only">{before} </span>}{title}</b><small aria-hidden="true">{sub}</small><span className="sr-only">, {said}</span></span>
+  const text = (title: string, sub: ReactNode, said: string, before = '') => <span className="st-text"><b>{before && <span className="sr-only">{before} </span>}{title}</b><small aria-hidden="true">{sub}</small><span className="sr-only">, {said}</span></span>
   const next = r.stretches.find(s => s.end > now) // the marker stands before it on a phone
 
   return (
@@ -51,7 +55,7 @@ export function Road({ items, ideas, win, now, day, tz, waiting, onPlace }: {
                     {text(s.item.title, `${short(own ? localMinutes(own.start!, tz) : s.start)} to ${crosses ? to : short(s.end)}${s.item.conflict ? ', overlaps' : ''}`, `${from} to ${to}. ${s.item.source === 'external' ? 'Google Calendar' : KIND[s.item.kind]}${s.item.conflict ? ', overlaps another item' : ''}${s.item.done ? ', done' : ''}`)}</button>
                 ) : s.kind === 'idea' ? (
                   <button type="button" data-task={s.idea.task.id} onClick={() => onPlace(s.idea.task, s.idea.start, s.idea.minutes)} title={`Suggested: ${s.idea.task.title}, ${from} to ${to}`}>
-                    {text(s.idea.task.title, `${short(s.start)}, place ${long}`, `${from} to ${to}, ${s.idea.why}. Place it here`, 'Suggested:')}</button>
+                    {text(s.idea.task.title, <>{short(s.start)}, {long}<span className="st-hint">, press to place</span></>, `${from} to ${to}, ${s.idea.why}. Place it here`, 'Suggested:')}</button>
                 ) : (
                   <button type="button" onClick={() => setGap({ start: s.start, end: s.end })} title={`Free, ${from} to ${to}`}>{text('Free', long, `${from} to ${to}, ${long}. Choose what goes here`)}</button>
                 )}
@@ -61,16 +65,16 @@ export function Road({ items, ideas, win, now, day, tz, waiting, onPlace }: {
         </ol>
         <div className="road-now" style={{ left: `${pc(now)}%` }} aria-hidden="true"><span>{short(now)}</span></div>
       </div>
-      {gap && <GapDialog key={gap.start} gap={gap} day={day} tz={tz} waiting={waiting} onPlace={onPlace} onClose={() => setGap(null)} />}
+      {gap && <GapDialog key={gap.start} gap={gap} day={day} tz={tz} waiting={waiting} soon={soon} onPlace={onPlace} onClose={() => setGap(null)} />}
     </section>
   )
 }
 
 /** Puts something in a free stretch, at an exact time. The same by touch, mouse and keyboard, so nothing needs dragging. */
-function GapDialog({ gap, day, tz, waiting, onPlace, onClose }: { gap: Slot; day: ISODate; tz: string; waiting: { task: Task; minutes: number }[]; onPlace: (t: Task, start: string, minutes: number) => unknown; onClose: () => void }) {
+function GapDialog({ gap, day, tz, waiting, soon, onPlace, onClose }: { gap: Slot; day: ISODate; tz: string; waiting: Pick[]; soon: Pick[]; onPlace: (t: Task, start: string, minutes: number) => unknown; onClose: () => void }) {
   const [time, setTime] = useState(hhmm(gap.start))
   const at = Number(time.slice(0, 2)) * 60 + Number(time.slice(3)), room = gap.end - at, ok = time !== '' && at >= gap.start && at < gap.end
-  const fits = waiting.filter(w => w.minutes <= room), long = waiting.filter(w => w.minutes > room)
+  const fits = waiting.filter(w => w.minutes <= room), early = soon.filter(w => w.minutes <= room), long = waiting.filter(w => w.minutes > room)
   const go = (t: Task, m: number) => { onClose(); void onPlace(t, zoned(day, time, tz), m) }
   return (
     <Dialog open onClose={onClose} title={`${clock(gap.start)} to ${clock(gap.end)}`} footer={<>
@@ -78,7 +82,9 @@ function GapDialog({ gap, day, tz, waiting, onPlace, onClose }: { gap: Slot; day
       <button type="button" className="btn" onClick={onClose}>Leave it free</button></>}>
       <Field label="Start at" error={ok ? undefined : `Choose a time from ${clock(gap.start)} to before ${clock(gap.end)}.`}><input className="input narrow" type="time" value={time} onChange={e => setTime(e.target.value)} /></Field>
       {ok && <section aria-label="Work that fits"><h3 className="group-title">Fits in {minutesLabel(room)}</h3>
-        {fits.length ? <ul className="picks">{fits.map((w, i) => <li key={w.task.id}><button type="button" data-focus={i === 0 || undefined} onClick={() => go(w.task, w.minutes)}><span>{w.task.title}</span><span className="fig">{minutesLabel(w.minutes)}</span></button></li>)}</ul> : <p className="small muted">No work without a time is short enough.</p>}</section>}
+        {fits.length ? <ul className="picks">{fits.map((w, i) => <li key={w.task.id}><button type="button" data-focus={i === 0 || undefined} onClick={() => go(w.task, w.minutes)}><span>{w.task.title}</span><span className="fig">{minutesLabel(w.minutes)}</span></button></li>)}</ul> : <p className="small muted">No work for today is short enough.</p>}</section>}
+      {ok && early.length > 0 && <section aria-label="Due soon"><h3 className="group-title">Due soon</h3>
+        <ul className="picks">{early.map((w, i) => <li key={w.task.id}><button type="button" data-focus={(!fits.length && i === 0) || undefined} onClick={() => go(w.task, w.minutes)}><span>{w.task.title}<small className="muted block">due {dayIn(dueDay(w.task, tz)!, day)}</small></span><span className="fig">{minutesLabel(w.minutes)}</span></button></li>)}</ul></section>}
       {ok && long.length > 0 && room >= 25 && <section aria-label="Longer work"><h3 className="group-title">Start on something longer</h3>
         <ul className="picks">{long.map(w => <li key={w.task.id}><button type="button" onClick={() => go(w.task, room)}><span>{w.task.title}</span><span className="fig">{minutesLabel(room)} of {minutesLabel(w.minutes)}</span></button></li>)}</ul></section>}
     </Dialog>

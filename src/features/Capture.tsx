@@ -1,6 +1,6 @@
 // One place to add or find anything. On a computer it is the bar at the bottom ("/" or Ctrl/⌘ K); on a phone, + opens the same thing as a sheet.
 // What was understood is shown before saving. Nothing typed is lost on failure or when it closes.
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent as RKeyboardEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent as RKeyboardEvent } from 'react'
 import { X } from 'lucide-react'
 import { navigate, useRoute } from '../app/router'
 import { useSettings, useTables, useWrite } from '../data/store'
@@ -18,7 +18,14 @@ export interface PaletteEntry { kind: 'command' | 'page'; id: string; title: str
 type AddKind = CaptureKind | 'money'
 const DRAFT = 'lifeos.draft' // unsent text only, for this tab; cleared on save and sign-out
 const KINDS: [AddKind, string][] = [['task', 'Task'], ['requirement', 'Requirement'], ['event', 'Event'], ['inbox', 'Inbox'], ['note', 'Note'], ['money', 'Money']]
+const EXAMPLES = [['Quiz 3 fri 9am', 'a requirement'], ['Read chapter 4 tomorrow 45min', 'a task with a length'], ['spent 150 lunch', 'a money entry'], ['note: ask about the lab report', 'a note']]
 const ADDED: Record<CaptureKind, string> = { task: 'Task added', requirement: 'Requirement added', event: 'Event added', inbox: 'Kept in Inbox', note: 'Note added' }
+
+// One text for the bar and the sheet, so neither can hold an old copy.
+const readers = new Set<() => void>()
+const draft = () => session.get(DRAFT) ?? ''
+const setDraft = (v: string) => { session.set(DRAFT, v || null); readers.forEach(f => f()) }
+const useDraftText = () => useSyncExternalStore(cb => { readers.add(cb); return () => { readers.delete(cb) } }, draft)
 
 function useReader() {
   const { data } = useTables('subjects', 'projects', 'categories')
@@ -32,7 +39,7 @@ function useCapture(entries: PaletteEntry[], done: () => void) {
   const { timezone: tz, default_priority, currency } = useSettings()
   const route = useRoute()
   const read = useReader()
-  const [text, setText] = useState(() => session.get(DRAFT) ?? '')
+  const text = useDraftText()
   const [kind, setKind] = useState<AddKind | null>(null) // null = follow what the text says
   const [literal, setLiteral] = useState<string[]>([]) // fragments of a single line, or whole lines, to keep as typed
   const [category, setCategory] = useState<string | null>(null)
@@ -45,12 +52,16 @@ function useCapture(entries: PaletteEntry[], done: () => void) {
   const here = route.name === 'project' ? data.projects.find(p => p.id === route.params.id) : route.name === 'subject' ? data.subjects.find(s => s.id === route.params.id) : undefined
   const place = here && here.id !== away ? { id: here.id, label: 'code' in here && here.code ? here.code : here.name, column: route.name === 'project' ? 'project_id' as const : 'subject_id' as const } : null
 
-  const type = (v: string) => { setText(v); setError(''); if (!v.trim()) { setKind(null); setLiteral([]); setCategory(null); setAway(null) } session.set(DRAFT, v || null) }
+  const type = (v: string) => { setError(''); setDraft(v) }
+  const blank = !text.trim()
+  useEffect(() => { if (blank) { setKind(null); setLiteral([]); setCategory(null); setAway(null) } }, [blank])
   const reset = () => type('')
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean), many = lines.length > 1
   function understand(line: string) {
     const cap = read(line, literal)
-    const money = kind === null || kind === 'money' ? parseMoney(line, data.money_entries, data.money_budgets, currency) ?? (kind === 'money' ? parseMoney(`spent ${line}`, data.money_entries, data.money_budgets, currency) : null) : null
+    // A day or a length says it is something to do, unless a currency sign says otherwise.
+    const todo = !/[₱$€£¥]|\bphp\b|\bpesos?\b/i.test(line) && cap.spans.some(x => ['time', 'estimate', 'repeat'].includes(x.field) || (x.field === 'date' && cap.date !== d0))
+    const money = (kind === null && !todo) || kind === 'money' ? parseMoney(line, data.money_entries, data.money_budgets, currency) ?? (kind === 'money' ? parseMoney(`spent ${line}`, data.money_entries, data.money_budgets, currency) : null) : null
     const as: AddKind = kind ?? (money ? 'money' : cap.kind === 'inbox' && place && !/^\s*idea:/i.test(line) ? 'task' : cap.kind)
     return { cap, money, as }
   }
@@ -69,7 +80,7 @@ function useCapture(entries: PaletteEntry[], done: () => void) {
     if (!await write.insert('money_entries', [row])) return null
     return { message: `${formatMoney(m.amount, currency)} ${m.kind === 'income' ? 'received' : `spent on ${row.category}`}`, action: { label: 'Undo', run: () => void write.remove('money_entries', [row.id]) } }
   }
-  async function save(line: string): Promise<{ message: string; action?: { label: string; run: () => void } } | string | null> {
+  async function save(line: string): Promise<{ message: string; undo?: () => void; action?: { label: string; run: () => void } } | string | null> {
     const u = many ? understand(line) : { cap, money, as }
     if (u.as === 'money') return u.money ? saveMoney(u.money) : 'Start with the amount, for example “150 lunch”.'
     const r = rowsFor(line, u.cap, u.as)
@@ -77,23 +88,28 @@ function useCapture(entries: PaletteEntry[], done: () => void) {
     const id = crypto.randomUUID(), k = u.as
     if (!(await write.insert(r.table, [{ ...r.row, id }] as never))) return null
     if (r.table === 'tasks' && r.requirement) await write.insert('academic_requirements', [{ task_id: id, ...r.requirement }])
-    return { message: ADDED[k], action: { label: 'Open', run: () => (k === 'inbox' ? navigate('/inbox') : k === 'note' ? navigate(`/notes/${id}`) : k === 'event' ? openEvent(id) : openTask(id)) } }
+    const when = describeCapture(u.cap, k, d0), name = u.cap.title.length > 48 ? `${u.cap.title.slice(0, 46).trimEnd()}…` : u.cap.title
+    return { message: k === 'inbox' || k === 'note' || !name ? ADDED[k] : `${ADDED[k]}: “${name}”${when ? `. ${when}` : ''}`, undo: () => void write.remove(r.table, [id]), action: { label: 'Open', run: () => (k === 'inbox' ? navigate('/inbox') : k === 'note' ? navigate(`/notes/${id}`) : k === 'event' ? openEvent(id) : openTask(id)) } }
   }
   async function submit() {
     if (busy) return
     if (!lines.length) return setError('Type something to add.')
     setBusy(true); setError('')
-    const left: string[] = []
+    const given = text
+    const left: string[] = [], undo: (() => void)[] = []
     let last: Parameters<typeof toast>[0] | null = null, problem = ''
     for (const line of lines) {
       const r = await save(line)
-      if (r && typeof r === 'object') last = r
+      if (r && typeof r === 'object') { last = r; undo.push(r.undo ?? r.action!.run) }
       else { left.push(line); problem = r ?? 'Not saved. Your text is kept; try again.' }
     }
     setBusy(false)
-    if (left.length) { type(left.join('\n')); return setError(left.length < lines.length ? `${lines.length - left.length} saved. ${problem}` : problem) }
-    toast(many ? { message: `${lines.length} items added` } : last!)
-    reset(); done()
+    // Whatever was typed while this was being saved stays.
+    const now = draft(), more = now === given ? '' : now.startsWith(given) ? now.slice(given.length).trimStart() : now
+    if (left.length) { type([...left, more].filter(Boolean).join('\n')); return setError(left.length < lines.length ? `${lines.length - left.length} saved. ${problem}` : problem) }
+    toast(many ? { message: `${lines.length} items added`, undo: () => undo.forEach(f => f()) } : last!)
+    type(more)
+    if (!more) done()
   }
   /** Hands what was understood to the full form, unsaved. */
   function details() {
@@ -169,15 +185,19 @@ export function Bar({ entries, onMany }: { entries: PaletteEntry[]; onMany: () =
   const id = useId()
   const typed = s.lines.length > 0
   // Enter adds, unless the text is the start of something that exists and says nothing new.
-  const known = typed && !s.cap.spans.length && !s.money && s.kind === null && !!s.hits[0] && s.hits[0].title.toLowerCase().startsWith(s.text.trim().toLowerCase()) && s.text.trim().length > 2
-  const count = s.hits.length + (typed ? 1 : 0), active = picked ?? (typed ? (known ? 1 : 0) : -1)
+  const words = s.text.trim().toLowerCase(), hit = s.hits[0]
+  const known = typed && words.length > 2 && !s.money && s.kind === null && !!hit && !hit.faded && (!s.cap.spans.length || hit.title.toLowerCase().startsWith(words))
+    && (hit.title.toLowerCase().startsWith(words) || (['page', 'subject', 'command'].includes(hit.kind) && ` ${hit.title.toLowerCase()}`.includes(` ${words}`)))
+  // "Add" comes first, or right after what the text already names.
+  const rows: ('add' | Hit)[] = !typed ? s.hits : known ? [hit, 'add', ...s.hits.slice(1)] : ['add', ...s.hits]
+  const count = rows.length, active = picked ?? (typed ? 0 : -1)
   useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }) }, [active])
   useEffect(() => {
     const on = () => { input.current?.focus(); input.current?.select() }
     addEventListener('lifeos:bar', on)
     return () => removeEventListener('lifeos:bar', on)
   }, [])
-  const choose = (i: number) => (typed && i === 0 ? void s.submit() : s.hits[i - (typed ? 1 : 0)] && s.go(s.hits[i - (typed ? 1 : 0)]))
+  const choose = (i: number) => { const r = rows[i]; if (r === 'add') void s.submit(); else if (r) s.go(r) }
   function onKey(e: RKeyboardEvent) {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setOpen(true); if (count) setPicked((active + (e.key === 'ArrowDown' ? 1 : -1) + count) % count) }
     else if (e.key === 'Escape') { setPicked(null); input.current?.blur() } // the text stays, ready to go on with
@@ -190,12 +210,13 @@ export function Bar({ entries, onMany }: { entries: PaletteEntry[]; onMany: () =
         {s.error && <p className="form-error" role="alert">{s.error}</p>}
         <Reading s={s} />
         <ul ref={list} role="listbox" id={`${id}-list`} aria-label={typed ? 'Add or open' : 'Go to'} className={`hits ${typed ? '' : 'hits-go'}`}>
-          {typed && <li id={`${id}-0`} role="option" aria-selected={active === 0} onClick={() => choose(0)}><span className="hit-title">{s.busy ? 'Saving…' : `Add as ${s.as === 'inbox' ? 'an Inbox item' : `${/^[ae]/.test(s.as) ? 'an' : 'a'} ${s.as === 'money' ? 'money entry' : s.as}`}`}</span><kbd aria-hidden="true">Enter</kbd></li>}
-          {s.hits.map((h, i) => { const n = i + (typed ? 1 : 0); return <li key={`${h.kind}${h.id}`} id={`${id}-${n}`} role="option" aria-selected={n === active} className={h.faded ? 'faded' : ''} onClick={() => choose(n)}>{hitText(h)}<kbd aria-hidden="true">Enter</kbd></li> })}
+          {rows.map((r, n) => r === 'add'
+            ? <li key="add" id={`${id}-${n}`} role="option" aria-selected={n === active} onClick={() => choose(n)}><span className="hit-title">{s.busy ? 'Saving…' : `Add as ${s.as === 'inbox' ? 'an Inbox item' : `${/^[ae]/.test(s.as) ? 'an' : 'a'} ${s.as === 'money' ? 'money entry' : s.as}`}`}</span><kbd aria-hidden="true">Enter</kbd></li>
+            : <li key={`${r.kind}${r.id}`} id={`${id}-${n}`} role="option" aria-selected={n === active} className={r.faded ? 'faded' : ''} onClick={() => choose(n)}>{hitText(r)}<kbd aria-hidden="true">Enter</kbd></li>)}
         </ul>
       </div>}
       <input ref={input} value={s.text} onChange={e => { s.type(e.target.value); setPicked(null); setOpen(true) }} onKeyDown={onKey} autoComplete="off" placeholder="Add or find anything"
-        onPaste={e => { const t = e.clipboardData.getData('text'); if (/\S\s*\n\s*\S/.test(t)) { e.preventDefault(); session.set(DRAFT, [s.text, t].filter(Boolean).join('\n')); s.type(session.get(DRAFT)!); onMany() } }}
+        onPaste={e => { const t = e.clipboardData.getData('text'); if (/\S\s*\n\s*\S/.test(t)) { e.preventDefault(); s.type([s.text, t].filter(Boolean).join('\n')); onMany() } }}
         role="combobox" aria-label="Add or find" aria-expanded={open} aria-controls={`${id}-list`} aria-autocomplete="list" aria-activedescendant={open && active >= 0 ? `${id}-${active}` : undefined} aria-keyshortcuts="/ Control+K Meta+K" />
       {typed ? <button type="button" className="btn btn-on-bar" onClick={s.details}>More details</button> : <kbd aria-hidden="true">/</kbd>}
       <button type="submit" className="btn btn-now" disabled={s.busy}>Add</button>
@@ -212,9 +233,11 @@ export function CaptureSheet({ entries, onClose }: { entries: PaletteEntry[]; on
       <button type="submit" form="capture" className="btn btn-primary" disabled={s.busy || !s.lines.length}>{s.busy ? 'Saving…' : s.many ? `Add ${s.lines.length} items` : 'Add'}</button></>}>
       <form id="capture" className="capture" onSubmit={e => { e.preventDefault(); void s.submit() }}>
         {s.error && <p className="form-error" role="alert">{s.error}</p>}
-        <textarea className="textarea capture-text" data-focus rows={Math.min(8, Math.max(2, s.text.split('\n').length))} value={s.text} aria-label="What is on your mind?" placeholder="Quiz 3 fri 9am, or 150 lunch" enterKeyHint="done"
+        <textarea className="textarea capture-text" data-focus rows={Math.min(8, Math.max(2, s.text.split('\n').length))} value={s.text} aria-label="What is on your mind?" placeholder="Quiz 3 fri 9am, or spent 150 lunch" enterKeyHint="done"
           onChange={e => s.type(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void s.submit() } }} />
         <Reading s={s} />
+        {!s.lines.length && <section aria-label="Examples"><h3 className="group-title">For example</h3>
+          <ul className="hits">{EXAMPLES.map(([line, what]) => <li key={line}><button type="button" onClick={e => { s.type(line); e.currentTarget.form?.querySelector('textarea')?.focus() }}><span className="hit-title">{line}</span><span className="small muted">{what}</span></button></li>)}</ul></section>}
         {!s.many && s.hits.length > 0 && <section aria-label={s.lines.length ? 'Already in LifeOS' : 'Go to'}><h3 className="group-title">{s.lines.length ? 'Already in LifeOS' : 'Go to'}</h3>
           <ul className="hits">{s.hits.map(h => <li key={`${h.kind}${h.id}`} className={h.faded ? 'faded' : ''}><button type="button" onClick={() => s.go(h)}>{hitText(h)}</button></li>)}</ul></section>}
       </form>

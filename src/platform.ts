@@ -67,7 +67,8 @@ export const local = {
   get(k: string) { try { return localStorage.getItem(k) } catch { return null } },
   set(k: string, v: string) { try { localStorage.setItem(k, v) } catch { /* lasts for this visit only */ } },
 }
+const kept = new Map<string, string | null>() // where the browser gives no storage, what is typed still lasts as long as the page
 export const session = {
-  get(k: string) { try { return sessionStorage.getItem(k) } catch { return null } },
-  set(k: string, v: string | null) { try { if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v) } catch { /* lasts for this view only */ } },
+  get(k: string) { if (kept.has(k)) return kept.get(k)!; try { return sessionStorage.getItem(k) } catch { return null } },
+  set(k: string, v: string | null) { kept.set(k, v); try { if (v === null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v) } catch { /* lasts for this view only */ } },
 }

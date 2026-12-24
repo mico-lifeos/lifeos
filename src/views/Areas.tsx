@@ -60,7 +60,7 @@ export default function Areas() {
   const month = monthSummary(data.money_entries, data.money_budgets, d0.slice(0, 7), d0), inbox = data.inbox_items.filter(i => !i.processed_at).length
   const doors: [string, string, string][] = [
     ['/tasks', 'All work', `${v.open} open`], ['/inbox', 'Inbox', inbox ? `${inbox} to sort out` : 'Empty'], ['/academics', 'Study', data.terms.find(t => t.is_current)?.name ?? 'Terms and grades'],
-    ['/projects', 'Projects', `${v.groups[1].lines.length} active`], ['/goals', 'Goals and habits', habits.length ? `${kept} of ${habits.length} habits on track` : 'Nothing set'],
+    ['/projects', 'Projects', `${v.groups[1].lines.length} active`], ['/goals', 'Goals and habits', habits.length ? `${kept} of ${habits.length} habits done this week` : 'Nothing set'],
     ['/money', 'Money', month.perDay !== null ? `${formatMoney(month.perDay, currency)} a day left` : month.spent ? `${formatMoney(month.spent, currency)} this month` : 'Nothing entered'],
     ['/notes', 'Notes', data.notes.length ? `${data.notes.length} kept` : 'None yet'], ...(ask ? [['/claude', 'Ask Claude', 'About your own plans'] as [string, string, string]] : [])]
   const ticks = Array.from({ length: SPAN }, (_, i) => addDays(d0, i))
@@ -68,7 +68,7 @@ export default function Areas() {
   return (
     <div className="areas">
       <header className="say">
-        <h1>{stuck ? <><mark>{stuck} project{stuck === 1 ? '' : 's'}</mark> {stuck === 1 ? 'has' : 'have'} no next step.</> : soon?.marks.length ? <><mark>{soon.name.split(',')[0]}</mark> has the most due in three weeks: {soon.marks.length}.</> : <><mark>Nothing is due</mark> in the next three weeks.</>}</h1>
+        <h1>{stuck ? <><mark>{stuck} project{stuck === 1 ? '' : 's'}</mark> {stuck === 1 ? 'has' : 'have'} no next step.</> : soon?.marks.length ? <><mark>{soon.name.split(',')[0]}</mark> has {soon.marks.length} thing{soon.marks.length === 1 ? '' : 's'} due in three weeks, the most.</> : <><mark>Nothing is due</mark> in the next three weeks.</>}</h1>
       </header>
       <nav className="doors" aria-label="Pages in Areas">{doors.map(([to, name, fact]) => <a key={to} href={href(to)}><b>{name}</b><span>{fact}</span></a>)}</nav>
       <div className="register" style={{ ['--n' as string]: SPAN }}>

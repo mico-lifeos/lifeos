@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react'
 import { useSettings, useTables } from '../data/store'
 import { addDays, formatDate, formatDateTime, minutesLabel, startOfWeek, today } from '../domain/dates'
-import { METRICS, MIN_ACCURACY_SAMPLE, completedIn, estimateAccuracy, focusBy, habitAdherence, onTime, overdueAge, sessionMinutes } from '../domain/insights'
+import { METRICS, MIN_ACCURACY_SAMPLE, completedIn, estimateAccuracy, focusBy, habitAdherence, onTime, overdueAge, sessionMinutes, paceFactor } from '../domain/insights'
 import { openTask } from '../features/editors'
 import { useEditSession } from '../features/Focus'
 import { Card, ErrorState, Loading, PageHead, Segmented } from '../ui/ui'
@@ -47,7 +47,7 @@ export default function Insights() {
 
       <div className="grid-2 insights-grid">
         <Card title="Estimates against real time" count={`${v.acc.n} task${v.acc.n === 1 ? '' : 's'}`}>
-          {v.acc.ratio !== null ? <><p className="big-num">{(Math.round(v.acc.ratio * 100) / 100).toString()}×</p>
+          {v.acc.ratio !== null ? <><p className="big-num">{paceFactor(data.tasks, data.focus_sessions)}×</p>
             <p className="small muted">{v.acc.ratio > 1.1 ? 'Work usually takes longer than you plan. The times suggested on Now allow for this.' : v.acc.ratio < 0.9 ? 'You usually finish sooner than you plan.' : 'Your estimates are close to reality.'}</p></>
             : <p className="small muted">Needs {MIN_ACCURACY_SAMPLE} finished tasks with an estimate and tracked time. You have {v.acc.n}.</p>}
           {v.acc.rows.length > 0 && <ul className="rows">{[...v.acc.rows].sort((a, b) => b.task.completed_at!.localeCompare(a.task.completed_at!)).slice(0, 6).map(r => <li key={r.task.id}><button type="button" className="linkish" onClick={() => openTask(r.task.id)}>{r.task.title}</button><span className="small muted num">{minutesLabel(r.actual)} of {minutesLabel(r.task.estimate_min!)}</span></li>)}</ul>}

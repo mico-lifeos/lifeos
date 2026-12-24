@@ -45,7 +45,7 @@ export function workFor(tasks: Task[], day: ISODate, now: Date, tz: string): Tas
     .sort((a, b) => Number(b.focus_date === day) - Number(a.focus_date === day) || compareTasks(now, tz)(a, b))
 }
 /** The day a task is planned for, when that is after `day`: the user already decided when to do it, so it is not placed or counted here. */
-const plannedLater = (t: Task, day: ISODate, tz: string) => { const d = t.scheduled_start && localDate(t.scheduled_start, tz); return d && d > day ? d : null }
+const plannedLater = (t: Task, day: ISODate, tz: string) => { const d = (t.scheduled_start && localDate(t.scheduled_start, tz)) || t.focus_date; return d && d > day ? d : null }
 const hasBlock = (t: Task, day: ISODate, now: Date, tz: string) =>
   !!t.scheduled_start && !!t.scheduled_end && localDate(t.scheduled_start, tz) === day && new Date(t.scheduled_end) > now
 
@@ -66,7 +66,8 @@ export function dayLoad(tasks: Task[], items: CalItem[], day: ISODate, now: Date
   const demand = open.reduce((n, t) => n + needed(t, s.default_estimate, factor), 0)
   return { free, committed, planned: all - committed, demand, assumed: open.filter(t => !t.estimate_min).length, over: Math.max(0, demand - free) }
 }
-const needed = (t: Task, fallback: number, factor: number) => Math.max(5, Math.round(((t.estimate_min ?? fallback) * (t.estimate_min ? factor : 1)) / 5) * 5)
+/** Minutes to set aside for a task: its estimate at the user's pace, in steps of five. */
+export const needed = (t: Task, fallback: number, factor: number) => Math.max(5, Math.round(((t.estimate_min ?? fallback) * (t.estimate_min ? factor : 1)) / 5) * 5)
 
 export interface Proposal { task: Task; start: string; end: string; minutes: number; assumed: boolean; partial: number | null; why: string }
 export interface DayPlan { blocks: Proposal[]; unplaced: { task: Task; why: string }[] }
@@ -133,20 +134,22 @@ export function reasons(t: Task, day: ISODate, now: Date, tz: string): string[] 
  * The single next thing to do. Today's work first, then the soonest deadlines.
  * When a commitment is close, work that fits the gap comes before work that does not. `assumed`: minutes for work without an estimate.
  */
-export function nextAction(tasks: Task[], items: CalItem[], now: Date, tz: string, assumed = 0): { task: Task; why: string[]; gap: number | null } | null {
+export function nextAction(tasks: Task[], items: CalItem[], now: Date, tz: string, assumed = 0, pace = 1): { task: Task; why: string[]; gap: number | null } | null {
   const day = localDate(now, tz)
   const nowMin = localMinutes(now, tz)
-  const next = busySlots(items.filter(i => i.kind !== 'block'), day, { start: nowMin, end: 1440 })[0]
+  const next = busySlots(items, day, { start: nowMin, end: 1440 })[0]
   const gap = next ? next.start - nowMin : null
   const current = tasks.find(t => isOpen(t) && t.scheduled_start && t.scheduled_end && new Date(t.scheduled_start) <= now && new Date(t.scheduled_end) > now)
   if (current) return { task: current, why: ['Planned for now', ...reasons(current, day, now, tz)], gap }
-  const today = workFor(tasks, day, now, tz)
-  const rest = tasks.filter(t => !t.parent_id && isOpen(t) && t.status !== 'waiting' && !today.includes(t)).sort(compareTasks(now, tz))
-  const pool = [...today, ...rest]
+  // Work that has its own time or day later on comes after work that has none.
+  const settled = (t: Task) => !!plannedLater(t, day, tz) || (!!t.scheduled_start && new Date(t.scheduled_start) > now)
+  const all = workFor(tasks, day, now, tz), today = all.filter(t => !settled(t)), later = all.filter(settled)
+  const rest = tasks.filter(t => !t.parent_id && isOpen(t) && t.status !== 'waiting' && !all.includes(t)).sort((a, b) => Number(settled(a)) - Number(settled(b)) || compareTasks(now, tz)(a, b))
+  const pool = [...today, ...later, ...rest]
   if (!pool.length) return null
-  const fits = (t: Task) => gap === null || gap <= 0 || (t.estimate_min ?? assumed) <= gap
+  const fits = (t: Task) => gap === null || gap <= 0 || (t.estimate_min ?? assumed) * (t.estimate_min ? pace : 1) <= gap
   const pick = pool.slice(0, Math.max(today.length, 3)).find(fits) ?? pool[0]
   const why = reasons(pick, day, now, tz)
-  if (gap !== null && gap > 0 && pick.estimate_min && pick.estimate_min <= gap) why.push(`Fits the ${minutesLabel(gap)} before your next commitment`)
+  if (gap !== null && gap > 0 && pick.estimate_min && pick.estimate_min * pace <= gap) why.push(`Fits the ${minutesLabel(gap)} before what comes next`)
   return { task: pick, why: why.length ? why : ['Top of your list'], gap }
 }
