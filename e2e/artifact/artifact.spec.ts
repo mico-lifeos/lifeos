@@ -321,6 +321,7 @@ test('another open window stops writing as soon as the records have moved', asyn
   await expect(g.getByRole('combobox', { name: 'Add or find' }).or(g.locator('.dock-add'))).toHaveCount(0)
   await g.getByRole('button', { name: 'Reload' }).click()
   const h = await inner(p2)
+  await h.locator('#main h1').waitFor() // the page before the reload must be gone
   await h.evaluate(() => { location.hash = '#/projects' })
   await expect(h.getByText('Already on the website')).toBeVisible()
 })
