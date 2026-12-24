@@ -49,7 +49,7 @@ export default function Calendar() {
 
   return (
     <>
-      <PageHead title="Calendar" sub={conflicts ? `${conflicts} overlapping items in view` : undefined}>
+      <PageHead title="Timetable" sub={conflicts ? `${conflicts} overlapping items in view` : undefined}>
         <button className="btn btn-primary" onClick={() => openEvent(undefined, { start_at: zoned(anchor, '09:00', tz), end_at: zoned(anchor, '10:00', tz) })}>
           <Plus size={16} aria-hidden="true" />New event</button>
       </PageHead>
@@ -69,11 +69,7 @@ export default function Calendar() {
         : view === 'agenda' ? <Agenda from={from} to={to} items={items} d0={d0} tz={tz} />
         : <TimeGrid days={Array.from({ length: view === 'week' ? 7 : 1 }, (_, i) => addDays(from, i))} items={items} d0={d0} tz={tz} now={now} />}
 
-      <div className="legend" aria-label="Legend">
-        <span><i style={{ background: 'var(--blue)' }} />Event</span><span><i style={{ background: 'var(--teal)' }} />Class</span>
-        <span><i style={{ background: 'var(--red)' }} />Exam</span><span><i style={{ border: '1.5px dashed var(--purple)' }} />Planned work (task block)</span>
-        <span><i style={{ background: 'var(--orange)' }} />Deadline</span><span><i style={{ boxShadow: 'inset 0 0 0 2px var(--red)' }} />Overlap</span>
-      </div>
+      <p className="legend"><span><i className="lg-fixed" />Class or event</span><span><i className="lg-plan" />Your work</span><span><i className="lg-exam" />Exam</span><span><i className="lg-due" />Deadline</span><span><i className="lg-conflict" />Overlap</span></p>
     </>
   )
 }
@@ -213,7 +209,7 @@ function Month({ from, anchor, items, d0, onPick }: { from: string; anchor: stri
               {Number(d.slice(8))}
             </button>
             {list.slice(0, 4).map(i => <Chip key={i.key} item={i} />)}
-            {list.length > 4 && <button className="chip" style={{ background: 'none', color: 'var(--ink-3)' }} onClick={() => onPick(d)}>+{list.length - 4} more</button>}
+            {list.length > 4 && <button className="chip" style={{ background: 'none', color: 'var(--ink-2)' }} onClick={() => onPick(d)}>+{list.length - 4} more</button>}
           </div>
         )
       })}

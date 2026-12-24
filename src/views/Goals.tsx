@@ -47,7 +47,7 @@ export default function Goals() {
             const next = data.tasks.filter(t => isOpen(t) && !t.parent_id && projects.some(x => x.id === t.project_id)).sort(cmp)[0]
             return (
               <article key={g.id} className="card goal" aria-label={g.title}>
-                <div className="row"><span className="badge">{AREA[g.area]}</span>{g.target_date && <span className="small muted">by {formatDate(g.target_date, { month: 'short', day: 'numeric', year: 'numeric' })}{g.status === 'active' && ` · ${countdown(diffDays(d0, g.target_date))}`}</span>}
+                <div className="row"><span className="badge">{AREA[g.area]}</span>{g.target_date && <span className="small muted">by {formatDate(g.target_date, { month: 'short', day: 'numeric', year: 'numeric' })}{g.status === 'active' && `, ${countdown(diffDays(d0, g.target_date))}`}</span>}
                   <button className="icon-btn sm" style={{ marginLeft: 'auto' }} aria-label={`Edit ${g.title}`} onClick={() => setGoal(g)}><Pencil size={15} /></button></div>
                 <h2>{g.title}</h2>
                 {g.why && <p className="small muted">{g.why}</p>}
@@ -62,7 +62,7 @@ export default function Goals() {
         </div>
         <Card title="Habits" count={habits.length || undefined}>
           {habits.length ? <ul className="habits">{habits.map(h => <HabitRow key={h.id} habit={h} logs={data.habit_logs} today={d0} pick
-            side={<button className="icon-btn sm" aria-label={`Edit ${h.name}`} onClick={() => setHabit(h)}><Pencil size={15} /></button>} />)}</ul>
+            trend side={<button className="icon-btn sm" aria-label={`Edit ${h.name}`} onClick={() => setHabit(h)}><Pencil size={15} /></button>} />)}</ul>
             : <Empty title="No habits yet" action={<button className="btn" onClick={() => setHabit('new')}>Add a habit</button>}>Training, reading, review. Set how many days a week is enough.</Empty>}
         </Card>
       </div>

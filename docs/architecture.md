@@ -22,7 +22,7 @@ features of the surrounding platform differ, behind two small interfaces.
 |---|---|---|---|
 | Records live in | Supabase | The artifact's private database, or Supabase once linked | Same as the artifact |
 | Sign-in | Email and password | Claude account (owner only) | Claude account |
-| Tasks, calendar, academics, projects, goals, habits, focus, planning, insights, review | Yes | Yes | Yes |
+| Tasks, timetable, load, study, projects, goals, habits, money, notes, focus, review | Yes | Yes | Yes |
 | Changes from another device | Checked every 60 s and on focus | Live | Live |
 | Ask Claude, summary, reading an unusual schedule | No (no model on the website) | Yes, except in the Claude phone apps | Yes |
 | Google Calendar shown and planned around | No | Optional, read-only | Optional, read-only |
@@ -44,7 +44,7 @@ The website has no application server. All authorization lives in Postgres row-l
 browser code is untrusted by design: a modified client can do nothing the policies do not allow.
 
 Routing uses the URL hash (`#/tasks`) so GitHub Pages can serve every route from one `index.html`.
-Pages other than Today and Tasks are loaded on demand, and fetched a few seconds after the first page is idle, so they open at
+Pages other than Now and All work are loaded on demand, and fetched a few seconds after the first page is idle, so they open at
 once, work offline and survive a release. A page that cannot be fetched says so and offers a reload.
 
 ## Data model
@@ -69,6 +69,8 @@ foreign keys `(ref_id, user_id)`, so a row can only point at rows of the same ac
 | `inbox_items` | Captured notes awaiting processing. |
 | `goals` | An outcome with an area, target date and optional number to track. Projects and habits can point to one. |
 | `habits`, `habit_logs` | Set weekdays or "N days a week"; at most one log per day. |
+| `notes` | Plain text with a title, optionally with a subject and a project. |
+| `money_entries`, `money_budgets` | Spending and income as typed in; one monthly limit per category. |
 | `focus_sessions` | Tracked work. `ended_at` null means running; at most one runs at a time. |
 | `activity` | What Claude changed, with what is needed to undo it. |
 
@@ -102,10 +104,15 @@ Everything here is ordinary arithmetic (`src/domain`), with no model involved.
   it recognised is shown before saving and can be turned back into text. Unrecognised words always stay in the title.
 - **Capacity** (`plan.ts`): planning hours minus merged commitments and planned blocks. Work without an estimate uses the
   default length and is labelled as an assumption.
-- **Plan my day** places today's unscheduled work in the earliest gap that fits, most pressing first, never over a commitment
+- **Suggested times** (`plan.ts`, drawn on the road by `road.ts`) place today's unscheduled work in the earliest gap that fits, most pressing first, never over a commitment
   and never after a timed deadline. A task due at a set time later today goes first only when it would otherwise be late or cut short.
   Work already planned for a later day is left alone. It only proposes; accepting is one step and undoing is one step.
-- **Insights** (`insights.ts`): every figure states its population, unit and missing-data rule in `METRICS`, which is also the text
+- **The headline** (`brief.ts`) is chosen from the same facts the page shows: what is running, what comes next and whether the first task fits before it.
+- **Load** (`level.ts`): a task counts on the day you chose for it, else on its deadline. A day can take its full day of work (Settings), or
+  the free time that classes leave if that is less. **Level the load** moves whole tasks, latest deadline first, to the nearest day with
+  room, never past a deadline, never into the past and never a task that already has a time. It changes the day you work on something (`focus_date`), not the deadline.
+- **Money** (`money.ts`) adds up what was typed in. Left per day = limits minus what was spent in limited categories, divided by the days left in the month including today.
+- **Measures** (`insights.ts`): every figure states its population, unit and missing-data rule in `METRICS`, which is also the text
   shown in the app. Ratios need a minimum sample. There is no overall score.
 
 ## Claude

@@ -13,7 +13,7 @@ import { problem, weekFacts } from '../features/claude'
 import { useExternal } from '../features/External'
 import { Reschedule } from '../features/Reschedule'
 import { focusBy, habitAdherence, onTime } from '../domain/insights'
-import { Card, Empty, ErrorState, Loading, PageHead } from '../ui/ui'
+import { Card, Empty, ErrorState, Loading } from '../ui/ui'
 import { toast } from '../ui/toast'
 import { useNow } from './useNow'
 
@@ -73,22 +73,19 @@ export default function Review() {
 
   return (
     <>
-      <PageHead title="Weekly review" sub={`${formatDate(from, { month: 'short', day: 'numeric' })} – ${formatDate(to, { month: 'short', day: 'numeric', year: 'numeric' })}`}>
+      <header className="say">
+        <h1><mark>{v.completed.length} done</mark> {offset === 0 ? 'this week' : `in the week of ${formatDate(from)}`}{v.overdue.length ? `, ${v.overdue.length} still late` : ', nothing late'}.</h1>
+        <div className="row">
         <button className="icon-btn" aria-label="Previous week" onClick={() => setOffset(o => o - 1)}><ChevronLeft size={18} /></button>
         <button className="btn btn-sm" onClick={() => setOffset(0)} disabled={offset === 0}>This week</button>
         <button className="icon-btn" aria-label="Next week" onClick={() => setOffset(o => o + 1)} disabled={offset >= 0}><ChevronRight size={18} /></button>
-      </PageHead>
+        <span className="fig" aria-live="polite">{formatDate(from)} to {formatDate(to)}</span></div>
+      </header>
 
-      <div className="summary" aria-label="Week in numbers">
-        <span className="badge tone-green">{v.completed.length} task{v.completed.length === 1 ? '' : 's'} completed</span>
-        <span className="badge tone-green">{v.milestones.length} milestone{v.milestones.length === 1 ? '' : 's'} reached</span>
-        {v.onTime.total > 0 && <span className="badge">{v.onTime.met} of {v.onTime.total} deadlines met</span>}
-        {v.focus > 0 && <span className="badge">{minutesLabel(v.focus)} of tracked focus</span>}
-        {v.habits.planned > 0 && <span className="badge">Habits {v.habits.done} of {v.habits.planned}</span>}
-        <span className="badge">{v.study.length} study session{v.study.length === 1 ? '' : 's'} · {v.reviewed.length} topic review{v.reviewed.length === 1 ? '' : 's'}</span>
-        <span className={`badge ${v.overdue.length ? 'tone-red' : ''}`}>{v.overdue.length} overdue now</span>
-        <span className={`badge ${v.inbox.length ? 'tone-orange' : ''}`}>{v.inbox.length} in inbox</span>
-      </div>
+      <dl className="summary" aria-label="Week in numbers">
+        {([[v.milestones.length, `milestone${v.milestones.length === 1 ? '' : 's'} reached`], v.onTime.total > 0 && [`${v.onTime.met} of ${v.onTime.total}`, 'deadlines met'], v.focus > 0 && [minutesLabel(v.focus), 'tracked focus'],
+          v.habits.planned > 0 && [`${v.habits.done} of ${v.habits.planned}`, 'habit days'], [v.study.length + v.reviewed.length, 'study sessions and reviews'], [v.inbox.length, 'in the inbox']] as (false | [string | number, string])[]).map(x => x && <div key={x[1]}><dt>{x[1]}</dt><dd>{x[0]}</dd></div>)}
+      </dl>
 
       {ask && <Card title="Summary by Claude" className="review-summary" actions={<button type="button" className="btn btn-sm" disabled={summary?.busy} onClick={() => void summarize()}><Sparkles size={14} aria-hidden="true" />{summary?.week === from ? 'Again' : 'Summarize this week'}</button>}>
         {summary?.week === from ? <p className="turn-text" aria-live="polite">{summary.text || 'Thinking…'}</p> : <p className="small muted">Turns the numbers on this page into a short summary. Uses your Claude plan.</p>}
@@ -96,20 +93,20 @@ export default function Review() {
       <div className="grid-2">
         <div className="stack">
           <Card title="1. Clear the inbox" count={v.inbox.length}>
-            {v.inbox.length ? <p className="small">{v.inbox.length} item{v.inbox.length === 1 ? '' : 's'} still to process. <a href={href('/inbox')}>Open Inbox</a></p> : <p className="small muted">Inbox is empty.</p>}
+            {v.inbox.length ? <p className="small">{v.inbox.length} item{v.inbox.length === 1 ? '' : 's'} still to sort. <a href={href('/inbox')}>Open Inbox</a></p> : <p className="small muted">Inbox is empty.</p>}
           </Card>
           <Card title="2. Deal with overdue work" count={v.overdue.length} actions={v.overdue.length > 1 && <Reschedule tasks={v.overdue} label="Move all overdue tasks" />}>
             {v.overdue.length ? <ul className="list">{v.overdue.map(t => <TaskRow key={t.id} task={t} {...rowProps} side={<Reschedule tasks={[t]} label={`Move ${t.title}`} compact />} />)}</ul> : <Empty title="Nothing overdue" />}
           </Card>
-          <Card title="3. Projects without a next action" count={v.noNext.length}>
+          <Card title="3. Projects without a next step" count={v.noNext.length}>
             {v.noNext.length ? <ul className="list">{v.noNext.map(p => <li key={p.id} className="task" style={{ gridTemplateColumns: '1fr' }}><a href={href(`/projects/${p.id}`)}>{p.name}</a></li>)}</ul>
-              : <p className="small muted">Every active project has a next action.</p>}
+              : <p className="small muted">Every active project has a next step.</p>}
           </Card>
-          <Card title="4. Next week" count={`${v.nextWeek.length} deadline${v.nextWeek.length === 1 ? '' : 's'} · ${v.nextEvents.length} event${v.nextEvents.length === 1 ? '' : 's'}`}>
+          <Card title="4. Next week" count={`${v.nextWeek.length} deadline${v.nextWeek.length === 1 ? '' : 's'}, ${v.nextEvents.length} event${v.nextEvents.length === 1 ? '' : 's'}`}>
             {v.nextWeek.length ? <ul className="list">{v.nextWeek.map(t => <TaskRow key={t.id} task={t} {...rowProps} />)}</ul> : <Empty title="No deadlines next week" />}
             <div className="row" style={{ marginTop: 10 }}>
-              <a className="btn btn-sm" href={href('/calendar')}>Open calendar</a>
-              <a className="btn btn-sm" href={href('/tasks?due=week')}>Plan tasks</a>
+              <a className="btn btn-sm" href={href('/ahead')}>See the load</a>
+              <a className="btn btn-sm" href={href('/tasks?due=week')}>All work due</a>
             </div>
           </Card>
           <Card title="5. Back up your data">

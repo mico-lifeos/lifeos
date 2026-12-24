@@ -1,5 +1,4 @@
 import { useMemo, useState } from 'react'
-import { Search } from 'lucide-react'
 import { useSettings, useTables, useWrite } from '../data/store'
 import { addDays, today } from '../domain/dates'
 import { dueDay, filterTasks, isOverdue, sortTasks, type SortKey, type TaskFilter } from '../domain/tasks'
@@ -23,7 +22,8 @@ export default function Tasks() {
   const [view, setView] = useState<View>('open')
   const [filter, setFilter] = useState<TaskFilter>(() => ({ due: (route.query.get('due') as TaskFilter['due']) ?? 'any' }))
   const [sort, setSort] = useState<SortKey>('smart')
-  const [grouped, setGrouped] = useState(true)
+  const [filtering, setFiltering] = useState(false)
+  const [picking, setPicking] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const d0 = today(tz, now)
 
@@ -48,7 +48,8 @@ export default function Tasks() {
     if (await actions.remove(chosen)) setSelected(new Set())
   }
 
-  const groups: [string, Task[]][] = grouped && view === 'open' && sort === 'smart'
+  const active = [filter.due && filter.due !== 'any', filter.priority != null, filter.categoryId, filter.projectId, filter.subjectId, sort !== 'smart'].filter(Boolean).length
+  const groups: [string, Task[]][] = view === 'open' && sort === 'smart'
     ? ([
         ['Overdue', list.filter(t => isOverdue(t, now, tz))],
         ['Today', list.filter(t => !isOverdue(t, now, tz) && dueDay(t, tz) === d0)],
@@ -62,14 +63,14 @@ export default function Tasks() {
     <>
       <PageHead title="All work" sub={`${list.length} ${view === 'open' ? 'open' : view} task${list.length === 1 ? '' : 's'}`} />
 
-      <div className="toolbar task-filters">
+      <div className="toolbar">
         <Segmented label="Show" value={view} onChange={v => { setView(v); setSelected(new Set()) }}
           options={[['open', 'Open'], ['completed', 'Completed'], ['archived', 'Archived'], ['all', 'All']]} />
-        <label className="row" style={{ position: 'relative', gap: 0 }}>
-          <Search size={15} aria-hidden="true" style={{ position: 'absolute', left: 10, color: 'var(--ink-3)' }} />
-          <input className="input search" type="search" placeholder="Search" aria-label="Search tasks" style={{ paddingLeft: 30 }}
-            value={filter.query ?? ''} onChange={e => up({ query: e.target.value })} />
-        </label>
+        <input className="input search" type="search" placeholder="Search" aria-label="Search tasks" value={filter.query ?? ''} onChange={e => up({ query: e.target.value })} />
+        <button type="button" className="btn btn-sm" aria-expanded={filtering} onClick={() => setFiltering(!filtering)}>Filter and sort{active > 0 && <span className="fig">{active} on</span>}</button>
+        <button type="button" className="btn btn-sm" aria-pressed={picking} onClick={() => { setPicking(!picking); setSelected(new Set()) }}>{picking ? 'Stop selecting' : 'Select several'}</button>
+      </div>
+      {filtering && <div className="toolbar task-filters" role="group" aria-label="Filter and sort">
         <select className="select" aria-label="Deadline" value={filter.due ?? 'any'} onChange={e => up({ due: e.target.value as TaskFilter['due'] })}>
           <option value="any">Any deadline</option><option value="overdue">Overdue</option><option value="today">Due today</option>
           <option value="week">Next 7 days</option><option value="none">No deadline</option>
@@ -90,8 +91,8 @@ export default function Tasks() {
           <option value="smart">Sort: Smart</option><option value="due">Sort: Deadline</option><option value="priority">Sort: Priority</option>
           <option value="created">Sort: Newest</option><option value="title">Sort: Title</option>
         </select>
-        {view === 'open' && sort === 'smart' && <label className="check small"><input type="checkbox" checked={grouped} onChange={e => setGrouped(e.target.checked)} />Group</label>}
-      </div>
+        {active > 0 && <button type="button" className="btn btn-sm btn-ghost" onClick={() => { setFilter(f => ({ due: 'any', query: f.query })); setSort('smart') }}>Clear</button>}
+      </div>}
 
       {chosen.length > 0 && (
         <div className="bulkbar" role="region" aria-label="Bulk actions">
@@ -99,8 +100,8 @@ export default function Tasks() {
           <button className="btn btn-sm" onClick={bulkComplete}>Complete</button>
           <button className="btn btn-sm" onClick={() => bulk({ due_date: d0, due_at: null }, 'Moved to today')}>Due today</button>
           <button className="btn btn-sm" onClick={() => bulk({ due_date: addDays(d0, 1), due_at: null }, 'Moved to tomorrow')}>Tomorrow</button>
-          <button className="btn btn-sm" onClick={() => bulk({ focus_date: d0 }, 'Added to today’s priorities')}>Prioritize today</button>
-          <select className="select" aria-label="Set priority" style={{ minHeight: 28, width: 'auto', background: 'transparent', color: 'inherit' }} value=""
+          <button className="btn btn-sm" onClick={() => bulk({ focus_date: d0 }, 'Chosen for today')}>Work on today</button>
+          <select className="select" aria-label="Set priority" value=""
             onChange={e => e.target.value !== '' && bulk({ priority: Number(e.target.value) as Priority }, 'Priority set')}>
             <option value="">Priority…</option>{([4, 3, 2, 1, 0] as Priority[]).map(p => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}
           </select>
@@ -113,12 +114,12 @@ export default function Tasks() {
 
       <section className="card">
         {list.length === 0 ? (
-          <Empty title={view === 'open' ? 'No open tasks match' : `No ${view} tasks`}>{filter.query || filter.due !== 'any' ? 'Try clearing a filter.' : undefined}</Empty>
+          <Empty title={view === 'open' ? 'No open tasks match' : `No ${view} tasks`}>{filter.query || active ? 'Try clearing the search or a filter.' : undefined}</Empty>
         ) : groups.map(([title, items]) => (
           <div key={title || 'all'}>
-            {title && <h2 className="group-title">{title} <span className="num">· {items.length}</span></h2>}
+            {title && <h2 className="group-title">{title}<span className="fig">{items.length}</span></h2>}
             <ul className="list">
-              {items.map(t => <TaskRow key={t.id} task={t} {...rowProps} selectable selected={selected.has(t.id)} onSelect={on => toggleSel(t.id, on)} />)}
+              {items.map(t => <TaskRow key={t.id} task={t} {...rowProps} selectable={picking} selected={selected.has(t.id)} onSelect={on => toggleSel(t.id, on)} />)}
             </ul>
           </div>
         ))}

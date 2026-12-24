@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { ArrowLeft, BookOpen, CalendarPlus, ClipboardPaste, Plus, Trash2 } from 'lucide-react'
+import { ArrowLeft, CalendarPlus, ClipboardPaste, Plus, Trash2 } from 'lucide-react'
 import { useSettings, useTables, useWrite } from '../data/store'
-import { addDays, formatDate, formatTime, localDate, relativeDay, today, weekday, zoned } from '../domain/dates'
+import { addDays, dayIn, formatDate, formatTime, localDate, relativeDay, today, weekday, zoned } from '../domain/dates'
 import { computeGrades, weightedAverage } from '../domain/grades'
 import { stageOf } from '../domain/academics'
 import { isDue, review } from '../domain/study'
@@ -10,8 +10,10 @@ import { describe as describeRule } from '../domain/recurrence'
 import { COLORS, type AcademicRequirement, type Color, type Subject, type Task, type Term } from '../domain/types'
 import { href, navigate } from '../app/router'
 import { openEvent, openTask } from '../features/editors'
+import { NotesFor } from '../features/NotesFor'
 import { Pipeline } from '../features/Pipeline'
 import { ScheduleImport } from '../features/ScheduleImport'
+import { swatch } from '../features/TaskRow'
 import { Card, Dialog, Empty, ErrorState, Field, Loading, PageHead, ask } from '../ui/ui'
 import { toast } from '../ui/toast'
 import { useNow } from './useNow'
@@ -27,13 +29,13 @@ function RequirementList({ tasks, reqs, subjects, tz, d0 }: { tasks: Task[]; req
         const s = subjects.find(x => x.id === t.subject_id)
         const overdue = isOpen(t) && due && due < d0
         return (
-          <li key={t.id} className="task" style={{ gridTemplateColumns: 'minmax(0,1fr)' }}>
+          <li key={t.id} className="task plain req">
             <button className="task-main" onClick={() => openTask(t.id)}>
               <span className="task-title">{t.title}</span>
               <span className="task-meta">
-                {r && <span className="badge">{r.requirement_type}</span>}
+                {r && <span>{r.requirement_type[0].toUpperCase() + r.requirement_type.slice(1)}</span>}
                 {s && <span>{s.code ?? s.name}</span>}
-                {due && <span className={overdue ? 'text-red' : ''}>{overdue ? 'Overdue · ' : 'Due '}{relativeDay(due, d0)}{t.due_at ? `, ${formatTime(t.due_at, tz)}` : ''}</span>}
+                {due && <span className={overdue ? 'text-red' : ''}>{overdue ? 'Overdue, was due ' : 'Due '}{dayIn(due, d0)}{t.due_at ? `, ${formatTime(t.due_at, tz)}` : ''}</span>}
               </span>
             </button>
             <Pipeline task={t} req={r} />
@@ -79,7 +81,7 @@ export default function Academics() {
 
   return (
     <>
-      <PageHead title="Academics" sub={term ? `${term.name}${term.school_year ? ` · ${term.school_year}` : ''}` : 'Set up your current term to begin.'}>
+      <PageHead title="Study" sub={term ? `${term.name}${term.school_year ? `, ${term.school_year}` : ''}` : 'Set up your current term to begin.'}>
         {data.terms.length > 1 && (
           <select className="select" aria-label="Term" style={{ width: 'auto' }} value={term?.id} onChange={e => setTermId(e.target.value)}>
             {data.terms.map(t => <option key={t.id} value={t.id}>{t.name}{t.is_current ? ' (current)' : ''}</option>)}
@@ -95,21 +97,16 @@ export default function Academics() {
         <div className="card"><Empty title="No academic term yet" action={<button className="btn btn-primary" onClick={() => setTermsOpen(true)}>Add a term</button>}>
           Add your current semester, then its subjects, class schedule and grading rules.</Empty></div>
       ) : <>
-        <div className="tiles" style={{ marginBottom: 16 }}>
+        <div className="tiles subjects">
           {subjects.map(s => {
             const g = computeGrades(data.grading_categories.filter(c => c.subject_id === s.id), data.assessments.filter(a => a.subject_id === s.id), s.grading_method, s.target_percent)
             const next = data.tasks.filter(t => t.subject_id === s.id && t.kind === 'requirement' && isOpen(t)).sort(compareTasks(now, tz))[0]
             return (
-              <a key={s.id} className="card tile" href={href(`/academics/subjects/${s.id}`)} style={{ textDecoration: 'none' }}>
-                <div className="row"><span className={`dot`} style={{ color: `var(--${s.color})` }} aria-hidden="true" /><span className="small muted">{s.code}</span>
-                  {s.units ? <span className="small muted" style={{ marginLeft: 'auto' }}>{s.units} units</span> : null}</div>
-                <h3>{s.name}</h3>
-                <div className="row" style={{ alignItems: 'baseline' }}>
-                  <span className="big-num" style={{ fontSize: '1.5rem' }}>{g.current === null ? '—' : `${g.current.toFixed(1)}%`}</span>
-                  <span className="small muted">estimated standing</span>
-                </div>
-                {!g.weightsValid && g.categories.length > 0 && <span className="small text-orange">Weights total {g.weightTotal}%, not 100%</span>}
-                <span className="small">{next ? <>Next: {next.title}{dueDay(next, tz) && <span className="muted"> · {relativeDay(dueDay(next, tz)!, d0)}</span>}</> : <span className="muted">No open requirements</span>}</span>
+              <a key={s.id} className="tile" href={href(`/academics/subjects/${s.id}`)}>
+                <div><h3>{swatch(s.color)}{s.name}</h3><span className="small muted">{[s.code, s.units ? `${s.units} units` : null].filter(Boolean).join(', ')}</span></div>
+                <div>{next ? <><span>{next.title}</span>{dueDay(next, tz) && <span className="small muted">due {dayIn(dueDay(next, tz)!, d0)}</span>}</> : <span className="muted">No open requirements</span>}
+                  {!g.weightsValid && g.categories.length > 0 && <span className="small text-orange">Weights total {g.weightTotal}%, not 100%</span>}</div>
+                <div className="end"><span className="standing">{g.current === null ? 'No grades' : `${g.current.toFixed(1)}%`}</span>{g.current !== null && <span className="small muted">estimated{s.target_percent ? `, target ${s.target_percent}%` : ''}</span>}</div>
               </a>
             )
           })}
@@ -123,11 +120,10 @@ export default function Academics() {
           <div className="stack">
             <Card title="Reviews due" count={reviews.length}>
               {reviews.length ? <ul className="list">{reviews.map(t => (
-                <li key={t.id} className="task" style={{ gridTemplateColumns: 'auto 1fr auto' }}>
-                  <BookOpen size={18} className="muted" aria-hidden="true" />
+                <li key={t.id} className="task plain">
                   <span><span className="task-title">{t.title}</span><span className="task-meta">{data.subjects.find(s => s.id === t.subject_id)?.code}</span></span>
                   <span className="row"><button className="btn btn-sm" onClick={() => write.update('study_topics', t.id, review(t, 'again', d0, review_ladder))}>Again</button>
-                    <button className="btn btn-sm btn-primary" onClick={() => write.update('study_topics', t.id, review(t, 'good', d0, review_ladder))}>Reviewed</button></span>
+                    <button className="btn btn-sm " onClick={() => write.update('study_topics', t.id, review(t, 'good', d0, review_ladder))}>Recalled</button></span>
                 </li>))}</ul> : <p className="small muted">No reviews due today.</p>}
             </Card>
             <Card title="Term average (official grades)">
@@ -233,7 +229,7 @@ export function SubjectDetail({ id }: { id: string }) {
   if (error) return <ErrorState error={error} onRetry={refetch} />
   if (!ready) return <Loading label="Loading subject" />
   const s = data.subjects.find(x => x.id === id)
-  if (!s) return <Empty title="Subject not found" action={<a href={href('/academics')}>Back to Academics</a>} />
+  if (!s) return <Empty title="Subject not found" action={<a href={href('/academics')}>Back to Study</a>} />
   const d0 = today(tz, now)
   const reqTasks = data.tasks.filter(t => t.subject_id === id && t.kind === 'requirement' && !t.parent_id).sort(compareTasks(now, tz))
 
@@ -244,7 +240,7 @@ export function SubjectDetail({ id }: { id: string }) {
 
   return (
     <>
-      <a className="btn btn-sm btn-ghost" href={href('/academics')} style={{ marginBottom: 8 }}><ArrowLeft size={15} aria-hidden="true" />Academics</a>
+      <a className="btn btn-sm btn-ghost" href={href('/academics')} style={{ marginBottom: 8 }}><ArrowLeft size={15} aria-hidden="true" />Study</a>
       <PageHead title={s.name} sub={[s.code, s.professor, s.units ? `${s.units} units` : null].filter(Boolean).join(' · ')}>
         <button className="btn" onClick={() => setEditing(true)}>Edit</button>
         <button className="btn" onClick={() => openTask(undefined, { kind: 'study', subject_id: id, title: `Study: ${s.name}` })}>Plan study session</button>
@@ -473,13 +469,13 @@ function Study({ subject: s }: { subject: Subject }) {
                 ? <button className="btn btn-sm" onClick={() => write.update('study_topics', t.id, { status: 'learning', next_review_on: addDays(d0, review_ladder[0] ?? 1) })}>Start</button>
                 : t.status !== 'mastered' && <>
                   <button className="btn btn-sm" onClick={() => write.update('study_topics', t.id, review(t, 'again', d0, review_ladder))}>Again</button>
-                  <button className="btn btn-sm btn-primary" onClick={() => write.update('study_topics', t.id, review(t, 'good', d0, review_ladder))}>Reviewed</button></>}
+                  <button className="btn btn-sm " onClick={() => write.update('study_topics', t.id, review(t, 'good', d0, review_ladder))}>Recalled</button></>}
               <button className="btn btn-sm btn-ghost" onClick={() => openTask(undefined, { kind: 'study', subject_id: s.id, topic_id: t.id, title: `Study: ${t.title}` })}>Plan</button>
               <button className="icon-btn sm" aria-label={`Delete topic ${t.title}`} onClick={() => write.remove('study_topics', [t.id])}><Trash2 size={15} /></button>
             </span>
           </li>))}</ul> : <Empty title="No topics yet">Add topics to get review reminders on a fixed schedule ({review_ladder.join(', ')} days).</Empty>}
       </Card>
-      <Card title="Study sessions" count={sessions.length}>
+      <div className="stack"><Card title="Study sessions" count={sessions.length}>
         {sessions.length ? <ul className="list">{sessions.map(t => (
           <li key={t.id} className={`task ${t.status === 'completed' ? 'done' : ''}`} style={{ gridTemplateColumns: '1fr auto' }}>
             <button className="task-main" onClick={() => openTask(t.id)}><span className="task-title">{t.title}</span>
@@ -487,6 +483,7 @@ function Study({ subject: s }: { subject: Subject }) {
             {t.status === 'completed' ? <span className="badge tone-green">Done</span> : <span className="badge">Planned</span>}
           </li>))}</ul> : <Empty title="No sessions planned" action={<button className="btn" onClick={() => openTask(undefined, { kind: 'study', subject_id: s.id, title: `Study: ${s.name}` })}>Plan a session</button>} />}
       </Card>
+      <NotesFor subject_id={s.id} /></div>
     </div>
   )
 }

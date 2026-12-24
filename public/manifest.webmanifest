@@ -1,14 +1,14 @@
 {
   "name": "LifeOS",
   "short_name": "LifeOS",
-  "description": "Personal tasks, calendar, academics and projects.",
+  "description": "Today, two weeks of work, study, projects, money and notes.",
   "id": "./",
   "start_url": "./#/today",
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#05070d",
-  "theme_color": "#05070d",
+  "background_color": "#dcdfdd",
+  "theme_color": "#dcdfdd",
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },

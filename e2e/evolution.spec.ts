@@ -1,37 +1,40 @@
-// Workflows added in 0.2.0, on the synthetic demo data. The clock is fixed so results do not depend on when the tests run.
+// Everyday workflows, on the synthetic demo data. The clock is fixed so results do not depend on when the tests run.
 import AxeBuilder from '@axe-core/playwright'
-import type { Page } from '@playwright/test'
-import { expect, go, signIn, test, toast } from './fixtures'
+import { expect, go, newTask, openAdd, panel, rows, signIn, test, toast } from './fixtures'
 
-type Row = Record<string, unknown>
-const rows = (page: Page, table: string) => page.evaluate(t => (window as never as { __lifeosDemo: { rows: (t: string) => Row[] } }).__lifeosDemo.rows(t), table)
 const NOW = new Date('2026-12-23T02:00:00Z') // Wednesday 10:00 in Manila
 
 test.beforeEach(async ({ page }) => { await page.clock.install({ time: NOW }) })
 
-test('capture reads a line, shows what it understood, and lets a fragment stay as text', async ({ app: page }) => {
+test('the add line shows what it understood, and lets a fragment stay as text', async ({ app: page }) => {
   await signIn(page)
-  await page.keyboard.press('Control+k')
-  const dlg = page.getByRole('dialog', { name: 'Quick capture' })
-  await page.keyboard.type('Quiz 3 #DEMO101 fri 9am p1 45min')
-  await expect(dlg.locator('.chip-field')).toHaveCount(5)
-  await expect(dlg.getByRole('button', { name: 'Requirement' })).toHaveAttribute('aria-pressed', 'true')
-  await dlg.getByRole('button', { name: 'Keep “45min” as plain text' }).click()
-  await dlg.getByRole('button', { name: 'Save' }).click()
+  await (await openAdd(page)).fill('Quiz 3 #DEMO101 fri 9am p1 45min')
+  await expect(page.locator('.chip-field')).toHaveCount(5)
+  await expect(page.getByRole('group', { name: 'Save as' }).getByRole('button', { name: 'Requirement' })).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'Keep “45min” as plain text' }).click()
+  await page.getByRole('button', { name: 'Add', exact: true }).last().click()
   await expect(toast(page)).toContainText('Requirement added')
   const t = (await rows(page, 'tasks')).find(r => r.title === 'Quiz 3 45min')!
   expect(t).toMatchObject({ kind: 'requirement', due_at: '2026-12-25T01:00:00.000Z', priority: 4, estimate_min: null, subject_id: '00000000-0000-4000-9000-000000000101' })
   expect((await rows(page, 'academic_requirements')).find(r => r.task_id === t.id)).toMatchObject({ requirement_type: 'quiz' })
+  await toast(page).getByRole('button', { name: 'Open' }).click() // what was just added is one step away
+  await expect(panel(page).getByLabel('Title')).toHaveValue('Quiz 3 45min')
 })
 
-test('several lines become several items; an open task with the same title is pointed out', async ({ app: page }) => {
+test('several lines become several items; an open task with the same title is pointed out', async ({ app: page }, info) => {
   await signIn(page)
-  await page.keyboard.press('Control+k')
-  const dlg = page.getByRole('dialog', { name: 'Quick capture' }), box = dlg.getByLabel('What is on your mind?')
+  const box = await openAdd(page)
   await box.fill('pay electricity bill')
-  await expect(dlg.getByRole('status')).toContainText('You already have “Pay electricity bill” open')
-  await box.fill('Print plates tomorrow\nOrg dinner sat 6-8pm\nidea for the bridge\nWatch Friday tomorrow')
-  await expect(dlg.getByRole('listitem')).toHaveCount(4)
+  await page.getByRole('group', { name: 'Save as' }).getByRole('button', { name: 'Task' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'You already have “Pay electricity bill” open' })).toBeVisible()
+  await box.fill('') // forgets the chosen kind
+  const list = 'Print plates tomorrow\nOrg dinner sat 6-8pm\nidea for the bridge\nWatch Friday tomorrow'
+  if (info.project.use.isMobile) await page.getByLabel('What is on your mind?').fill(list)
+  else await box.evaluate((el, text) => { const d = new DataTransfer(); d.setData('text/plain', text); el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })) }, list) // several pasted lines open the sheet
+  const dlg = page.getByRole('dialog', { name: 'Add or find' })
+  await expect(dlg.getByLabel('What is on your mind?')).toHaveValue(new RegExp('Watch Friday tomorrow$'))
+  await dlg.getByLabel('What is on your mind?').fill(list)
+  await expect(dlg.getByRole('list', { name: 'Items to add' }).getByRole('listitem')).toHaveCount(4)
   await dlg.getByRole('button', { name: 'Keep “Watch Friday tomorrow” as typed' }).click()
   await dlg.getByRole('button', { name: 'Add 4 items' }).click()
   await expect(toast(page)).toContainText('4 items added')
@@ -41,29 +44,12 @@ test('several lines become several items; an open task with the same title is po
   expect((await rows(page, 'inbox_items')).some(r => r.content === 'idea for the bridge')).toBe(true)
 })
 
-test('plan my day proposes free time only, saves on approval, and undoes', async ({ app: page }) => {
-  await signIn(page)
-  await page.getByRole('button', { name: 'Plan my day' }).click()
-  const dlg = page.getByRole('dialog', { name: 'Plan today' })
-  await expect(dlg.locator('.plan-list li')).toHaveCount(2)
-  await dlg.getByRole('button', { name: /Leave out Pay electricity bill/ }).click()
-  await dlg.getByRole('button', { name: 'Add 1 to schedule' }).click()
-  await expect(toast(page)).toContainText('1 block added')
-  const t = async () => (await rows(page, 'tasks')).find(r => r.title === 'Review lecture notes on beam deflection')!
-  const planned = await t()
-  expect(planned.scheduled_start).toBe('2026-12-23T02:00:00.000Z')
-  for (const e of [['2026-12-23T07:00:00.000Z', '2026-12-23T08:00:00.000Z']]) expect(String(planned.scheduled_end) <= e[0] || String(planned.scheduled_start) >= e[1]).toBe(true) // clear of the 3 PM meeting
-  await toast(page).getByRole('button', { name: 'Undo' }).click()
-  await expect.poll(async () => (await t()).scheduled_start).toBeNull()
-})
-
 test('focus session: survives a reload, records minutes, and Done completes the task', async ({ app: page }) => {
   await signIn(page)
-  const card = page.locator('section', { has: page.getByRole('heading', { name: 'Next up' }) })
-  const title = await card.locator('.next-title').textContent()
-  await card.getByRole('button', { name: 'Start focus' }).click()
+  await page.getByRole('button', { name: 'Start it' }).click()
   const bar = page.getByRole('region', { name: 'Focus session' })
-  await expect(bar).toContainText(title!)
+  await expect(bar).toContainText('Review lecture notes on beam deflection')
+  await expect(page.getByText('In focus now')).toBeVisible()
   await expect.poll(async () => (await rows(page, 'focus_sessions')).filter(r => !r.ended_at).length).toBe(1)
   await page.reload()
   await expect(bar).toBeVisible()
@@ -79,7 +65,7 @@ test('focus session: survives a reload, records minutes, and Done completes the 
 
 test('a forgotten session asks how long the work took, and can be corrected later', async ({ app: page }) => {
   await signIn(page)
-  await page.getByRole('button', { name: 'Start focus' }).click()
+  await page.getByRole('button', { name: 'Start it' }).click()
   const bar = page.getByRole('region', { name: 'Focus session' }), mine = async () => (await rows(page, 'focus_sessions')).find(r => String(r.started_at) >= NOW.toISOString()), length = async () => { const s = await mine(); return s && Math.round((Date.parse(String(s.ended_at)) - Date.parse(String(s.started_at))) / 60000) }
   await expect(bar).toBeVisible()
   await page.clock.fastForward('09:00:00')
@@ -120,39 +106,40 @@ test('an overdue task moves in one step and back; keys alone move nothing', asyn
   await page.getByRole('button', { name: 'Move Pay electricity bill' }).click()
   await dlg.getByRole('button', { name: /^Tomorrow/ }).click()
   await expect(toast(page)).toContainText('moved to Tomorrow')
-  await expect(page.locator('#overdue')).toHaveCount(0)
+  await expect(page.locator('.now-work')).not.toContainText('Pay electricity bill')
   await toast(page).getByRole('button', { name: 'Undo' }).click()
-  await expect(page.locator('#overdue')).toContainText('Pay electricity bill')
+  await expect(page.locator('.now-work')).toContainText('Pay electricity bill')
 })
 
-test('Today can be rearranged, keeps the arrangement, and resets', async ({ app: page }) => {
+test('Now can be rearranged, keeps the arrangement, and resets', async ({ app: page }) => {
   await signIn(page)
-  const heads = () => page.locator('.main-col > section h2').allTextContents()
-  await page.getByRole('button', { name: 'Customize Today' }).click()
-  const dlg = page.getByRole('dialog', { name: 'Customize Today' })
-  await dlg.getByRole('button', { name: 'Move Today’s priorities up' }).click()
-  await dlg.getByRole('checkbox', { name: 'Upcoming deadlines' }).uncheck()
+  const heads = () => page.locator('.now-grid > .stack').first().locator('> section h2').allTextContents()
+  await page.getByRole('button', { name: 'Arrange this page' }).click()
+  const dlg = page.getByRole('dialog', { name: 'Arrange Now' })
+  await dlg.getByRole('button', { name: 'Move Reviews due up' }).click()
+  await dlg.getByRole('checkbox', { name: 'Deadlines' }).uncheck()
   await dlg.getByRole('button', { name: 'Save' }).click()
   await expect(dlg).toBeHidden()
   await page.reload()
   await expect(page.locator('#main h1')).toBeVisible()
-  expect((await heads()).slice(0, 2)).toEqual(['Today’s priorities', 'Next up'])
-  await expect(page.getByRole('heading', { name: 'Upcoming deadlines' })).toHaveCount(0)
-  await page.getByRole('button', { name: 'Customize Today' }).click()
+  expect((await heads()).slice(0, 2)).toEqual(['Reviews due', 'For today'])
+  await expect(page.getByRole('heading', { name: 'Deadlines' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Arrange this page' }).click()
   await dlg.getByRole('button', { name: 'Reset to default' }).click()
-  await expect(page.getByRole('heading', { name: 'Upcoming deadlines' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Deadlines' })).toBeVisible()
 })
 
-test('search finds records and pages from the keyboard', async ({ app: page }) => {
+test('the add line also finds records and pages', async ({ app: page }, info) => {
   await signIn(page)
-  await page.locator('body').press('/')
-  const box = page.getByRole('combobox', { name: 'Search' })
-  await expect(box).toBeFocused()
-  await page.keyboard.type('beam')
-  await expect(page.getByRole('option').first()).not.toContainText('Done') // open work before finished work
-  await box.fill('insi')
-  await page.keyboard.press('Enter')
-  await expect(page.locator('#main h1')).toHaveText('Insights')
+  const box = await openAdd(page)
+  await box.fill('beam')
+  await expect(page.locator('.hits').getByText('Review lecture notes on beam deflection')).toBeVisible()
+  await box.fill('insights') // the old name still finds the page
+  await expect(page.locator('.hits').getByText('Measures')).toBeVisible()
+  await box.fill('meas')
+  if (info.project.use.isMobile) await page.locator('.hits').getByText('Measures').click()
+  else await page.keyboard.press('Enter') // the start of something that exists opens it
+  await expect(page.locator('#main h1')).toHaveText('Measures')
 })
 
 test('goals and habits: create, link, log once per day, archive', async ({ app: page }) => {
@@ -218,8 +205,8 @@ test('insights match the known demo records', async ({ app: page }) => {
 
 test('leaving a form with changes asks first, inside the app', async ({ app: page }) => {
   await signIn(page, '#/tasks')
-  await page.getByRole('button', { name: 'New task' }).click()
-  await page.keyboard.type('Half-written')
+  await newTask(page)
+  await page.getByRole('dialog', { name: 'New task' }).getByLabel('Title').fill('Half-written')
   await page.keyboard.press('Escape')
   const sure = page.getByRole('dialog', { name: 'Discard unsaved changes?' })
   await expect(sure.getByRole('button', { name: 'Cancel' })).toBeFocused()
@@ -264,7 +251,7 @@ test('the website creates the code for the artifact, and takes back what a chat 
 })
 
 test.describe('a page that cannot be fetched', () => {
-  test.use({ serviceWorkers: 'block', allowConsole: /Failed to load resource|ERR_FAILED|dynamically imported module|Goals/ }) // the service worker would answer from its copy
+  test.use({ serviceWorkers: 'block', allowConsole: /Failed to load resource|ERR_FAILED|dynamically imported module|Importing a module script failed|Goals/ }) // the service worker would answer from its copy
   test('says so and offers a reload, instead of blaming the records', async ({ app: page }) => {
     await page.route(/assets\/Goals/, r => r.abort())
     await signIn(page)
@@ -278,6 +265,7 @@ test.describe('a page that cannot be fetched', () => {
 })
 
 test('the new dialogs have no serious accessibility problem, dark and light', async ({ app: page }) => {
+  test.setTimeout(90_000)
   await signIn(page)
   const found: string[] = [], scan = async (what: string) => {
     for (const x of (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations) if (x.impact === 'serious' || x.impact === 'critical') found.push(`${what}: ${x.id} ${x.nodes.map(n => n.target.join(' ')).slice(0, 3).join(' | ')}`)
@@ -289,14 +277,18 @@ test('the new dialogs have no serious accessibility problem, dark and light', as
     await page.waitForTimeout(400)
     await scan(`${look} move`)
     await page.keyboard.press('Escape')
-    await page.keyboard.press('Control+k')
-    await page.getByLabel('What is on your mind?').fill('Print plates tomorrow\nsite visit jan 26-28')
+    await (await openAdd(page)).fill('Print plates tomorrow')
     await page.waitForTimeout(400)
-    await scan(`${look} capture`)
+    await scan(`${look} add`)
     await page.keyboard.press('Escape')
-    await page.getByRole('button', { name: 'Plan my day' }).click()
+    await page.keyboard.press('Escape')
+    await page.locator('.st-free button').last().click()
     await page.waitForTimeout(400)
-    await scan(`${look} plan`)
+    await scan(`${look} free time`)
+    await page.keyboard.press('Escape')
+    await page.locator('.now-work .task-main').first().click()
+    await page.waitForTimeout(400)
+    await scan(`${look} task`)
     await page.keyboard.press('Escape')
   }
   expect(found).toEqual([])

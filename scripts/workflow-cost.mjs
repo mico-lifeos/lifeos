@@ -33,7 +33,7 @@ const JOBS = {
   'Give two of today’s tasks a time': {
     check: async p => (await rows(p, 'tasks')).filter(r => ['Pay electricity bill', 'Review lecture notes on beam deflection'].includes(r.title) && r.scheduled_start).length,
     old: async ({ p, act }) => { const d = p.getByRole('dialog'); for (const [t, h] of [['Review lecture notes', '10:00'], ['Pay electricity', '11:10']]) { await act(p.locator('.task-main', { hasText: t }).first().click()); await act(d.getByLabel('Scheduled date').fill('2026-12-23')); await act(d.getByLabel('Start time').fill(h)); await act(d.getByLabel('Block length (minutes)').fill('45')); await act(d.getByRole('button', { name: 'Save' }).click()); await d.waitFor({ state: 'hidden' }) } },
-    new: async ({ p, act }) => { await act(p.getByRole('button', { name: 'Plan my day' }).click()); await act(p.getByRole('button', { name: /^Add \d to schedule/ }).click()) },
+    new: async ({ p, act }) => { await act(p.getByRole('button', { name: /^Place all \d/ }).click()) },
   },
   'Set up two subjects with their weekly classes': {
     check: async p => { const s = (await rows(p, 'subjects')).filter(r => ['CE 411', 'MATH 101'].includes(r.code)); const e = (await rows(p, 'events')).filter(x => s.some(y => y.id === x.subject_id)); return `${s.length} subjects, ${e.length} meetings, ${e.map(x => x.recurrence.byWeekday.join('')).sort().join('/')}` },

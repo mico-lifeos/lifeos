@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Pin, PinOff, Plus, Trash2 } from 'lucide-react'
 import { href, navigate } from '../app/router'
 import { useSettings, useTables, useWrite } from '../data/store'
-import { localDate, relativeDay, today } from '../domain/dates'
+import { dayIn, localDate, today } from '../domain/dates'
 import { matchScore } from '../domain/search'
 import type { Note } from '../domain/types'
 import { swatch } from '../features/TaskRow'
@@ -31,7 +31,7 @@ export default function Notes({ id }: { id?: string }) {
         <div className="page-head">{id ? <h2>Notes</h2> : <h1>Notes</h1>}<div className="page-actions"><button type="button" className="btn btn-primary" onClick={() => void add()}><Plus size={16} aria-hidden="true" />Note</button></div></div>
         {data.notes.length > 4 && <input className="input" type="search" aria-label="Search notes" placeholder="Search notes" value={q} onChange={e => setQ(e.target.value)} />}
         {list.length ? <ul>{list.map(n => { const p = place(n); return <li key={n.id}><a href={href(`/notes/${n.id}`)} aria-current={n.id === id ? 'true' : undefined}><b>{n.pinned && <Pin size={13} aria-label="Pinned" />}{n.title}</b>
-          <small className="muted">{p.s && swatch(p.s.color)}{[p.name, relativeDay(localDate(n.updated_at, tz), d0)].filter(Boolean).join(', ')}</small>{n.body && <span className="small muted clip">{n.body.slice(0, 140)}</span>}</a></li> })}</ul>
+          <small className="muted">{p.s && swatch(p.s.color)}{[p.name, dayIn(localDate(n.updated_at, tz), d0)].filter(Boolean).join(', ')}</small>{n.body && <span className="small muted clip">{n.body.slice(0, 140)}</span>}</a></li> })}</ul>
           : <Empty title={q ? 'No note matches' : 'No notes yet'}>{q ? undefined : 'Keep a formula, a decision or how something is done. In the add bar, start with “note:”.'}</Empty>}
       </section>
       {note ? <Editor key={note.id} note={note} subjects={data.subjects} projects={data.projects} /> : id ? <Empty title="Note not found" action={<a href={href('/notes')}>All notes</a>} /> : null}

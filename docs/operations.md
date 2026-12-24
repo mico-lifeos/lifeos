@@ -61,19 +61,20 @@ it, and read the documents `probe/contract-…` (one per open view).
 Install as an app: open the artifact in Claude Desktop, use its title menu, **Install as app**. After an update, turn the
 tray icon, shortcut and notifications on again in Settings; Claude ties each permission to one version.
 
-## 2c. Releasing 0.2.0 to the website
+## 2c. Releasing 0.3.0 to the website
 
-The order matters. The migration only adds, so the old app keeps working against it.
+0.2.0 never reached the website, so 0.3.0 brings both sets of changes. The order matters: database, connector (if used), website, artifact.
+The migrations only add, so the old app keeps working against them.
 
 1. Settings → Full backup (JSON) in the live app.
-2. `npx supabase db push --remote=<prod ref> --dry-run`, check that it lists only `20261223000000_evolution` and `20261223010000_connector`, then run it without `--dry-run`.
+2. `npx supabase db push --remote=<prod ref> --dry-run`, check that it lists only `20261223000000_evolution`, `20261223010000_connector` and `20261224000000_renaissance`, then run it without `--dry-run`.
 3. `npx supabase db query --remote=<prod ref> --read-only -f supabase/checks/verify-security.sql`; every row must be `true`.
-4. Merge `evolution` into `main` with `--no-ff` and push. The workflow tests, builds and deploys.
-5. `node scripts/prod-check.mjs`, then sign in and look at Today.
+4. Merge `renaissance` into `main` with `--no-ff` and push. The workflow tests, builds and deploys.
+5. `node scripts/prod-check.mjs`, then sign in and look at Now.
 
 Roll back the app with `git revert -m 1 <merge>` and a push. Leave the new tables in place: the old app ignores them. If the app is
-deployed before the migration, everything that worked before keeps working; goals, habits and focus stay empty, and saving something the old
-database cannot hold says that it still needs its 0.2.0 update. A Replace import that would not fit is refused before anything is deleted.
+deployed before the migration, everything that worked before keeps working; goals, habits, focus, notes and money stay empty, and saving something the old
+database cannot hold says that it still needs its latest update. A Replace import that would not fit is refused before anything is deleted.
 
 ## 3. GitHub Pages
 

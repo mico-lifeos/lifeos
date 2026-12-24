@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.3.0 (release candidate, not released)
+
+A new generation of the interface on the same records.
+
+- Four places instead of ten pages in a sidebar: **Now**, **Ahead**, **Areas**, **Review**. One line at the bottom adds or finds anything; on a phone it is the + between them.
+- **Now** draws today as a road: fixed, planned, suggested and free time in one picture. Press a suggestion to place it, press free time to choose what goes there at an exact time. Everything can be undone.
+- **Ahead** compares two weeks of work with the time each day really has. *Level the load* moves work days, never deadlines, shows every move first and saves only when you keep it.
+- A task opens beside the page and saves field by field. The full form is still there for the rarer fields.
+- **Areas** puts subjects, projects and goals on one three-week line and names projects without a next step.
+- New: **Money** (what you type in, against monthly limits; no accounts, no advice) and **Notes** (plain text with a subject or project).
+- New look with three themes (Road, Plain, Guide sign), each light and dark, following the device by default. The seven older themes, the ambient background and the sidebar are gone; what you had chosen for them stays stored, so an older version finds it again.
+- Removed as separate things because one of the above does their job: Search, Quick capture, Quick add, Plan my day, the overdue and priorities cards, the workload chart in Insights.
+- Backups are format 3 and include notes and money. Older backups still import.
+- Fixed: a milestone's date could be saved half-typed.
+
 ## 0.2.0 (not released to the website yet)
 
 - LifeOS as a private Claude artifact, installable as a Windows or Mac app, from the same code as the website.

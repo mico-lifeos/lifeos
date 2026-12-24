@@ -28,7 +28,8 @@ export function Road({ items, ideas, win, now, day, tz, waiting, onPlace }: {
   const style = (s: Stretch): CSSProperties => ({ ['--s' as string]: `${pc(s.start)}%`, ['--l' as string]: `${pc(s.end) - pc(s.start)}%`, ['--m' as string]: s.end - s.start,
     ...(s.kind === 'item' && { ['--lane' as string]: s.lane, ['--lanes' as string]: s.lanes }) })
   const allDay = items.filter(i => i.allDay && i.kind !== 'deadline')
-  const text = (title: string, sub: string) => <span className="st-text"><b>{title}</b><small>{sub}</small></span>
+  /** What is drawn is short; what is read out is the whole fact. */
+  const text = (title: string, sub: string, said: string, before = '') => <span className="st-text"><b>{before && <span className="sr-only">{before} </span>}{title}</b><small aria-hidden="true">{sub}</small><span className="sr-only">, {said}</span></span>
   const next = r.stretches.find(s => s.end > now) // the marker stands before it on a phone
 
   return (
@@ -44,13 +45,13 @@ export function Road({ items, ideas, win, now, day, tz, waiting, onPlace }: {
               <li key={s.key} className={`st st-${s.kind === 'item' ? (s.item.kind === 'block' ? 'work' : 'fixed') : s.kind} ${s.past ? 'past' : ''} ${s === next ? 'next' : ''}`} style={style(s)}>
                 <span className="st-time" aria-hidden="true">{short(s.start)}</span>
                 {s.kind === 'item' ? (
-                  <button type="button" data-task={s.item.kind === 'block' ? s.item.sourceId : undefined} onClick={() => openItem(s.item)} title={`${s.item.title}, ${from} to ${to}`} aria-label={`${s.item.title}, ${from} to ${to}. ${s.item.source === 'external' ? 'Google Calendar' : KIND[s.item.kind]}${s.item.conflict ? ', overlaps another item' : ''}${s.item.done ? ', done' : ''}`}>
-                    {text(s.item.title, `${short(s.start)} to ${short(s.end)}${s.item.conflict ? ', overlaps' : ''}`)}</button>
+                  <button type="button" data-task={s.item.kind === 'block' ? s.item.sourceId : undefined} onClick={() => openItem(s.item)} title={`${s.item.title}, ${from} to ${to}`}>
+                    {text(s.item.title, `${short(s.start)} to ${short(s.end)}${s.item.conflict ? ', overlaps' : ''}`, `${from} to ${to}. ${s.item.source === 'external' ? 'Google Calendar' : KIND[s.item.kind]}${s.item.conflict ? ', overlaps another item' : ''}${s.item.done ? ', done' : ''}`)}</button>
                 ) : s.kind === 'idea' ? (
-                  <button type="button" data-task={s.idea.task.id} onClick={() => onPlace(s.idea.task, s.idea.start, s.idea.minutes)} title={`Suggested: ${s.idea.task.title}, ${from} to ${to}`}
-                    aria-label={`Suggested: ${s.idea.task.title}, ${from} to ${to}, ${s.idea.why}. Place it here`}>{text(s.idea.task.title, `${short(s.start)}, place ${long}`)}</button>
+                  <button type="button" data-task={s.idea.task.id} onClick={() => onPlace(s.idea.task, s.idea.start, s.idea.minutes)} title={`Suggested: ${s.idea.task.title}, ${from} to ${to}`}>
+                    {text(s.idea.task.title, `${short(s.start)}, place ${long}`, `${from} to ${to}, ${s.idea.why}. Place it here`, 'Suggested:')}</button>
                 ) : (
-                  <button type="button" onClick={() => setGap({ start: s.start, end: s.end })} title={`Free, ${from} to ${to}`} aria-label={`Free, ${from} to ${to}, ${long}. Choose what goes here`}>{text('Free', long)}</button>
+                  <button type="button" onClick={() => setGap({ start: s.start, end: s.end })} title={`Free, ${from} to ${to}`}>{text('Free', long, `${from} to ${to}, ${long}. Choose what goes here`)}</button>
                 )}
               </li>
             )

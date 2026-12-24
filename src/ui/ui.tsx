@@ -76,7 +76,7 @@ export class Boundary extends Component<{ children: ReactNode }, { error: Error 
       <div className="state state-error" role="alert">
         <h1 className="small">This page could not be loaded</h1>
         <p>The connection dropped, or LifeOS was updated since you opened it. Your data is safe.</p>
-        <div className="row"><button className="btn btn-primary" onClick={() => location.reload()}>Reload LifeOS</button><a className="btn" href="#/today">Back to Today</a></div>
+        <div className="row"><button className="btn btn-primary" onClick={() => location.reload()}>Reload LifeOS</button><a className="btn" href="#/today">Back to Now</a></div>
       </div>
     )
     return (
@@ -88,6 +88,13 @@ export class Boundary extends Component<{ children: ReactNode }, { error: Error 
       </div>
     )
   }
+}
+
+/** A date that saves when the field is left: browsers report half-typed dates as real ones. */
+export function DateField({ label, value, onSave }: { label: string; value: string; onSave: (d: string) => unknown }) {
+  const [v, setV] = useState(value)
+  useEffect(() => setV(value), [value])
+  return <input className="input narrow" type="date" aria-label={label} value={v} onChange={e => setV(e.target.value)} onBlur={() => { if (v !== value) onSave(v) }} />
 }
 
 export function CheckButton({ checked, onChange, label, priority = 0 }: { checked: boolean; onChange: () => void; label: string; priority?: number }) {

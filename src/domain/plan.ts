@@ -131,9 +131,9 @@ export function reasons(t: Task, day: ISODate, now: Date, tz: string): string[] 
 
 /**
  * The single next thing to do. Today's work first, then the soonest deadlines.
- * When a commitment is close, work that fits the gap comes before work that does not.
+ * When a commitment is close, work that fits the gap comes before work that does not. `assumed`: minutes for work without an estimate.
  */
-export function nextAction(tasks: Task[], items: CalItem[], now: Date, tz: string): { task: Task; why: string[]; gap: number | null } | null {
+export function nextAction(tasks: Task[], items: CalItem[], now: Date, tz: string, assumed = 0): { task: Task; why: string[]; gap: number | null } | null {
   const day = localDate(now, tz)
   const nowMin = localMinutes(now, tz)
   const next = busySlots(items.filter(i => i.kind !== 'block'), day, { start: nowMin, end: 1440 })[0]
@@ -144,7 +144,7 @@ export function nextAction(tasks: Task[], items: CalItem[], now: Date, tz: strin
   const rest = tasks.filter(t => !t.parent_id && isOpen(t) && t.status !== 'waiting' && !today.includes(t)).sort(compareTasks(now, tz))
   const pool = [...today, ...rest]
   if (!pool.length) return null
-  const fits = (t: Task) => gap === null || gap <= 0 || !t.estimate_min || t.estimate_min <= gap
+  const fits = (t: Task) => gap === null || gap <= 0 || (t.estimate_min ?? assumed) <= gap
   const pick = pool.slice(0, Math.max(today.length, 3)).find(fits) ?? pool[0]
   const why = reasons(pick, day, now, tz)
   if (gap !== null && gap > 0 && pick.estimate_min && pick.estimate_min <= gap) why.push(`Fits the ${minutesLabel(gap)} before your next commitment`)

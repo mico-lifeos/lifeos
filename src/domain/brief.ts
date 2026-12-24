@@ -28,7 +28,7 @@ export function brief({ tasks, items, now, tz, settings, load, tomorrow }: {
   const timed = items.filter(i => !i.allDay && i.start && i.end && !i.done && !i.free && i.kind !== 'deadline').sort((a, b) => a.start!.localeCompare(b.start!))
   const current = timed.find(i => +new Date(i.start!) <= ms && +new Date(i.end!) > ms && i.kind !== 'block')
   const next = timed.find(i => +new Date(i.start!) > ms && i.kind !== 'block' && localDate(i.start!, tz) === today)
-  const pick = nextAction(tasks, items, now, tz)
+  const pick = nextAction(tasks, items, now, tz, settings.default_estimate)
   const task = pick?.task ?? null, why = pick?.why ?? []
 
   if (current) {

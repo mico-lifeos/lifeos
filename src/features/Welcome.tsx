@@ -1,4 +1,4 @@
-// First run only: shown on Today while there is nothing to show. Three useful starts, all optional.
+// First run only: shown on Now while there is nothing to show. Three useful starts, all optional.
 import { ClipboardPaste, Plus, Upload } from 'lucide-react'
 import { href } from '../app/router'
 import { useBackend } from '../data/store'

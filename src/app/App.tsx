@@ -69,7 +69,7 @@ export default function App() {
     focus.running ? { kind: 'command', id: 'focus', title: 'Stop the focus session', words: 'timer', run: () => void focus.stop() } : { kind: 'command', id: 'focus', title: 'Start a focus session', words: 'timer pomodoro', run: () => void focus.start() },
   ], [places, focus])
   useReminders()
-  useEffect(() => { const t = setTimeout(() => Object.values(PAGES).forEach(load => void load().catch(() => {})), 4000); return () => clearTimeout(t) }, [])
+  useEffect(() => { const t = setTimeout(() => { Object.values(PAGES).forEach(load => void load().catch(() => {})); document.fonts.forEach(f => void f.load().catch(() => {})) }, 4000); return () => clearTimeout(t) }, [])
 
   const title = TITLES[route.name] ?? place?.pages.find(([to]) => to === path)?.[1] ?? place?.name ?? 'LifeOS'
   useEffect(() => {

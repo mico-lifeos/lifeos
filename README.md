@@ -1,11 +1,12 @@
 # LifeOS
 
-A private, single-user productivity app for a university student: what to do now, tasks, calendar, academics
-(subjects, requirements, grades, study plan), projects, goals, habits, focus sessions and a weekly review.
+A private, single-user planner for a university student. **Now** draws today as a road of classes, planned work and free
+time. **Ahead** compares two weeks of work with the time each day has, and evens it out. **Areas** holds study (subjects,
+requirements, grades, spaced review), projects, goals, habits, money and notes. **Review** closes the week.
 One codebase, two builds: a website that installs as a PWA on desktop and phone, and a private Claude
 artifact that installs as a Windows or Mac app.
 
-- **Frontend:** React 19, TypeScript, Vite, TanStack Query, plain CSS design tokens.
+- **Frontend:** React 19, TypeScript, Vite, TanStack Query, plain CSS (no UI library).
 - **Backend:** Supabase (Postgres with row-level security, Auth). No server code of its own.
 - **Hosting:** GitHub Pages, built and deployed by GitHub Actions.
 
@@ -43,6 +44,7 @@ See [docs/operations.md](docs/operations.md): Supabase setup, GitHub Pages, back
 
 ## Documentation
 
+- [docs/design.md](docs/design.md): the design system and how things behave.
 - [docs/architecture.md](docs/architecture.md): data model, sync and conflicts, recurrence, offline behaviour.
 - [docs/security.md](docs/security.md): threat model and controls, what Claude may do.
 - [docs/connector.md](docs/connector.md): sharing one database between the website and Claude.

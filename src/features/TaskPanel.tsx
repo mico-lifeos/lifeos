@@ -4,7 +4,7 @@ import { Pencil, Play, Trash2, X } from 'lucide-react'
 import { href } from '../app/router'
 import { useSettings, useTables, useWrite } from '../data/store'
 import { itemsInRange, itemsOn } from '../domain/calendar'
-import { addDays, formatDate, formatTime, isISODate, localDate, localMinutes, localTime, minutesLabel, relativeDay, today, zoned } from '../domain/dates'
+import { addDays, dayIn, formatDate, formatTime, isISODate, localDate, localMinutes, localTime, minutesLabel, relativeDay, today, zoned } from '../domain/dates'
 import { ahead, workDay } from '../domain/level'
 import { busySlots, freeSlots, windowFor } from '../domain/plan'
 import { describe as describeRule } from '../domain/recurrence'
@@ -82,7 +82,7 @@ function Body({ task: t }: { task: Task }) {
   const toDay = (d: string) => save({ focus_date: d, ...(t.scheduled_start && localDate(t.scheduled_start, tz) !== d && { scheduled_start: null, scheduled_end: null }) })
   async function place(d: string, time: string) {
     const start = zoned(d, time, tz)
-    if (await save({ scheduled_start: start, scheduled_end: new Date(+new Date(start) + minutes * 60_000).toISOString() })) toast({ message: `Set for ${relativeDay(d, d0).replace(/^To/, 'to')}, ${formatTime(start, tz)}`,
+    if (await save({ scheduled_start: start, scheduled_end: new Date(+new Date(start) + minutes * 60_000).toISOString() })) toast({ message: `Set for ${dayIn(d, d0)}, ${formatTime(start, tz)}`,
       action: { label: 'Undo', run: () => void write.update('tasks', t.id, { scheduled_start: t.scheduled_start, scheduled_end: t.scheduled_end }, { force: true }) } })
   }
   function setLength(n: number) {
@@ -109,8 +109,8 @@ function Body({ task: t }: { task: Task }) {
         <Part title="Work on it" note={day ? (placed ? `${relativeDay(day, d0)}, ${formatTime(placed, tz)} to ${formatTime(t.scheduled_end!, tz)}` : relativeDay(day, d0)) : 'No day yet'}>
           <div className="daypick" role="group" aria-label="Day to work on it">
             {week.map(l => { const mine = l.day === day, load = Math.min(1, (l.total + (mine ? 0 : minutes)) / peak), over = l.total + (mine ? 0 : minutes) > l.capacity
-              return <button key={l.day} type="button" aria-pressed={mine} onClick={() => void toDay(l.day)} aria-label={`${formatDate(l.day, { weekday: 'long', month: 'short', day: 'numeric' })}, ${minutesLabel(l.total)} of work, room for ${minutesLabel(l.capacity)}${over ? ', would be over' : ''}`}>
-                <span aria-hidden="true">{formatDate(l.day, { weekday: 'short' })}</span><b aria-hidden="true">{Number(l.day.slice(8))}</b><i aria-hidden="true" className={over ? 'over' : ''} style={{ height: `${load * 26}px` }} /></button> })}
+              return <button key={l.day} type="button" aria-pressed={mine} onClick={() => void toDay(l.day)}>
+                <span>{formatDate(l.day, { weekday: 'short' })} </span><b>{Number(l.day.slice(8))}</b><span className="sr-only">, {minutesLabel(l.total)} of work, room for {minutesLabel(l.capacity)}{over ? ', would be over' : ''}</span><i aria-hidden="true" className={over ? 'over' : ''} style={{ height: `${load * 26}px` }} /></button> })}
           </div>
           {due && day && day > due && <p className="note warn">That is after the deadline.</p>}
           {day && day <= last && (slots.length ? <div className="slots" role="group" aria-label={`Start time on ${relativeDay(day, d0)}`}>{slots.slice(0, 5).map(s => { const time = hhmm(s.start), on = !!placed && localMinutes(placed, tz) >= s.start && localMinutes(placed, tz) < s.end

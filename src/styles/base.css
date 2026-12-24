@@ -100,11 +100,10 @@ input[type='date'], input[type='time'] { min-height: 42px; }
 @media (max-width: 899px) { .input, .select, .textarea { font-size: 1rem; min-height: var(--hit); } }
 
 /* a choice of a few */
-.segmented { display: inline-flex; flex-wrap: wrap; max-width: 100%; border: 1.5px solid var(--ink-2); width: fit-content; }
-.segmented button { min-height: 36px; padding: 5px 13px; font-weight: 500; text-align: center; }
-.segmented button + button { box-shadow: -1px 0 var(--line); }
-.segmented button[aria-pressed='true'] { background: var(--ink); color: var(--bg); }
-@media (pointer: coarse) { .segmented button { min-height: 42px; } }
+.segmented { display: inline-flex; flex-wrap: wrap; max-width: 100%; width: fit-content; padding: 0 1.5px 1.5px 0; }
+.segmented button { min-height: 39px; padding: 5px 13px; font-weight: 500; text-align: center; border: 1.5px solid var(--ink-2); margin: 0 -1.5px -1.5px 0; }
+.segmented button[aria-pressed='true'] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+@media (pointer: coarse) { .segmented button { min-height: var(--hit); } }
 
 /* done, progress, tags */
 .checkbox { position: relative; display: grid; place-items: center; width: 24px; height: 24px; flex: none; border: 2px solid var(--ink); }
@@ -124,6 +123,7 @@ input[type='date'], input[type='time'] { min-height: 42px; }
 
 /* sections: a rule, a heading, content */
 .card { display: grid; gap: 14px; align-content: start; min-width: 0; }
+.card > .btn { justify-self: start; }
 .card-head { display: flex; align-items: baseline; gap: 6px 12px; flex-wrap: wrap; border-bottom: 2px solid var(--ink); padding-bottom: 8px; }
 .card-head .actions { margin-left: auto; display: flex; align-items: center; gap: 8px; align-self: center; }
 .card-head .actions a { font-weight: 500; }

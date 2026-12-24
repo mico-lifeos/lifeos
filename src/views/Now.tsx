@@ -5,7 +5,7 @@ import { href } from '../app/router'
 import { useSettings, useTables, useWrite } from '../data/store'
 import { brief as briefly } from '../domain/brief'
 import { itemsInRange, itemsOn, markConflicts } from '../domain/calendar'
-import { addDays, dayLabel, diffDays, formatDate, formatTime, localDate, glue, localMinutes, minutesLabel, relativeDay, today } from '../domain/dates'
+import { addDays, dayIn, dayLabel, diffDays, formatDate, formatTime, glue, localDate, localMinutes, minutesLabel, today } from '../domain/dates'
 import { dueToday as habitDue } from '../domain/habits'
 import { MIN_ACCURACY_SAMPLE, estimateAccuracy, paceFactor } from '../domain/insights'
 import { column, resolveLayout, type CardId } from '../domain/layout'
@@ -106,11 +106,11 @@ export default function Now() {
         {v.work.length ? <ul className="list">
           {v.work.map(t => {
             const idea = v.plan.blocks.find(b => b.task.id === t.id), why = v.plan.unplaced.find(u => u.task.id === t.id)?.why
-            return <TaskRow key={t.id} task={t} {...rowProps} side={unplaced.includes(t) ? (idea
-              ? <button type="button" className="btn btn-sm" data-row={t.id} aria-label={`Place ${t.title} at ${formatTime(idea.start, tz)}, ${idea.why}`} title={idea.why} onClick={() => void place([idea])}>Place at {formatTime(idea.start, tz)}</button>
-              : <span className="small muted no-place">{skipped.has(t.id) ? 'Not now' : why ?? ''}</span>) : <span className="fig on-road">{formatTime(t.scheduled_start!, tz)}</span>} />
+            return <TaskRow key={t.id} task={t} {...rowProps} side={<>{isOverdue(t, now, tz) && <Reschedule tasks={[t]} label={`Move ${t.title}`} compact />}{unplaced.includes(t) ? (idea
+              ? <button type="button" className="btn btn-sm" data-row={t.id} title={idea.why} onClick={() => void place([idea])}>Place at {formatTime(idea.start, tz)}<span className="sr-only">, {t.title}</span></button>
+              : <span className="small muted no-place">{skipped.has(t.id) ? 'Not now' : why ?? ''}</span>) : <span className="fig on-road">{formatTime(t.scheduled_start!, tz)}</span>}</>} />
           })}
-        </ul> : <p className="muted">Nothing is due, late or chosen for today.{v.upcoming[0] && <> Next is “{v.upcoming[0].title}”, due {relativeDay(dueDay(v.upcoming[0], tz)!, d0).replace(/^To/, 'to')}. <button type="button" className="linkish" onClick={() => void write.update('tasks', v.upcoming[0].id, { focus_date: d0 })}>Do it today</button></>}</p>}
+        </ul> : <p className="muted">Nothing is due, late or chosen for today.{v.upcoming[0] && <> Next is “{v.upcoming[0].title}”, due {dayIn(dueDay(v.upcoming[0], tz)!, d0)}. <button type="button" className="linkish" onClick={() => void write.update('tasks', v.upcoming[0].id, { focus_date: d0 })}>Do it today</button></>}</p>}
         {v.factor !== 1 && unplaced.length > 0 && <label className="check small"><input type="checkbox" checked={ownPace} onChange={e => { ownPace = e.target.checked; redraw(n => n + 1) }} />Use my usual pace: work takes about {v.factor}× my estimate</label>}
         {v.factor === 1 && (n => n > 0 && n < MIN_ACCURACY_SAMPLE && <p className="small muted">Track {MIN_ACCURACY_SAMPLE - n} more finished task{MIN_ACCURACY_SAMPLE - n === 1 ? '' : 's'} and suggested times will use your real pace.</p>)(estimateAccuracy(data.tasks, data.focus_sessions).n)}
       </Card>

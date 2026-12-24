@@ -1,5 +1,5 @@
 // Lab performance comparison of production-style builds (`vite build --mode e2e`, memory backend, synthetic data).
-// Usage: node scripts/perf.mjs <label>=<baseURL> [...]   e.g. node scripts/perf.mjs base=http://localhost:4177/lifeos/ aurora=http://localhost:4176/lifeos/
+// Usage: node scripts/perf.mjs <label>=<baseURL> [...]   e.g. node scripts/perf.mjs base=http://localhost:4177/lifeos/ new=http://localhost:4176/lifeos/
 // Lab numbers only (Chromium, 4x CPU throttle, no network throttle): not field Core Web Vitals.
 import { chromium } from '@playwright/test'
 
@@ -43,7 +43,7 @@ for (const arg of process.argv.slice(2)) {
       const root = document.documentElement
       if (!root.dataset.palette) return 0
       const t = performance.now()
-      root.style.setProperty('--primary', '#38bdf8'); root.style.setProperty('--bg', '#030b14'); root.style.setProperty('--surface', '#0c1928')
+      root.style.setProperty('--ink', '#111111'); root.style.setProperty('--bg', '#eeeeee'); root.style.setProperty('--road', '#222222')
       await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
       return performance.now() - t
     }))

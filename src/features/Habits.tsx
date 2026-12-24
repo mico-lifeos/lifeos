@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Check } from 'lucide-react'
 import { useSettings, useWrite } from '../data/store'
-import { formatDate } from '../domain/dates'
+import { addDays, formatDate, startOfWeek } from '../domain/dates'
 import { loggedOn, weekStatus } from '../domain/habits'
 import { stableId } from '../domain/ids'
 import type { Habit, HabitLog, ISODate } from '../domain/types'
@@ -18,7 +18,7 @@ export function useHabitLog(logs: HabitLog[]) {
 }
 
 /** One habit with its week. `pick` shows seven day buttons; otherwise only today is a control. */
-export function HabitRow({ habit: h, logs, today, pick, side }: { habit: Habit; logs: HabitLog[]; today: ISODate; pick?: boolean; side?: React.ReactNode }) {
+export function HabitRow({ habit: h, logs, today, pick, trend, side }: { habit: Habit; logs: HabitLog[]; today: ISODate; pick?: boolean; trend?: boolean; side?: React.ReactNode }) {
   const { week_start } = useSettings()
   const log = useHabitLog(logs)
   const w = weekStatus(h, logs, today, week_start)
@@ -42,6 +42,17 @@ export function HabitRow({ habit: h, logs, today, pick, side }: { habit: Habit; 
         <span className="habit-dots" aria-hidden="true">{w.days.map(d => <i key={d.day} className={`${d.log ? 'on' : ''} ${d.day === today ? 'now' : ''} ${d.planned ? '' : 'extra'}`} />)}</span>
       )}
       {side}
+      {trend && h.unit && <Trend h={h} logs={logs} today={today} weekStart={week_start} />}
     </li>
   )
+}
+
+/** Twelve weekly totals. Shows what was entered and says nothing about whether it is good for you. */
+function Trend({ h, logs, today, weekStart }: { h: Habit; logs: HabitLog[]; today: ISODate; weekStart: 0 | 1 | 6 }) {
+  const first = addDays(startOfWeek(today, weekStart), -77)
+  const weeks = Array.from({ length: 12 }, (_, i) => { const from = addDays(first, i * 7), to = addDays(from, 6); return { from, sum: logs.filter(l => l.habit_id === h.id && l.log_date >= from && l.log_date <= to).reduce((n, l) => n + (l.amount ?? 0), 0) } })
+  const top = Math.max(...weeks.map(w => w.sum)), n = (v: number) => `${Math.round(v * 10) / 10} ${h.unit}`
+  if (!top) return null
+  return <div className="trend"><div className="trend-bars" role="img" aria-label={`${h.name}, ${h.unit} per week for 12 weeks: ${weeks.map(w => `${formatDate(w.from)} ${n(w.sum)}`).join(', ')}`}>{weeks.map(w => <i key={w.from} title={`Week of ${formatDate(w.from)}: ${n(w.sum)}`} style={{ height: `${(w.sum / top) * 100}%` }} />)}</div>
+    <p className="small muted"><span>12 weeks</span><span>most in a week {n(top)}</span><span>this week {n(weeks[11].sum)}</span></p></div>
 }

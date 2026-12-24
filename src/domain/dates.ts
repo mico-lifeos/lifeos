@@ -77,6 +77,8 @@ export function relativeDay(d: ISODate, todayDate: ISODate) {
   return formatDate(d, sameYear ? { weekday: 'short', month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
+/** For the middle of a sentence: “today”, “yesterday”, but still “Friday”. */
+export const dayIn = (d: ISODate, ref: ISODate) => relativeDay(d, ref).replace(/^(Today|Tomorrow|Yesterday)/, m => m.toLowerCase())
 /** “Fri 25”. */
 export const dayLabel = (d: ISODate) => `${formatDate(d, { weekday: 'short' })} ${Number(d.slice(8))}`
 /** Keeps “6 h 30 min” on one line in a headline. */

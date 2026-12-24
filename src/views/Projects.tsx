@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
 import { useSettings, useTables, useWrite } from '../data/store'
-import { formatDate, relativeDay, today } from '../domain/dates'
+import { dayIn, diffDays, formatDate, today } from '../domain/dates'
 import { compareTasks, isOpen, safeUrl } from '../domain/tasks'
 import { projectProgress } from '../domain/insights'
 import type { Link, Priority, Project, ProjectStatus } from '../domain/types'
@@ -9,7 +9,8 @@ import { PRIORITY_LABEL } from '../domain/types'
 import { href, navigate } from '../app/router'
 import { TaskRow } from '../features/TaskRow'
 import { openTask } from '../features/editors'
-import { Card, CheckButton, Dialog, Empty, ErrorState, Field, Loading, PageHead, Progress, Segmented, ask } from '../ui/ui'
+import { NotesFor } from '../features/NotesFor'
+import { Card, CheckButton, DateField, Dialog, Empty, ErrorState, Field, Loading, PageHead, Progress, Segmented, ask } from '../ui/ui'
 import { toast } from '../ui/toast'
 import { useNow } from './useNow'
 
@@ -42,12 +43,10 @@ export default function Projects() {
             const next = data.tasks.filter(t => t.project_id === p.id && !t.parent_id && isOpen(t)).sort(cmp)[0]
             const prog = projectProgress(p, data.milestones, data.tasks)
             return (
-              <a key={p.id} className="card tile" href={href(`/projects/${p.id}`)} style={{ textDecoration: 'none' }}>
-                <div className="row"><h3 style={{ flex: 1 }}>{p.name}</h3>{p.priority >= 3 && <span className={`badge ${p.priority === 4 ? 'tone-red' : 'tone-orange'}`}>{PRIORITY_LABEL[p.priority]}</span>}</div>
-                {p.objective && <p className="small muted">{p.objective}</p>}
-                <p className={`small ${next ? '' : 'text-orange'}`}><strong>Next:</strong> {next ? next.title : 'No next action defined'}</p>
-                {prog && <><Progress value={prog.pct} label={`${p.name} progress`} /><span className="small muted">{prog.label}</span></>}
-                {p.deadline && <span className="small muted">Deadline {relativeDay(p.deadline, d0)}</span>}
+              <a key={p.id} className="tile" href={href(`/projects/${p.id}`)}>
+                <div><h3>{p.name}</h3>{p.objective && <span className="small muted">{p.objective}</span>}</div>
+                <div>{next ? <><span>{next.title}</span><span className="small muted">next step{p.priority >= 3 && `, ${PRIORITY_LABEL[p.priority].toLowerCase()} priority project`}</span></> : <span className="text-red">No next step</span>}</div>
+                <div>{prog && <><Progress value={prog.pct} label={`${p.name} progress`} /><span className="small muted">{prog.label}</span></>}{p.deadline && <span className="small muted">Deadline {dayIn(p.deadline, d0)}</span>}</div>
               </a>
             )
           })}
@@ -148,22 +147,22 @@ export function ProjectDetail({ id }: { id: string }) {
   return (
     <>
       <a className="btn btn-sm btn-ghost" href={href('/projects')} style={{ marginBottom: 8 }}><ArrowLeft size={15} aria-hidden="true" />Projects</a>
-      <PageHead title={p.name} sub={<><span className={`badge ${STATUS_TONE[p.status]}`}>{STATUS.find(s => s[0] === p.status)![1]}</span>{p.deadline && <> · Deadline {formatDate(p.deadline, { month: 'long', day: 'numeric', year: 'numeric' })} ({relativeDay(p.deadline, d0)})</>}</>}>
+      <PageHead title={p.name} sub={<><span className={`badge ${STATUS_TONE[p.status]}`}>{STATUS.find(s => s[0] === p.status)![1]}</span>{p.deadline && <> Deadline {formatDate(p.deadline, { month: 'long', day: 'numeric' })}, {diffDays(d0, p.deadline) < 0 ? `${-diffDays(d0, p.deadline)} days ago` : `in ${diffDays(d0, p.deadline)} days`}</>}</>}>
         <button className="btn" onClick={() => setEditing(true)}>Edit</button>
         {p.status !== 'completed' && <button className="btn" onClick={() => write.update('projects', id, { status: 'completed', completed_at: new Date().toISOString() })}>Mark completed</button>}
         <button className="btn btn-primary" onClick={() => openTask(undefined, { project_id: id, category_id: p.category_id, subject_id: p.subject_id })}><Plus size={16} aria-hidden="true" />Task</button>
       </PageHead>
       <div className="today-grid">
         <div className="stack">
-          <Card title="Next action">
-            {open[0] ? <ul className="list"><TaskRow task={open[0]} {...rowProps} /></ul> : <p className="small text-orange">No next action. Add a task so this project keeps moving.</p>}
+          <Card title="Next step">
+            {open[0] ? <ul className="list"><TaskRow task={open[0]} {...rowProps} /></ul> : <p className="small text-orange">No next step. Add a task so this project keeps moving.</p>}
           </Card>
-          <Card title="Tasks" count={`${open.length} open`} actions={doneTasks.length > 0 && <button className="btn btn-sm btn-ghost" onClick={() => setShowDone(!showDone)}>{showDone ? 'Hide' : 'Show'} completed ({doneTasks.length})</button>}>
-            {open.length || showDone ? <ul className="list">{(showDone ? tasks : open).map(t => <TaskRow key={t.id} task={t} {...rowProps} />)}</ul> : <Empty title="No open tasks" />}
+          <Card title={open.length ? 'After that' : 'Tasks'} count={open.length > 1 ? `${open.length - 1}` : undefined} actions={doneTasks.length > 0 && <button className="btn btn-sm btn-ghost" onClick={() => setShowDone(!showDone)}>{showDone ? 'Hide' : 'Show'} completed ({doneTasks.length})</button>}>
+            {open.length > 1 || showDone ? <ul className="list">{(showDone ? tasks.filter(t => t !== open[0]) : open.slice(1)).map(t => <TaskRow key={t.id} task={t} {...rowProps} />)}</ul> : <p className="muted">Nothing after that yet.</p>}
           </Card>
         </div>
         <div className="stack">
-          <Card title="Overview">
+          <Card title="About">
             {prog && <div style={{ display: 'grid', gap: 6, marginBottom: 12 }}><Progress value={prog.pct} label="Project progress" /><span className="small muted">{prog.label}</span></div>}
             <dl className="kv">
               {p.objective && <><dt>Objective</dt><dd>{p.objective}</dd></>}
@@ -181,8 +180,7 @@ export function ProjectDetail({ id }: { id: string }) {
                   <CheckButton checked={!!m.completed_at} label={`${m.completed_at ? 'Reopen' : 'Complete'} milestone ${m.title}`}
                     onChange={() => write.update('milestones', m.id, { completed_at: m.completed_at ? null : new Date().toISOString() })} />
                   <span style={{ display: 'grid', gap: 2 }}><span className="task-title">{m.title}</span>
-                    <input className="input" type="date" aria-label={`Due date for ${m.title}`} value={m.due_date ?? ''} style={{ maxWidth: 170, minHeight: 28, padding: '2px 8px' }}
-                      onChange={e => write.update('milestones', m.id, { due_date: e.target.value || null })} /></span>
+                    <DateField label={`Due date for ${m.title}`} value={m.due_date ?? ''} onSave={d => write.update('milestones', m.id, { due_date: d || null })} /></span>
                   <button className="icon-btn sm" aria-label={`Delete milestone ${m.title}`} onClick={() => write.remove('milestones', [m.id])}><Trash2 size={15} /></button>
                 </li>
               ))}
@@ -192,6 +190,7 @@ export function ProjectDetail({ id }: { id: string }) {
               <button className="btn" disabled={!ms.trim()}>Add</button>
             </form>
           </Card>
+          <NotesFor project_id={id} />
           <button className="btn btn-danger" onClick={del} style={{ justifySelf: 'start' }}><Trash2 size={16} aria-hidden="true" />Delete project</button>
         </div>
       </div>

@@ -62,11 +62,11 @@ export default function Ahead() {
           {live ? <>{live.length > 0 && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void keep()}>{busy ? 'Saving…' : 'Keep these moves'}</button>}<button type="button" className="btn" onClick={() => setMoves(null)}>{live.length ? 'Put everything back' : 'OK'}</button></>
             : over && <button type="button" className="btn btn-primary" onClick={() => setMoves(level(lines, d0, tz))}>Level the load</button>}
           <span className="spacer" />
-          <button type="button" className="icon-btn" aria-label="A week earlier" disabled={weeks === 0} onClick={() => { setMoves(null); setWeeks(w => w - 1) }}><ChevronLeft size={18} /></button>
+          <span className="pager"><button type="button" className="icon-btn" aria-label="A week earlier" disabled={weeks === 0} onClick={() => { setMoves(null); setWeeks(w => w - 1) }}><ChevronLeft size={18} /></button>
           <span className="fig" aria-live="polite">{formatDate(from)} to {formatDate(to)}</span>
-          <button type="button" className="icon-btn" aria-label="A week later" onClick={() => { setMoves(null); setWeeks(w => w + 1) }}><ChevronRight size={18} /></button>
+          <button type="button" className="icon-btn" aria-label="A week later" onClick={() => { setMoves(null); setWeeks(w => w + 1) }}><ChevronRight size={18} /></button></span>
         </div>
-        {live && live.length > 0 && <ul className="moves" aria-label="Suggested moves">{live.map(m => <li key={m.task.id}><b>{m.task.title}</b> <span className="fig">{dayLabel(m.from)} to {dayLabel(m.to)}</span></li>)}</ul>}
+        {live && live.length > 0 && <ul className="moves" aria-label="Suggested moves">{live.map(m => <li key={m.task.id}><b>{m.task.title}</b> <span className="fig">from {dayLabel(m.from)} to {dayLabel(m.to)}</span></li>)}</ul>}
       </header>
       {external.error && <p className="note warn" role="status">{external.error}</p>}
 

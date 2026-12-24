@@ -180,18 +180,18 @@ export function Bar({ entries, onMany }: { entries: PaletteEntry[]; onMany: () =
   const choose = (i: number) => (typed && i === 0 ? void s.submit() : s.hits[i - (typed ? 1 : 0)] && s.go(s.hits[i - (typed ? 1 : 0)]))
   function onKey(e: RKeyboardEvent) {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setOpen(true); if (count) setPicked((active + (e.key === 'ArrowDown' ? 1 : -1) + count) % count) }
-    else if (e.key === 'Escape') { if (s.text) s.type(''); else input.current?.blur(); setPicked(null) }
+    else if (e.key === 'Escape') { setPicked(null); input.current?.blur() } // the text stays, ready to go on with
     else if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); if (e.ctrlKey || e.metaKey) void s.submit(); else if (active >= 0) choose(active) }
   }
   return (
     <form className="bar" aria-label="Add or find" onSubmit={(e: FormEvent) => { e.preventDefault(); void s.submit() }} onFocus={() => setOpen(true)}
       onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) { setOpen(false); setPicked(null) } }}>
-      {open && <div className="bar-sheet" onMouseDown={e => { if (!(e.target as HTMLElement).closest('button')) e.preventDefault() }}>
+      {open && <div className="bar-sheet" onMouseDown={e => e.preventDefault() /* the field keeps focus; Safari gives none to a pressed button, which would close this first */}>
         {s.error && <p className="form-error" role="alert">{s.error}</p>}
         <Reading s={s} />
         <ul ref={list} role="listbox" id={`${id}-list`} aria-label={typed ? 'Add or open' : 'Go to'} className={`hits ${typed ? '' : 'hits-go'}`}>
-          {typed && <li id={`${id}-0`} role="option" aria-selected={active === 0} onClick={() => choose(0)}><span className="hit-title">{s.busy ? 'Saving…' : `Add as ${s.as === 'inbox' ? 'an Inbox item' : `${/^[ae]/.test(s.as) ? 'an' : 'a'} ${s.as === 'money' ? 'money entry' : s.as}`}`}</span><kbd>Enter</kbd></li>}
-          {s.hits.map((h, i) => { const n = i + (typed ? 1 : 0); return <li key={`${h.kind}${h.id}`} id={`${id}-${n}`} role="option" aria-selected={n === active} className={h.faded ? 'faded' : ''} onClick={() => choose(n)}>{hitText(h)}</li> })}
+          {typed && <li id={`${id}-0`} role="option" aria-selected={active === 0} onClick={() => choose(0)}><span className="hit-title">{s.busy ? 'Saving…' : `Add as ${s.as === 'inbox' ? 'an Inbox item' : `${/^[ae]/.test(s.as) ? 'an' : 'a'} ${s.as === 'money' ? 'money entry' : s.as}`}`}</span><kbd aria-hidden="true">Enter</kbd></li>}
+          {s.hits.map((h, i) => { const n = i + (typed ? 1 : 0); return <li key={`${h.kind}${h.id}`} id={`${id}-${n}`} role="option" aria-selected={n === active} className={h.faded ? 'faded' : ''} onClick={() => choose(n)}>{hitText(h)}<kbd aria-hidden="true">Enter</kbd></li> })}
         </ul>
       </div>}
       <input ref={input} value={s.text} onChange={e => { s.type(e.target.value); setPicked(null); setOpen(true) }} onKeyDown={onKey} autoComplete="off" placeholder="Add or find anything"
@@ -209,7 +209,7 @@ export function CaptureSheet({ entries, onClose }: { entries: PaletteEntry[]; on
   return (
     <Dialog open onClose={onClose} title="Add or find" footer={<>
       {!s.many && <button type="button" className="btn left" onClick={s.details} disabled={!s.lines.length}>More details</button>}
-      <button type="submit" form="capture" className="btn btn-primary" disabled={s.busy}>{s.busy ? 'Saving…' : s.many ? `Add ${s.lines.length} items` : 'Add'}</button></>}>
+      <button type="submit" form="capture" className="btn btn-primary" disabled={s.busy || !s.lines.length}>{s.busy ? 'Saving…' : s.many ? `Add ${s.lines.length} items` : 'Add'}</button></>}>
       <form id="capture" className="capture" onSubmit={e => { e.preventDefault(); void s.submit() }}>
         {s.error && <p className="form-error" role="alert">{s.error}</p>}
         <textarea className="textarea capture-text" data-focus rows={Math.min(8, Math.max(2, s.text.split('\n').length))} value={s.text} aria-label="What is on your mind?" placeholder="Quiz 3 fri 9am, or 150 lunch" enterKeyHint="done"

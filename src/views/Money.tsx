@@ -62,11 +62,11 @@ export default function Money() {
         <Card title="Entries" count={entries.length || undefined}>
           <form className="quick-add" onSubmit={add}>
             <input className="input" aria-label="Amount and what it was for" placeholder="150 lunch" inputMode="text" value={line} onChange={e => { setLine(e.target.value); setErr('') }} />
-            <input className="input narrow" type="date" aria-label="Day" value={day} max={d0} onChange={e => setDay(e.target.value)} />
+            <input className="input narrow" type="date" aria-label="Day" value={day || (current ? d0 : last)} max={d0} onChange={e => setDay(e.target.value)} />
             <button className="btn btn-primary" disabled={!line.trim()}>Add</button>
           </form>
           {err ? <p className="form-error" role="alert">{err}</p> : <p className="small muted" aria-live="polite">{seen ? `${f(seen.amount)}, ${seen.category}${seen.note ? `, ${seen.note}` : ''}` : 'The first word can name the category: “150 food lunch”. It works in the add bar too, as “spent 150 lunch”.'}</p>}
-          {days.length ? days.map(d => <div key={d}><h3 className="group-title">{relativeDay(d, d0)}<span className="fig">{f(Math.round(entries.filter(e => e.entry_date === d && e.kind === 'expense').reduce((n, e) => n + e.amount * 100, 0)) / 100)}</span></h3>
+          {days.length ? days.map(d => <div key={d}><h3 className="group-title">{relativeDay(d, d0)}{entries.some(e => e.entry_date === d && e.kind === 'expense') && <span className="fig">{f(Math.round(entries.filter(e => e.entry_date === d && e.kind === 'expense').reduce((n, e) => n + e.amount * 100, 0)) / 100)}</span>}</h3>
             <ul className="rows">{entries.filter(e => e.entry_date === d).map(e => <li key={e.id} className="entry"><span>{e.note ?? e.category}{e.note && <small className="muted">{e.category}</small>}</span><span className={`fig ${e.kind === 'income' ? 'text-green' : ''}`}>{e.kind === 'income' ? '+' : ''}{f(e.amount)}</span>
               <button type="button" className="icon-btn sm" aria-label={`Delete ${f(e.amount)}, ${e.note ?? e.category}`} onClick={() => void remove(e)}><Trash2 size={15} /></button></li>)}</ul></div>)
             : <Empty title={`Nothing entered for ${monthName}`} />}

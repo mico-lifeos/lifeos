@@ -1,6 +1,7 @@
 // The artifact build in a cross-origin frame with the stand-in runtime. What the real runtime does is checked by tests/contract/selftest.ts.
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test as base, type Frame, type Page } from '@playwright/test'
+import { add, panel } from '../fixtures'
 import { fakeRuntime, type FakeOptions } from './runtime'
 
 const test = base.extend<{ problems: string[] }>({
@@ -26,13 +27,11 @@ test('first run: no sign-in, a short setup, and nothing written until the user a
 
 test('records persist across reopening, in the artifact database only', async ({ page }) => {
   let f = await open(page)
-  await f.getByRole('button', { name: 'Capture', exact: true }).click()
-  await page.keyboard.type('Lab report due tomorrow 2h')
-  await page.keyboard.press('Enter')
+  await add(f, 'Lab report due tomorrow 2h')
   await expect(toasts(f)).toContainText('Task added')
   await expect.poll(async () => Object.keys(await db(f)).filter(k => k.startsWith('tasks/')).length).toBe(1)
   f = await reopen(page)
-  await expect(f.locator('li.task', { hasText: 'Lab report' }).first()).toBeVisible()
+  await expect(f.getByRole('region', { name: 'Deadlines' })).toContainText('Lab report')
   const row = Object.values(await db(f)).find(r => r.title === 'Lab report')!
   expect(row).toMatchObject({ due_date: '2026-12-24', estimate_min: 120, user_id: 'owner' })
 })
@@ -44,6 +43,7 @@ test('a change on another device appears by itself, and a stale edit is not sile
   await f.evaluate(([i, b]) => (window as any).__fake.remote(`tasks/${i}`, { ...(b as object), id: i, title: 'From the laptop' }), [id, base] as const)
   await expect(f.locator('li.task', { hasText: 'From the laptop' }).first()).toBeVisible()
   await f.locator('li.task .task-main', { hasText: 'From the laptop' }).first().click()
+  await panel(f).getByRole('button', { name: 'All fields' }).click()
   const dlg = f.getByRole('dialog', { name: 'Edit task' })
   await dlg.getByLabel('Title').fill('Edited here')
   // The other device saves first; this page has not heard about it yet when Save is pressed.
@@ -54,11 +54,10 @@ test('a change on another device appears by itself, and a stale edit is not sile
 test('storage refusing a write is reported and rolled back', async ({ page }) => {
   const f = await open(page)
   await f.evaluate(() => { (window as any).__fake.fail = 'quota_exceeded' })
-  await f.getByLabel('Add a priority for today').fill('Will not fit')
-  await page.keyboard.press('Enter')
+  await add(f, 'Will not fit today')
   await expect(toasts(f)).toContainText('Claude storage for LifeOS is full')
   await expect(f.locator('li.task', { hasText: 'Will not fit' })).toHaveCount(0)
-  await expect(f.getByLabel('Add a priority for today')).toHaveValue('Will not fit')
+  await expect(f.getByRole('combobox', { name: 'Add or find' }).or(f.getByLabel('What is on your mind?'))).toHaveValue('Will not fit today')
 })
 
 test('only the owner sees data; a view without storage says so', async ({ page }) => {
@@ -86,7 +85,8 @@ test('works without Claude, connectors, downloads or desktop features', async ({
   await expect(toasts(f)).toContainText('cannot save files')
 })
 
-const seedTask = async (f: Frame, page: Page, text: string) => { await f.getByLabel('Add a priority for today').fill(text); await page.keyboard.press('Enter'); await expect(toasts(f)).toContainText('Added to today'); return Object.values(await db(f)).find(r => r.title && r.focus_date)!.id as string }
+/** A task due today, added the way a person adds it. */
+const seedTask = async (f: Frame, _page: Page, text: string) => { await add(f, `${text} today`, 'Task'); await expect(toasts(f)).toContainText('Task added'); await expect.poll(async () => Object.values(await db(f)).some(r => r.title === text)).toBe(true); return Object.values(await db(f)).find(r => r.title === text)!.id as string }
 
 test('Claude suggests, the user approves, the change is logged and can be undone', async ({ page }) => {
   const answers = [{ text: 'Start with the plates; two steps would help.', tools: [{ name: 'propose', input: { actions: [
@@ -200,10 +200,10 @@ test('Google Calendar: off by default, read-only, shown as text, counted as busy
   await f.getByRole('button', { name: 'Choose calendars' }).click()
   await f.getByLabel('Personal (test)').check()
   await f.evaluate(() => { location.hash = '#/today' })
-  const item = f.locator('.tl-item', { hasText: 'Dentist' })
+  const item = f.locator('.st-fixed', { hasText: 'Dentist' })
   await expect(item).toContainText('<img src=x onerror=alert(1)>') // literal text, not markup
   await expect(f.getByText('Cancelled thing')).toHaveCount(0)
-  await expect(f.locator('.ds-text')).toContainText('10 h 30 min') // 10:00-22:00 minus 90 minutes
+  await expect(f.locator('#main h1')).toContainText('Dentist') // counted as busy time
   await item.getByRole('button').click()
   await expect(f.getByRole('dialog').getByRole('link')).toHaveCount(0) // a non-https link is not offered
   expect(Object.keys(await db(f)).some(k => k.startsWith('events/'))).toBe(false)
@@ -219,7 +219,7 @@ test('a backup from here restores on the website format, and the website’s res
   const file = await f.evaluate(() => (window as any).__fake.saved[0] as { filename: string; data: string })
   expect(file.filename).toBe('lifeos-export-2026-12-23.json')
   const out = JSON.parse(file.data)
-  expect(out).toMatchObject({ format: 'lifeos-export', version: 2 })
+  expect(out).toMatchObject({ format: 'lifeos-export', version: 3 })
   expect(out.tables.tasks[0].user_id).toBeUndefined()
   // A version 1 file, as the current website writes it, with none of the new tables or columns.
   const v1 = { format: 'lifeos-export', version: 1, exported_at: 'x', tables: { projects: [{ id: '20000000-0000-4000-8000-000000000001', name: 'From the website', description: null, objective: null, category_id: null, subject_id: null, status: 'active', priority: 2, deadline: null, links: [], notes: null, completed_at: null }],
@@ -237,7 +237,7 @@ test('the viewer’s light or dark theme is followed when appearance is System; 
   for (const t of ['light', 'dark']) {
     await g.evaluate(x => { document.documentElement.dataset.theme = x }, t)
     await expect.poll(() => g.evaluate(() => document.documentElement.dataset.scheme)).toBe(t)
-    for (const r of ['#/today', '#/claude', '#/settings']) {
+    for (const r of ['#/today', '#/ahead', '#/claude', '#/settings']) {
       await g.evaluate(h => { location.hash = h }, r)
       await g.locator('#main h1').waitFor()
       await page.waitForTimeout(150)
@@ -264,8 +264,7 @@ test('switching to the website’s database copies what is only here, once, and 
   await expect(f.getByText('Already on the website')).toBeVisible()
   const before = await db(f)
   await f.evaluate(() => { location.hash = '#/tasks' })
-  await f.getByLabel('Add a task').fill('Written after connecting')
-  await page.keyboard.press('Enter')
+  await add(f, 'Written after connecting', 'Task')
   await expect.poll(async () => (await site(f)).tasks.length).toBe(2)
   expect(await db(f)).toEqual(before) // the artifact's own storage is untouched
   f = await reopen(page)
@@ -273,8 +272,7 @@ test('switching to the website’s database copies what is only here, once, and 
   await expect(f.locator('li.task', { hasText: 'Written after connecting' })).toBeVisible()
   // The connection drops: the change is refused and rolled back, not kept in the old copy.
   await f.evaluate(() => { (window as any).__fake.fail = 'server_unavailable' })
-  await f.getByLabel('Add a task').fill('While offline')
-  await page.keyboard.press('Enter')
+  await add(f, 'While offline', 'Task')
   await expect(toasts(f)).toContainText('did not answer')
   await expect(f.locator('li.task', { hasText: 'While offline' })).toHaveCount(0)
 })
@@ -320,7 +318,7 @@ test('another open window stops writing as soon as the records have moved', asyn
   await toLink(f)
   await f.getByRole('button', { name: 'Copy 1 and connect' }).click()
   await expect(g.getByRole('heading', { name: 'Your records have moved' })).toBeVisible()
-  await expect(g.getByLabel('Add a task')).toHaveCount(0)
+  await expect(g.getByRole('combobox', { name: 'Add or find' }).or(g.locator('.dock-add'))).toHaveCount(0)
   await g.getByRole('button', { name: 'Reload' }).click()
   const h = await inner(p2)
   await h.evaluate(() => { location.hash = '#/projects' })

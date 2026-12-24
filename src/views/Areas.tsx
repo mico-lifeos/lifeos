@@ -2,7 +2,7 @@
 import { useMemo } from 'react'
 import { href } from '../app/router'
 import { useSettings, useTables } from '../data/store'
-import { addDays, diffDays, formatDate, relativeDay, today, weekday } from '../domain/dates'
+import { addDays, dayIn, diffDays, formatDate, relativeDay, today, weekday } from '../domain/dates'
 import { computeGrades } from '../domain/grades'
 import { cadence, goalProgress, weekStatus } from '../domain/habits'
 import { projectProgress } from '../domain/insights'
@@ -27,7 +27,7 @@ export default function Areas() {
 
   const v = useMemo(() => {
     const open = data.tasks.filter(t => isOpen(t) && !t.parent_id), cmp = compareTasks(now, tz)
-    const marks = (list: Task[]) => list.flatMap(t => { const day = dueDay(t, tz); return day && day <= end ? [{ day: day < d0 ? d0 : day, title: `${t.title}, due ${relativeDay(day, d0).replace(/^(To|Yes)/, m => m.toLowerCase())}`, id: t.id }] : [] })
+    const marks = (list: Task[]) => list.flatMap(t => { const day = dueDay(t, tz); return day && day <= end ? [{ day: day < d0 ? d0 : day, title: `${t.title}, due ${dayIn(day, d0)}`, id: t.id }] : [] })
     const term = data.terms.find(t => t.is_current) ?? data.terms[0]
     const subjects = data.subjects.filter(s => !s.archived && (!term || s.term_id === term.id)).map((s): Line => {
       const mine = open.filter(t => t.subject_id === s.id), g = computeGrades(data.grading_categories.filter(c => c.subject_id === s.id), data.assessments.filter(a => a.subject_id === s.id), s.grading_method, s.target_percent)
@@ -81,11 +81,16 @@ export default function Areas() {
                 <a className="reg-name" href={href(l.to)}><b>{l.color && swatch(l.color)}{l.name}</b><small className="muted">{l.state}</small></a>
                 <span className="axis">
                   {ticks.map(d => <i key={d} className={weekday(d) % 6 === 0 ? 'weekend' : ''} aria-hidden="true" />)}
-                  {l.marks.map((m, i) => { const same = l.marks.slice(0, i).filter(x => x.day === m.day).length, st = { ['--at' as string]: diffDays(d0, m.day), ['--n-th' as string]: same, ...(l.color && { ['--k' as string]: `var(--${l.color})` }) }
-                    return m.id ? <button key={i} type="button" className="mark" style={st} title={m.title} aria-label={m.title} onClick={() => openTask(m.id!)} /> : <span key={i} role="img" className={`mark ${m.end ? 'end' : 'stone'}`} style={st} title={m.title} aria-label={m.title} /> })}
+                  {[...new Set(l.marks.map(m => m.day))].flatMap(day => {
+                    const all = l.marks.filter(m => m.day === day), at = (n: number) => ({ ['--at' as string]: diffDays(d0, day), ['--n-th' as string]: n, ...(l.color && { ['--k' as string]: `var(--${l.color})` }) })
+                    // Two fit above each other at a size a finger can hit; the rest are counted and one press away.
+                    return [...all.slice(0, all.length > 2 ? 1 : 2).map((m, n) => m.id ? <button key={day + n} type="button" className="mark" style={at(n)} title={m.title} aria-label={m.title} onClick={() => openTask(m.id!)} />
+                      : <span key={day + n} role="img" className={`mark ${m.end ? 'end' : 'stone'}`} style={at(n)} title={m.title} aria-label={m.title} />),
+                    ...(all.length > 2 ? [<a key={`${day}+`} className="mark more fig" style={at(1)} href={href(l.to)} title={all.slice(1).map(m => m.title).join('\n')}>+{all.length - 1}<span className="sr-only"> more on {dayIn(day, d0)} in {l.name}</span></a>] : [])]
+                  })}
                 </span>
                 <span className="reg-next">{l.next ? <button type="button" className="linkish" onClick={() => openTask(l.next!.id)}>{l.next.title}</button> : <span className={l.idle === 'No next step' ? 'text-red' : 'muted'}>{l.idle}</span>}
-                  {l.next && dueDay(l.next, tz) && <small className="muted">due {relativeDay(dueDay(l.next, tz)!, d0).replace(/^(To|Yes)/, m => m.toLowerCase())}</small>}</span>
+                  {l.next && dueDay(l.next, tz) && <small className="muted">due {dayIn(dueDay(l.next, tz)!, d0)}</small>}</span>
               </li>))}</ul> : <p className="muted reg-empty">{g.empty} <a href={href(g.add)}>Open {g.name === 'Subjects' ? 'Study' : g.name === 'Everything else' ? 'All work' : g.name}</a></p>}
           </section>
         ))}

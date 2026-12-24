@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { ExternalLink } from 'lucide-react'
-import { formatTime, localDate, minutesLabel, relativeDay } from '../domain/dates'
+import { dayIn, formatTime, localDate, minutesLabel } from '../domain/dates'
 import { isOverdue, safeUrl, subtaskProgress } from '../domain/tasks'
 import type { AcademicRequirement, Project, Subject, Task } from '../domain/types'
 import { CheckButton } from '../ui/ui'
@@ -20,7 +20,7 @@ export function TaskRow({ task, all, tz, now, subjects, projects, reqs, selectab
   const overdue = isOverdue(task, now, tz)
   const [subDone, subTotal] = subtaskProgress(task.id, all)
   const subject = subjects?.find(s => s.id === task.subject_id), project = projects?.find(p => p.id === task.project_id), req = reqs?.find(r => r.task_id === task.id)
-  const d0 = localDate(now, tz), day = (d: string) => relativeDay(d, d0)
+  const d0 = localDate(now, tz), day = (d: string) => dayIn(d, d0)
   const due = task.due_at ? `${day(localDate(task.due_at, tz))}, ${formatTime(task.due_at, tz)}` : task.due_date ? day(task.due_date) : null
   const link = task.links.map(l => safeUrl(l.url)).find(Boolean)
   const planned = !done && task.scheduled_start && localDate(task.scheduled_start, tz) >= d0
@@ -32,11 +32,11 @@ export function TaskRow({ task, all, tz, now, subjects, projects, reqs, selectab
       <button type="button" className="task-main" onClick={() => openTask(task.id)}>
         <span className="task-title">{task.title}</span>
         <span className="task-meta">
-          {due && !hideDue && <span className={overdue ? 'text-red' : ''}>{overdue ? `Overdue, was due ${due.replace(/^Yes/, 'yes').replace(/^To/, 'to')}` : `Due ${due.replace(/^To/, 'to')}`}</span>}
+          {due && !hideDue && <span className={overdue ? 'text-red' : ''}>{overdue ? `Overdue, was due ${due}` : `Due ${due}`}</span>}
           {task.priority >= 3 && !done && <span className={task.priority === 4 ? 'text-red' : 'strong'}>{task.priority === 4 ? 'Urgent' : 'High priority'}</span>}
           {subject && <span>{swatch(subject.color)}{subject.code ?? subject.name}</span>}
           {project && <span>{project.name}</span>}
-          {planned && !side && <span>Set for {day(localDate(task.scheduled_start!, tz)).replace(/^To/, 'to')}, {formatTime(task.scheduled_start!, tz)}</span>}
+          {planned && !side && <span>Set for {day(localDate(task.scheduled_start!, tz))}, {formatTime(task.scheduled_start!, tz)}</span>}
           {subTotal > 0 && <span>{subDone} of {subTotal} steps</span>}
           {task.recurrence && <span>Repeats</span>}
           {task.focus_date === d0 && !done && !planned && <span>Chosen for today</span>}
