@@ -30,6 +30,12 @@ export function supabaseBackend(url: string, publishableKey: string): Backend {
   })
   // Untyped table access: row shapes are enforced by domain types + database constraints.
   const from = (t: TableName) => sb.from(t as string)
+  /** Asks the server part (src/server). Its own sentence is shown when it has one. */
+  async function server<T>(what: string, body: object = {}): Promise<T> {
+    const { data, error } = await sb.functions.invoke(`google/${what}`, { body })
+    if (error) throw new Error((await (error.context as Response | undefined)?.json?.().catch(() => null))?.error ?? 'The server part of LifeOS did not answer. Try again in a few minutes.')
+    return data as T
+  }
   const pk = (t: TableName): string => KEY[t]
   type Answer = { data: unknown; error: { message: string; code?: string } | null }
   /** Sends rows; when the database does not know a new column, sends them once more without it. */
@@ -85,6 +91,16 @@ export function supabaseBackend(url: string, publishableKey: string): Backend {
         if (error || !data) throw new Error(error?.message ?? 'No answer from the server.')
         return data.redirect_url
       },
+    },
+    google: {
+      ready: () => server<{ ready: boolean }>('ready').then(r => r.ready === true, () => false),
+      refresh: () => server('refresh'),
+      async connect(source, account) {
+        const { url } = await server<{ url: string }>('connect', { source, account })
+        if (new URL(url).origin !== 'https://accounts.google.com') throw new Error('The server part of LifeOS gave a wrong address. Nothing was opened.')
+        location.assign(url)
+      },
+      disconnect: (source, account) => server('disconnect', { source, account }),
     },
     appCode: {
       async available() { return (await sb.rpc('connector_ready')).data === true },

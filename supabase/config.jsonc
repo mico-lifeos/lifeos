@@ -500,7 +500,9 @@
   // lifeos-dev uses the base values (localhost redirect); production only accepts the published address.
   // The LifeOS connector (docs/connector.md). It checks tokens itself: the discovery request must get through without one.
   "functions": {
-    "lifeos": { "enabled": true, "verify_jwt": false, "import_map": "./functions/lifeos/deno.json", "entrypoint": "./functions/lifeos/index.js" }
+    "lifeos": { "enabled": true, "verify_jwt": false, "import_map": "./functions/lifeos/deno.json", "entrypoint": "./functions/lifeos/index.js" },
+    // Reads Google Calendar and Classroom and makes the morning briefing (docs/morning-run.md). It checks its callers itself: Google and the schedule come without a token.
+    "google": { "enabled": true, "verify_jwt": false, "import_map": "./functions/google/deno.json", "entrypoint": "./functions/google/index.js" }
   },
   "remotes": {
     "production": {

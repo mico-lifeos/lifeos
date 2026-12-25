@@ -122,6 +122,12 @@ describe('comparing with what was known', () => {
     expect(reconcile([], reading([s])).add[0].id).not.toBe(other.id)
   })
   it('gives the same item the same id on two devices', () => { const s = reading([E('a', '2026-12-28T01:00:00Z', '2026-12-28T02:00:00Z')]); expect(reconcile([], s)).toEqual(reconcile([], s)) })
+  it('does not bring back, or call new, what LifeOS has let go sixty days after its date', () => {
+    const old = W('1', { dueDate: { year: 2026, month: 10, day: 1 } })
+    expect(expired([row(old)], '2026-12-26', TZ)).toHaveLength(1)
+    expect(reconcile([], schoolwork([old]))).toEqual({ add: [], change: [] })
+    expect(reconcile([], schoolwork([W('2', { dueDate: { year: 2026, month: 12, day: 1 } })])).add).toHaveLength(1)
+  })
   it('does not collect finished school work of the past', () => {
     const done = { state: 'TURNED_IN' }, past = { dueDate: { year: 2026, month: 11, day: 3 } }
     expect(reconcile([], schoolwork([W('1', past, done), W('2', {}, done), W('3', past)])).add.map(a => a.external_id)).toEqual(['2', '3'])

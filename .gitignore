@@ -27,4 +27,4 @@ supabase/.branches/
 backups/
 
 # Built by scripts/build-connector.mjs before each function deploy
-supabase/functions/lifeos/index.js
+supabase/functions/*/index.js

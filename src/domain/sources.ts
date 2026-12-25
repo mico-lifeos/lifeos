@@ -145,7 +145,7 @@ export function reconcile(rows: SourceItem[], r: Reading): { add: (Partial<Sourc
     const row = known.get(k), days = daysOf(s, r.tz)
     if (row && later(row)) continue
     if (!row) {
-      if (s.status === 'cancelled' || (isDone(s.status) && !(days && days[1] >= today))) continue // finished school work of the past is nobody's news
+      if (s.status === 'cancelled' || (isDone(s.status) && !(days && days[1] >= today)) || (days && days[1] < addDays(today, -KEEP))) continue // finished school work of the past is nobody's news, and what LifeOS has let go does not come back
       const last = r.before[s.container_id], cameIntoView = r.window && !made && last && days && days[0] > addDays(localDate(last, r.tz), diffDays(r.window.from, r.window.to))
       const baseline = !last || (r.window && made ? Date.parse(made) <= Date.parse(last) : !!cameIntoView)
       add.push({ ...s, id: stableId('source', s.source, s.account, s.container_id, s.external_id), seen_at: r.at, baseline, changed_at: baseline ? null : r.at }) // `changed_at` without `was`: new since then

@@ -69,7 +69,7 @@ export default defineConfig(({ mode, command }) => {
     // Shell = React + supabase-js (~570 kB raw); every page except Today/Tasks is lazy-loaded.
     chunkSizeWarningLimit: 650, target: 'es2022', sourcemap: false },
     test: {
-      include: ['src/**/*.test.ts', 'tests/db/**/*.test.ts', 'tests/contract/**/*.test.ts', 'tests/connector/**/*.test.ts', 'tests/live/**/*.test.ts'],
+      include: ['src/**/*.test.ts', 'tests/db/**/*.test.ts', 'tests/contract/**/*.test.ts', 'tests/connector/**/*.test.ts', 'tests/server/**/*.test.ts', 'tests/live/**/*.test.ts'],
       environment: 'node',
       testTimeout: 20_000,
     },

@@ -76,6 +76,19 @@ Roll back the app with `git revert -m 1 <merge>` and a push. Leave the new table
 deployed before the migration, everything that worked before keeps working; goals, habits, focus, notes and money stay empty, and saving something the old
 database cannot hold says that it still needs its latest update. A Replace import that would not fit is refused before anything is deleted.
 
+## 2d. Releasing 4.0 to the website
+
+The same order: database, website, artifact. The migrations only add, so 0.3.0 and the version before it keep working against them.
+
+1. Settings → Full backup (JSON) in the live app.
+2. `npx supabase db push --remote=<prod ref> --dry-run`, check that it lists only `20261225000000_intelligence` and `20261225010000_sources` (and the three of 2c if they were never applied), then run it without `--dry-run`.
+   The second one needs Supabase Vault (Database, Extensions, `supabase_vault`; on by default) and stops with that sentence if it is off.
+3. `npx supabase db query --remote=<prod ref> --read-only -f supabase/checks/verify-security.sql`; every row must be `true`.
+4. Merge `lifeos-4` into `main` with `--no-ff` and push. The workflow tests, builds and deploys.
+5. `node scripts/prod-check.mjs`, then sign in and look at Today.
+
+Roll back the app with `git revert -m 1 <merge>` and a push. The new tables may stay. Google and the morning run are separate and stay off until docs/morning-run.md is followed.
+
 ## 3. GitHub Pages
 
 1. Create the repository `lifeos` (public; GitHub Pages on the Free plan requires it). The repository

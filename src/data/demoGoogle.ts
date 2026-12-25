@@ -83,7 +83,18 @@ export function demoGoogle(db: Backend, remember: boolean): Partial<Platform> {
       async calendars() { await pause(); return CALENDARS.map(([key, name]) => ({ id: key, name })) },
       async read(which, from, to, _tz, fresh) { if (fresh) next(); await pause(); return { seen: events(stage, today(TZ), from, to).filter(s => which.some(c => c.id === s.container_id)), complete: which.map(c => c.id), at: new Date().toISOString() } },
     },
-    google: { async refresh() { next(); await pause(); await keepReading(db, stateId('google_classroom', SCHOOL), { seen: work(stage, today(TZ)), complete: CLASSES.map(c => c[0]), at: new Date().toISOString(), window: null }, TZ) } },
+    google: {
+      async refresh() { next(); await pause(); await keepReading(db, stateId('google_classroom', SCHOOL), { seen: work(stage, today(TZ)), complete: CLASSES.map(c => c[0]), at: new Date().toISOString(), window: null }, TZ) },
+      /** Google's question is answered with yes at once. A new account has one empty calendar or class. */
+      async connect(source, account) {
+        await pause()
+        const key = stateId(source, account), old = (await db.list('source_state')).find(s => s.id === key), containers = old?.containers ?? [{ id: 'primary', name: source === 'google_calendar' ? 'Main calendar' : 'Reading club (demo)', on: true, subject_id: null }], good = { status: 'ok' as const, error: null, enabled: true, tried_at: new Date().toISOString(), ok_at: new Date().toISOString() }
+        if (old) await db.update('source_state', key, good)
+        else await db.insert('source_state', [{ id: key, source, account, containers, baseline_at: good.ok_at, ...good }])
+        location.hash = `/settings?part=connections&connected=${source}`
+      },
+      async disconnect() { await pause(); return { ended: true, shared: false } },
+    },
   }
 }
 /** The browser tests ask for it with `?google`; everywhere else the made-up sources are there from the start. */

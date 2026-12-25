@@ -1,5 +1,6 @@
 // Saves what a reading of an outside source changed. The app and the server part use the same steps.
-import { outcome, reconcile } from '../domain/sources'
+import { oldBriefs } from '../domain/briefing'
+import { expired, outcome, reconcile } from '../domain/sources'
 import type { ISODate } from '../domain/types'
 import type { CalendarRead } from '../platform'
 import type { Backend } from './backend'
@@ -19,4 +20,12 @@ export async function keepReading(db: Pick<Backend, 'list' | 'insert' | 'update'
   if (!news && (note.status === s.status ? since < 10 * MIN : note.status === 'failed' && since < 30 * MIN)) return false // nothing worth a write: a short hiccup, or all as it was minutes ago
   await db.update('source_state', id, note)
   return true
+}
+
+/** What is long past leaves LifeOS: outside items after sixty days, briefings after thirty. True when something went. */
+export async function sweep(db: Pick<Backend, 'list' | 'remove'>, today: ISODate, tz: string): Promise<boolean> {
+  const items = expired(await db.list('source_items'), today, tz), briefs = oldBriefs(await db.list('briefings'), today)
+  if (items.length) await db.remove('source_items', items)
+  if (briefs.length) await db.remove('briefings', briefs)
+  return items.length + briefs.length > 0
 }

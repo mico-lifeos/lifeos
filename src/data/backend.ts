@@ -1,5 +1,6 @@
 // The only boundary between the app and storage. Views never call Supabase directly.
 import type { TableName, Tables } from '../domain/types'
+import type { GoogleServer } from '../platform'
 
 export class ConflictError extends Error {
   constructor(public current: unknown) { super('This item was changed on another device.') }
@@ -44,6 +45,8 @@ export interface Backend {
   refuses?(rows: Partial<Record<TableName, Record<string, unknown>[]>>): Promise<string | null>
   /** Website only: the code that lets the LifeOS artifact write through the connector. */
   appCode?: { /** False until the connector is set up. */ available(): Promise<boolean>; create(): Promise<string> }
+  /** Website only: the server part that reads Google while LifeOS is closed. */
+  google?: GoogleServer & { /** False until it is set up. */ ready(): Promise<boolean> }
   /** `redirect` when this app was already approved. `decide` answers with the address to return to. */
   consent?: { details(id: string): Promise<ConsentRequest | { redirect: string }>; decide(id: string, approve: boolean): Promise<string> }
 }

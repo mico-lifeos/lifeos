@@ -3,7 +3,7 @@
 import { useSyncExternalStore } from 'react'
 import type { CallTool } from './data/linkedBackend'
 import type { Problem, Seen } from './domain/sources'
-import type { ISODate, ISOTime } from './domain/types'
+import type { ISODate, ISOTime, SourceName } from './domain/types'
 
 /** Asks Claude on the viewer's own account. Only inside the Claude artifact. */
 export interface AskOptions { onText?: (text: string) => void; signal?: AbortSignal; tools?: AskTool[]; fast?: boolean }
@@ -23,6 +23,13 @@ export interface ExternalCalendar {
   /** Every event of these days. `fresh`: straight from Google, not from a copy of the last minutes. Never rejects. */
   read(calendars: { id: string; name: string }[], from: ISODate, to: ISODate, tz: string, fresh: boolean): Promise<CalendarRead>
 }
+export type Service = Exclude<SourceName, 'classroom_list'>
+/** The sign-ins the server part holds. `account` is a name the owner chose. */
+export interface GoogleServer {
+  /** Reads everything now; resolves when the result is kept. */ refresh(): Promise<void>
+  /** Leaves LifeOS for Google's own question; Google leads back to Settings. */ connect(source: Service, account: string): Promise<void>
+  /** Takes the sign-in away. `ended`: Google confirmed it. `shared`: the other source still uses this account, so the access at Google stays. */ disconnect(source: Service, account: string): Promise<{ ended: boolean; shared: boolean }>
+}
 export interface Desktop {
   inApp: boolean
   state: 'available' | 'installed' | 'unavailable'
@@ -39,7 +46,7 @@ export interface Platform {
   ask: Ask | null
   calendar: ExternalCalendar | null
   /** A server part that reads Google by itself and keeps the result in the database. Null where it is not switched on. */
-  google: { /** Reads everything now; resolves when the result is kept. */ refresh(): Promise<void> } | null
+  google: GoogleServer | null
   desktop: Desktop | null
   /** The website's database through the LifeOS connector; null until that connector is set up in Claude. `use` changes where every device of this artifact keeps its records. */
   link: { call: CallTool; use(mode: 'linked' | 'local', code?: string): Promise<void> } | null

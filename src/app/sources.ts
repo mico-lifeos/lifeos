@@ -2,14 +2,14 @@
 // Kept in LifeOS are title, times, place, link and status, so that it can say what is new and still knows the day when Google does not answer. Notes and guests are never kept.
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { keepReading } from '../data/keep'
+import { keepReading, sweep } from '../data/keep'
 import { useBackend, useTables } from '../data/store'
-import { oldBriefs } from '../domain/briefing'
 import type { CalItem } from '../domain/calendar'
 import { addDays, localDate } from '../domain/dates'
-import { AHEAD, applied, expired, health, outcome, outside, stateId, type Health } from '../domain/sources'
+import { AHEAD, applied, health, outcome, outside, stateId, type Health } from '../domain/sources'
 import type { ISODate, SourceItem, SourceState, Task } from '../domain/types'
-import { local, usePlatform } from '../platform'
+import { local, setPlatform, usePlatform } from '../platform'
+import { toast } from '../ui/toast'
 
 export interface External {
   /** Outside events and deadlines as the calendar draws them. */ items: CalItem[]
@@ -24,11 +24,19 @@ export interface External {
 const OLD = 'lifeos.calendars', SWEPT = 'lifeos.swept', MIN = 60_000
 const oldChoice = (): string[] => { try { const v = JSON.parse(local.get(OLD) ?? '[]'); return Array.isArray(v) ? v.filter(x => typeof x === 'string') : [] } catch { return [] } }
 
+/** The server part, once it has answered that it is there. It is asked only where that matters. `open`: the answer is not in yet. */
+export function useServer(when: boolean) {
+  const { google: server } = useBackend(), { google } = usePlatform(), [known, setKnown] = useState(false)
+  useEffect(() => { if (when && server && !google && !known) void server.ready().then(ok => { if (ok) setPlatform({ google: server }); setKnown(true) }) }, [when, server, google, known])
+  return { google, open: when && !!server && !google && !known }
+}
+
 /** `span`: the days a page shows. Those beyond the next two weeks are read for the page and not kept. */
 export function useSources(d0: ISODate, now: Date, tz: string, tasks: Task[], span: [ISODate, ISODate] | null): External & { ready: boolean } {
-  const backend = useBackend(), qc = useQueryClient(), { calendar, google, surface } = usePlatform()
+  const backend = useBackend(), qc = useQueryClient(), { calendar, surface } = usePlatform()
   const { data: { source_items: kept, source_state: noted }, ready, error } = useTables('source_items', 'source_state')
   const id = calendar && stateId('google_calendar', calendar.account), state = noted.find(s => s.id === id), last = addDays(d0, AHEAD)
+  const served = noted.filter(s => s.enabled && s.source !== 'classroom_list' && s.id !== id), { google, open } = useServer(served.length > 0)
   const on = useMemo(() => (state?.enabled ? state.containers.filter(c => c.on).map(c => ({ id: c.id, name: c.name })) : []), [state]), which = on.map(c => c.id).join('\n')
   const reads = !!calendar && on.length > 0, refused = state?.status === 'refused' // asking again unasked would only repeat Claude's question
   const beyond = span && (span[0] < d0 || span[1] > last) ? span : null, [a, b] = beyond ?? ['', '']
@@ -39,8 +47,11 @@ export function useSources(d0: ISODate, now: Date, tz: string, tasks: Task[], sp
   const far = useQuery({ queryKey: ['outside', which, a, b, tz], queryFn: () => read(a, b), enabled: reads && !refused && !!beyond, staleTime: 5 * MIN, refetchInterval: false, retry: false, placeholderData: keepPreviousData })
 
   // ---------------------------------------------------------------- keeping it
-  const refresh = useCallback(() => { for (const t of ['source_items', 'source_state', 'briefings']) void qc.invalidateQueries({ queryKey: ['table', t] }) }, [qc]), queue = useRef<Promise<unknown>>(Promise.resolve())
+  const refresh = useCallback(() => Promise.all(['source_items', 'source_state', 'briefings'].map(t => qc.invalidateQueries({ queryKey: ['table', t] }))), [qc]), queue = useRef<Promise<unknown>>(Promise.resolve())
   useEffect(() => { const r = near.data; if (r && id) queue.current = queue.current.then(() => keepReading(backend, id, r, tz)).then(wrote => { if (wrote) refresh() }, () => {}) }, [near.data, id, backend, tz, refresh]) // not saved: the next reading tries again
+  // The server part reads once a day by itself. While LifeOS is open, half an hour is old enough to ask again, but not where only the owner can help.
+  const old = served.some(s => s.status !== 'signed_out' && s.status !== 'refused' && +now - Date.parse(s.tried_at ?? '1970-01-01') > 30 * MIN), [tried, setTried] = useState(false)
+  useEffect(() => { if (google && old) void google.refresh().then(refresh, () => {}).then(() => setTried(true)) }, [google, old, refresh])
   useEffect(() => { // LifeOS 3 kept the choice of calendars on each device
     const old = oldChoice()
     if (!calendar || !id || !ready || error || state || !old.length) return
@@ -50,11 +61,9 @@ export function useSources(d0: ISODate, now: Date, tz: string, tasks: Task[], sp
     if (!ready || error || local.get(SWEPT) === d0) return
     const t = setTimeout(async () => {
       try {
-        const items = expired(await backend.list('source_items'), d0, tz), briefs = oldBriefs(await backend.list('briefings'), d0)
-        if (items.length) await backend.remove('source_items', items)
-        if (briefs.length) await backend.remove('briefings', briefs)
+        const went = await sweep(backend, d0, tz)
         local.set(SWEPT, d0)
-        if (items.length + briefs.length) refresh()
+        if (went) refresh()
       } catch { /* tomorrow is soon enough */ }
     }, 30_000)
     return () => clearTimeout(t)
@@ -78,11 +87,11 @@ export function useSources(d0: ISODate, now: Date, tz: string, tasks: Task[], sp
   const ask = useCallback(async () => {
     fresh.current = true
     setAsking(true)
-    try { await Promise.all([reads && again(), reads && beyond && more(), google?.refresh()]) } finally { fresh.current = false; setAsking(false); refresh() }
+    try { await Promise.all([reads && again(), reads && beyond && more(), google?.refresh().catch((e: Error) => { toast({ tone: 'error', message: e.message }) })]) } finally { fresh.current = false; setAsking(false); void refresh() }
   }, [reads, !beyond, again, more, google, refresh]) // eslint-disable-line react-hooks/exhaustive-deps
   const [waited, setWaited] = useState(false)
   useEffect(() => { const t = setTimeout(() => setWaited(true), 20_000); return () => clearTimeout(t) }, [])
   const expects = calendars.some(s => (calendar ? s.id === id : surface === 'claude')) // inside Claude the connector can take some seconds to appear
-  const settled = waited || ((ready || !!error) && (!expects || refused || near.isFetched)), check = reads || google ? ask : null, checking = asking || near.isFetching
+  const settled = waited || ((ready || !!error) && (!expects || refused || near.isFetched) && !open && !(google && old && !tried)), check = reads || google ? ask : null, checking = asking || near.isFetching
   return useMemo(() => ({ items, rows, states, on: used.length > 0, to, trouble, check, checking, settled, ready: ready || !!error }), [items, rows, states, to, trouble, check, checking, settled, ready, error]) // eslint-disable-line react-hooks/exhaustive-deps
 }
