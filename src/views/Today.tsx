@@ -6,8 +6,8 @@ import { useWorld } from '../app/world'
 import { useSettings } from '../data/store'
 import { addDays, clock, dayLabel, diffDays, glue, long, minutesLabel, weekday } from '../domain/dates'
 import { resolveLayout, type CardId } from '../domain/layout'
-import { lower, type TaskView, type View } from '../domain/view'
-import { many, words } from '../domain/words'
+import { type TaskView, type View } from '../domain/view'
+import { because, many, words } from '../domain/words'
 import { useTaskActions } from '../features/actions'
 import { BriefLine, BriefPanel } from '../features/Briefing'
 import { CustomizeToday } from '../features/CustomizeToday'
@@ -82,7 +82,7 @@ function Next({ m, loose }: { m: Moment; loose: TaskView[] }) {
   return (
     <section className="next" aria-label="Next">
       {!m.same && <h2><a data-main data-row={t.id} data-drag={t.id} draggable={false} href={withQuery({ task: t.id })} onClick={plain(() => openTask(t.id))}>{t.title}</a></h2>}
-      <p title={m.why.join(', ')}>{m.kind === 'in' && !m.same && 'After this. '}<span className="num">{t.takes}</span>, <span className={t.late ? 'late' : undefined}>{t.dueText}</span>.{m.fits && m.next && !m.same && ` It fits before ${m.next.title}.`}</p>
+      <p title={because(m.why)}>{m.kind === 'in' && !m.same && 'After this. '}<span className="num">{t.takes}</span>, <span className={t.late ? 'late' : undefined}>{t.dueText}</span>.{m.fits && m.next && !m.same && ` It fits before ${m.next.title}.`}</p>
       <div className="do" ref={row} {...(swap && { 'data-swap': '', role: 'group', 'aria-label': 'Move it to' })} onKeyDown={e => { if (swap && e.key === 'Escape') { e.stopPropagation(); turn(false) } }}>
         {swap ? <>{later(v.D0).map(([name, day]) => <button key={name} type="button" className="slab soft" onClick={() => void actions.moveTo(t.raw, day)}>{name}</button>)}
           <label className="date"><span className="vh">Another day</span><input type="date" min={v.D0} onChange={e => { if (e.target.value >= v.D0) void actions.moveTo(t.raw, e.target.value) }} /></label>
@@ -116,7 +116,7 @@ function Plan({ plan, loose }: { plan: ReturnType<View['proposals']>; loose: Tas
   return (
     <section className="plan" aria-label="Suggested plan">
       <h2 ref={h} tabIndex={-1}>{n ? `${words(n)} task${n === 1 ? ' fits' : 's fit'} into your free time.` : left.length ? 'No free time left today for what is open.' : loose.length ? 'Everything for today already has a time.' : 'Nothing is left for today.'}</h2>
-      {n > 0 && <ol>{plan.blocks.map(b => <li key={b.task.id}><b className="num">{clock(v.day(v.D0, [b]).items.find(i => i.idea)!.start)}</b><span>{b.task.title}<i className="num">{b.partial ? `${minutesLabel(b.minutes)} of ${v.taskView(b.task).takes.replace('about ', '')}` : minutesLabel(b.minutes)}{b.why && `, ${lower(b.why)}`}</i></span>
+      {n > 0 && <ol>{plan.blocks.map(b => <li key={b.task.id}><b className="num">{clock(v.day(v.D0, [b]).items.find(i => i.idea)!.start)}</b><span>{b.task.title}<i className="num">{b.partial ? `${minutesLabel(b.minutes)} of ${v.taskView(b.task).takes.replace('about ', '')}` : minutesLabel(b.minutes)}{b.why && `, ${because([b.why], false)}`}</i></span>
         {n > 1 && <button type="button" className="text" onClick={() => void actions.keepPlan([b])}>Only this<span className="vh">: {b.task.title}</span></button>}</li>)}</ol>}
       {left.length > 0 && <p className="left-out">{left.slice(0, 3).map(u => <span key={u.task.id}>{u.task.title}: {u.why}. </span>)}</p>}
       <div className="do">{n > 0 && <button type="button" className="slab" onClick={async () => { if (await actions.keepPlan(plan.blocks)) leave() }}>Keep this plan</button>}<button type="button" className={`slab${n ? ' soft' : ''}`} onClick={leave}>{n ? 'Not now' : 'Back'}</button></div>

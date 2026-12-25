@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { useWorld } from '../app/world'
 import { withQuery } from '../app/router'
-import { addDays } from '../domain/dates'
+import { addDays, glue } from '../domain/dates'
 import { safeUrl } from '../domain/tasks'
 import type { Task } from '../domain/types'
 import type { TaskView } from '../domain/view'
@@ -31,7 +31,7 @@ export function Row({ t, when, select, side, soon = true, own }: {
       <label className="check">{select ? <input type="checkbox" className="pick" checked={select.on} aria-label={`Select ${t.title}`} onChange={e => select.set(e.target.checked)} />
         : <input type="checkbox" checked={t.done} data-p={t.priority} aria-label={`${t.done ? 'Reopen' : 'Complete'} ${t.title}`} onChange={() => void actions.toggle(t.raw)} />}</label>
       <a data-main data-row={t.id} data-drag={t.done ? undefined : t.id} draggable={false} href={withQuery({ task: t.id })} aria-current={open === t.id || undefined} onClick={plain(() => openTask(t.id))}>
-        <b>{t.title}</b>{said.length > 0 && <span>{!own && t.area.color && swatch(t.area.color)}{said.join(', ')}</span>}
+        <b>{t.title}</b>{said.length > 0 && <span>{!own && t.area.color && swatch(t.area.color)}{glue(said.join(', '))}</span>}
       </a>
       <span className={`when num${t.late && when === undefined ? ' late' : ''}`}>{when ?? (t.done || !t.due ? t.whenText : t.dueText)}</span>
       {(side || soon) && <span className="trow-do">{side}{link && <a className="text" href={link} target="_blank" rel="noopener noreferrer">Link<span className="vh"> for {t.title}</span></a>}

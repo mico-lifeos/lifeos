@@ -2,7 +2,7 @@
    is drawn by src/light. Depth comes from light and solid material, not from outlines and boxes. */
 :root {
   --face: 'LifeOS Sans', 'Helvetica Neue', Helvetica, Arial, system-ui, sans-serif;
-  --side: clamp(24px, 4vw, 64px); --head: 104px; --row: 13px; --rail: clamp(248px, 23vw, 350px); --hit: 44px; --round: 4px;
+  --side: clamp(24px, 4vw, 64px); --top: 104px; --head: var(--top); --row: 13px; --rail: clamp(248px, 23vw, 350px); --hit: 44px; --round: 4px;
   --line: color-mix(in srgb, var(--ink) 20%, transparent); --wash: color-mix(in srgb, var(--ink) 9%, transparent); --wash-2: color-mix(in srgb, var(--ink) 16%, transparent);
   --out: cubic-bezier(.23, 1, .32, 1); --inout: cubic-bezier(.77, 0, .175, 1); --sheet: cubic-bezier(.32, .72, 0, 1);
   --lift: 0 26px 60px -28px rgb(0 0 0 / .5);
@@ -133,17 +133,17 @@ table.data { border-collapse: collapse; width: 100% } .data th { text-align: lef
 .dialog[open] { animation: pane .34s var(--sheet) } .dialog.ask-box[open] { animation: grow .18s var(--out) }
 .dialog::backdrop { background: color-mix(in srgb, var(--ground) 62%, transparent) }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 22px 20px 14px 32px } .dialog-head h2 { font-size: 1.625rem; font-weight: 560; letter-spacing: -.026em }
-.dialog-body { display: grid; gap: 22px; align-content: start; padding: 8px 32px 28px; overflow-y: auto; overscroll-behavior: contain; flex: 1 }
+.dialog-body { display: grid; grid-auto-rows: max-content; gap: 22px; align-content: start; padding: 8px 32px 28px; overflow-y: auto; overscroll-behavior: contain; flex: 1 }
 .dialog-foot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 14px 32px calc(18px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); flex-wrap: wrap } .dialog-foot .left { margin-right: auto; display: flex; gap: 10px }
 @keyframes pane { from { clip-path: inset(0 0 0 100%) } }
 @keyframes grow { from { opacity: 0; transform: scale(.97) translateY(-6px) } }
-@media (max-width: 699px) { .dialog-head { padding: calc(12px + env(safe-area-inset-top)) 12px 8px 20px } .dialog-body { padding: 8px 20px 24px } .dialog-foot { padding-inline: 20px } .dialog-foot .left ~ .btn:not(.btn-primary) { display: none } .form-grid { grid-template-columns: minmax(0, 1fr) } .dialog.ask-box .dialog-head { padding-top: 14px } }
+@media (max-width: 699px) { .dialog-head { padding: calc(12px + env(safe-area-inset-top)) 12px 8px 20px } .dialog-body { padding: 8px 20px 24px } .dialog-foot { padding-inline: 20px } .dialog-foot .left ~ .btn:not(.btn-primary) { display: none } .form-grid { grid-template-columns: minmax(0, 1fr) } .dialog.ask-box .dialog-head { padding-top: 14px } .data :is(th, td) { padding-right: 12px; white-space: normal } .data .wide-only { display: none } }
 
 /* messages: in the empty part of the top row, so they cover neither the pages nor the work */
 .toasts { position: fixed; left: 50%; top: 24px; z-index: 80; translate: -50% 0; display: grid; gap: 8px; width: max-content; max-width: min(620px, calc(100vw - 32px)) }
 .toast { display: flex; align-items: center; gap: 4px; padding: 4px 6px 4px 18px; background: var(--ink); color: var(--ground); border-radius: var(--round); animation: grow .2s var(--out) } .toast p { flex: 1; min-width: 0; padding: 10px 0; line-height: 1.35 }
 .toast.error { box-shadow: inset 4px 0 var(--late) } .toast button { font-weight: 600; min-height: 44px; padding: 0 10px } .toast .x { display: grid; place-items: center; width: 40px; padding: 0 } .toast :focus-visible { outline-color: currentColor }
-@media (min-width: 1000px) { .toasts { left: 490px; translate: none; max-width: calc(100vw - 800px) } }
+@media (min-width: 1000px) { .toasts { left: 490px; translate: none; max-width: calc(100vw - 800px) } .dialog .toasts { left: 24px; max-width: calc(100vw - 608px) } .dialog.wide .toasts { max-width: max(320px, calc(100vw - 828px)) } }
 @media (max-width: 759px) { .toasts { top: auto; bottom: calc(var(--tabs) + 10px); width: calc(100vw - 24px); max-width: none } }
 
 @media (hover: hover) {

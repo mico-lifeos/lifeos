@@ -1,11 +1,11 @@
 // Settings: how LifeOS looks, plans and connects, and where the records are. Everything saves as you leave a field.
-import { useEffect, useLayoutEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { goTo } from '../app/motion'
+import { goTo, usePart } from '../app/motion'
 import { setQuery, useRoute } from '../app/router'
 import { useSignOut } from '../app/Auth'
 import { useBackend, useSaveSettings, useSettings, useTables, useWrite } from '../data/store'
-import { ASSESSMENT_COLUMNS, EVENT_COLUMNS, TASK_COLUMNS, applyImport, exportAll, orphans, planImport, toCSV, toICS, type ImportPlan } from '../data/portability'
+import { ASSESSMENT_COLUMNS, EVENT_COLUMNS, TASK_COLUMNS, applyImport, exportAll, orphans, planImport, sectionName, toCSV, toICS, type ImportPlan } from '../data/portability'
 import type { Damaged } from '../data/backend'
 import { clock, glue, long, today } from '../domain/dates'
 import { COLORS, PRIORITY_LABEL, TABLE_ORDER, type Category, type Color, type Priority, type TableName, type UserSettings } from '../domain/types'
@@ -25,7 +25,7 @@ const PARTS = [['look', 'Look'], ['planning', 'Planning'], ['categories', 'Categ
 
 export default function Settings() {
   const part = useRoute().query.get('part'), { data, ready } = useTables('categories')
-  useLayoutEffect(() => { if (part && ready) requestAnimationFrame(() => goTo(part)) }, [part, ready])
+  usePart(part, ready)
   if (!ready) return <div className="page"><Loading label="Loading settings" /></div>
   return (
     <div className="page wide settings">
@@ -173,13 +173,13 @@ function Data() {
       </>}>
         {plan && <>
           {plan.summary.length > 0 && <div className="table-wrap"><table className="data">
-            <thead><tr><th>Section</th><th className="num">In file</th><th className="num">To import</th><th className="num">Already here</th><th className="num">Invalid</th></tr></thead>
-            <tbody>{plan.summary.map(r => <tr key={r.table}><td>{r.table.replaceAll('_', ' ')}</td><td className="num">{r.total}</td><td className="num">{r.valid}</td><td className="num">{r.existing}</td><td className="num">{r.invalid}</td></tr>)}</tbody>
+            <thead><tr><th>Section</th><th className="num wide-only">In the file</th><th className="num">To import</th><th className="num">Already here</th><th className="num">Left out</th></tr></thead>
+            <tbody>{plan.summary.map(r => <tr key={r.table}><td>{sectionName(r.table)}</td><td className="num wide-only">{r.total}</td><td className="num">{r.valid}</td><td className="num">{r.existing}</td><td className="num">{r.invalid}</td></tr>)}</tbody>
           </table></div>}
           {differ.length > 0 && <div className="note" style={{ display: 'grid', gap: 8 }}>
             <p><strong>{differ.length} record{differ.length === 1 ? '' : 's'} already here say{differ.length === 1 ? 's' : ''} something else in the file:</strong> {differ.slice(0, 5).map(d => `“${d.title.slice(0, 60)}” (${d.fields.slice(0, 3).map(f => f.replaceAll('_', ' ')).join(', ')})`).join('; ')}{differ.length > 5 && ` and ${differ.length - 5} more`}.</p>
             <Segmented label="Which version to keep" value={newer} onChange={setNewer} options={[['here', 'Keep what is here'], ['file', 'Use the file’s version']]} /></div>}
-          {plan.errors.length > 0 && <div className="note warn" role="status"><strong>Notes</strong><ul style={{ listStyle: 'disc', paddingLeft: 18 }}>{plan.errors.map((e, i) => <li key={i}>{e}</li>)}</ul></div>}
+          {plan.errors.length > 0 && <div className="note warn" role="status">{plan.summary.length > 0 && <strong>Not everything can come back</strong>}<ul style={{ listStyle: 'disc', paddingLeft: 18 }}>{plan.errors.map((e, i) => <li key={i}>{e}</li>)}</ul></div>}
           {mode === 'replace' && <p className="form-error">Replace deletes every current record before restoring. You will be asked to type REPLACE, and a backup of the current data downloads first.</p>}
         </>}
       </Dialog>
@@ -206,7 +206,7 @@ function DamagedRecords() {
   return (
     <Card title={`${many(list.length, 'record')} cannot be shown.`}>
       <p>They could not be read or belong to nothing. A backup keeps unreadable ones as they are, but cannot restore them. Everything else is unaffected.</p>
-      <ul className="rows">{list.slice(0, 10).map(d => <li key={`${d.table}${d.key}`}><span>{d.table.replaceAll('_', ' ')}{typeof (d.row.title ?? d.row.name) === 'string' && ` “${String(d.row.title ?? d.row.name).slice(0, 60)}”`}: {d.problem}</span></li>)}{list.length > 10 && <li>and {list.length - 10} more</li>}</ul>
+      <ul className="rows">{list.slice(0, 10).map(d => <li key={`${d.table}${d.key}`}><span>{sectionName(d.table)}{typeof (d.row.title ?? d.row.name) === 'string' && ` “${String(d.row.title ?? d.row.name).slice(0, 60)}”`}: {d.problem}</span></li>)}{list.length > 10 && <li>and {list.length - 10} more</li>}</ul>
       <button type="button" className="btn btn-danger" onClick={() => void remove()}>Delete them</button>
     </Card>
   )
@@ -241,11 +241,14 @@ function Account() {
           <li>Deleting the artifact deletes these records. Keep a backup.</li>
           <li>This is separate from the LifeOS website. Move records between them with a backup file: what is already there is skipped.</li>
           <li>This device keeps its look, the calendars you picked and text you typed that is not saved yet.</li>
+        </> : backend.kind === 'memory' ? <>
+          <li>Everything here is invented. Nothing is sent anywhere, and closing the tab removes what you changed.</li>
+          <li>This device keeps only its look.</li>
         </> : <><li>Your records are in your private database, protected by row-level security. Only the one authorized account can read or change them.</li>
           <li>Nobody else can register. The app’s code is public; your data is not.</li>
           <li>This device keeps only its look and, for the current tab, text you typed that is not saved yet. Your records are not stored offline.</li>
           <li>Signing out clears every record from this browser tab.</li></>}
-        <li>A backup file holds your personal data. Keep it private.</li>
+        {backend.kind !== 'memory' && <li>A backup file holds your personal data. Keep it private.</li>}
       </ul>
       <p className="hint">LifeOS {__APP_VERSION__}. {{ memory: 'Sample data, not saved.', supabase: 'Synced database.', claude: 'Private Claude storage, synced between your devices.', linked: 'Synced database, through Claude.' }[backend.kind]}</p>
     </section>

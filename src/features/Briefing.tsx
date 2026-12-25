@@ -18,7 +18,8 @@ const FEW = 5 // read at a glance; the rest opens on demand
 export const madeAt = (b: Pick<Briefing, 'made_at' | 'made_by'>, tz: string) => `at ${formatTime(b.made_at!, tz)}, ${BY[b.made_by]}`
 
 export function BriefLine() {
-  const { v: { tz }, brief: { today, loose } } = useWorld()
+  const { v: { tz }, brief: { today, loose, coming } } = useWorld()
+  if (coming) return <p className="brief-line">Today’s briefing is being made.</p>
   if (!loose && (!hasContent(today) || today.seen_at)) return null
   return <p className="brief-line"><a className="live" href={withQuery({ brief: '1' })} onClick={plain(() => setQuery({ brief: '1' }, true))}><span>Today’s briefing</span></a>{today?.made_at ? <> was made at <span className="num">{formatTime(today.made_at, tz)}</span>.</> : ' is ready.'}</p>
 }

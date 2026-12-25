@@ -4,7 +4,15 @@ import { z } from 'zod'
 import { isISODate, localTime, zoned } from '../domain/dates'
 import { toRRule } from '../domain/recurrence'
 import { FOREIGN_KEYS, KEY, TABLE_ORDER, type CalendarEvent, type TableName, type Task } from '../domain/types'
+import { cap, many } from '../domain/words'
 import type { Backend, Damaged } from './backend'
+
+const SECTIONS: Partial<Record<TableName, string>> = {
+  user_settings: 'Preferences', grading_categories: 'Grading', study_topics: 'Topics', academic_requirements: 'Coursework', assessments: 'Grades', inbox_items: 'Inbox', habit_logs: 'Habit entries', focus_sessions: 'Focus times',
+  activity: 'Changes by Claude', money_entries: 'Money', money_budgets: 'Budgets', source_items: 'From Google', source_state: 'Google sources',
+}
+/** What a part of the backup is called on the screen. */
+export const sectionName = (t: TableName) => SECTIONS[t] ?? cap(t)
 
 export const FORMAT = 'lifeos-export'
 export const VERSION = 4 // 2 adds goals, habits, habit_logs, focus_sessions and activity; 3 notes, money_entries and money_budgets; 4 syllabi, sources and briefings. Older files still import
@@ -167,7 +175,7 @@ export function differences(here: Rows, there: Rows): Difference[] {
       const [x, y] = [a, b].map(r => (r ? SCHEMAS[t].safeParse(r).data as Record<string, unknown> | undefined : undefined))
       if (!b || !x || !y) continue
       const fields = Object.keys(x).filter(k => (DECIDED[t]?.includes(k) ?? (k !== 'created_at' && k !== 'updated_at')) && JSON.stringify(plain(x[k])) !== JSON.stringify(plain(y[k])))
-      if (fields.length) out.push({ table: t, key: b[KEY[t]] as string, title: String(a.title ?? a.name ?? a.content ?? a.log_date ?? a.category ?? (t === 'user_settings' ? 'Preferences' : t.replaceAll('_', ' '))), fields, here: x, there: y })
+      if (fields.length) out.push({ table: t, key: b[KEY[t]] as string, title: String(a.title ?? a.name ?? a.content ?? a.log_date ?? a.category ?? sectionName(t)), fields, here: x, there: y })
     }
   }
   return out
@@ -203,9 +211,9 @@ export function planImport(raw: string, existing: Partial<Record<TableName, Reco
     let invalid = 0, dup = 0
     list.forEach((r, i) => {
       const p = SCHEMAS[t].safeParse(r)
-      if (!p.success) { invalid++; if (errors.length < 20) errors.push(`${t} #${i + 1}: ${p.error.issues[0].path.join('.')} ${p.error.issues[0].message}`); return }
+      if (!p.success) { invalid++; if (errors.length < 20) errors.push(`${sectionName(t)}, record ${i + 1} is left out: ${p.error.issues[0].path.join('.')} (${p.error.issues[0].message}).`); return }
       const bad = CROSS[t]?.(p.data as R)
-      if (bad) { invalid++; if (errors.length < 20) errors.push(`${t} #${i + 1}: ${bad}`); return }
+      if (bad) { invalid++; if (errors.length < 20) errors.push(`${sectionName(t)}, record ${i + 1} is left out: ${bad}`); return }
       const key = t === 'user_settings' ? 'settings' : (p.data as Record<string, unknown>)[KEY[t]] as string
       if (mode === 'merge' && (t === 'user_settings' ? have.size > 0 : have.has(key))) { dup++; (known[t] ??= []).push(p.data as Record<string, unknown>); return }
       ok.push(p.data as Record<string, unknown>)
@@ -216,7 +224,7 @@ export function planImport(raw: string, existing: Partial<Record<TableName, Reco
         const r = ok[k]; const day = (r.due_date as string) ?? (r.due_at as string | null)?.slice(0, 10)
         if (!r.series_id || !day) continue
         const sig = `${r.series_id}|${day}`
-        if (seen.has(sig)) { ok.splice(k, 1); invalid++; if (errors.length < 20) errors.push(`tasks: duplicate occurrence of a repeating task on ${day} skipped`) }
+        if (seen.has(sig)) { ok.splice(k, 1); invalid++; if (errors.length < 20) errors.push(`A repeating task is in the file twice for ${day}. One of them is left out.`) }
         seen.add(sig)
       }
     }
@@ -248,7 +256,7 @@ export function planImport(raw: string, existing: Partial<Record<TableName, Reco
     const p = ids(parent)
     const bad = (rows[child] ?? []).filter(r => r[col] && !p.has(r[col] as string))
     if (!bad.length) continue
-    errors.push(`${bad.length} ${child} row(s) reference a missing ${parent} record (${col}); ${mode === 'cascade' && col !== 'parent_id' ? 'skipped' : 'that link will be cleared'}.`)
+    errors.push(`${sectionName(child)}: ${many(bad.length, 'record')} without the entry in ${sectionName(parent)} that ${bad.length === 1 ? 'it belongs' : 'they belong'} to, ${mode === 'cascade' && col !== 'parent_id' ? 'left out' : 'kept without that link'}.`)
     if (mode === 'cascade' && col !== 'parent_id') rows[child] = rows[child]!.filter(r => !bad.includes(r))
     else for (const r of bad) r[col] = null
   }

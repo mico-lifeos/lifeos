@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } fr
 import { setQuery, stepBack, useRoute } from '../app/router'
 import type { CalItem } from '../domain/calendar'
 import { useSettings, useTables, useWrite } from '../data/store'
-import { addDays, clock, clockRange, formatDate, localDate, localTime, long, minutesOf, today, zoned } from '../domain/dates'
+import { addDays, clock, clockRange, formatDate, glue, localDate, localTime, long, minutesOf, today, zoned } from '../domain/dates'
 import { isOpen, safeUrl } from '../domain/tasks'
 import type { CalendarEvent, EventKind, Link, Priority, Recurrence, RequirementType, SubmissionState, Task, TaskKind, TaskStatus } from '../domain/types'
 import { PRIORITY_LABEL, STATUS_LABEL } from '../domain/types'
@@ -282,7 +282,7 @@ function Name({ value, onChange, hint, told }: { value: string; onChange: (v: st
   return <div>
     <textarea className="t-title" data-grow data-focus rows={1} aria-label="Title" aria-required="true" maxLength={300} placeholder={hint} value={value} onChange={e => onChange(e.target.value.replace(/\n/g, ' '))}
       onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }} />
-    {told && <p className="told" aria-live="polite">{told}</p>}
+    {told && <p className="told" aria-live="polite">{glue(told)}</p>}
   </div>
 }
 

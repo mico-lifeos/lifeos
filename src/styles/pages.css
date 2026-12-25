@@ -64,7 +64,7 @@
 /* ---- calendar: the views, the month, the list of days */
 .views { display: flex; flex-wrap: wrap; gap: 0 4px; margin: 14px 0 0 -10px } .views button { min-height: 40px; padding: 0 10px; color: var(--ink-2); border-radius: var(--round) } .views [aria-pressed=true] { color: var(--ink); font-weight: 600 }
 .text.new { margin: 2px 0 0; padding: 10px 0 } .side > .late { margin-top: 10px; font-size: .9375rem } .side > .note { margin-top: 14px } .page[role=alert] .do { margin-top: 28px } .p-tasks .page[role=alert] { display: flex } .page > .note { margin-top: 18px }
-.week .hours .at { right: 2px; padding: 3px 7px; background: var(--ink); color: var(--ground); font-weight: 600; border-radius: 3px 0 0 3px }
+.week .hours .at { right: 2px; padding: 3px 7px; background: var(--ink); color: var(--ground); font-weight: 600; border-radius: 3px 0 0 3px } @media (max-width: 759px) { .week .hours .at { right: -4px; padding-inline: 5px } }
 .week.one .col h2 { font-size: 1.125rem } .week.one .slat b { font-size: 1.0625rem; line-height: 1.35 } .week.one .slat span { display: block } .week.one .slat span > i { padding: 0 }
 .slat.loose > * { box-shadow: inset 0 0 0 1.5px var(--ink-2) }
 .month { position: fixed; left: calc(max(25%, var(--open, 0px)) + var(--side) + 34px); right: var(--side); top: var(--head); bottom: 26px; display: flex; flex-direction: column }
@@ -139,7 +139,7 @@
 .signed { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 20px } .restore { gap: 10px } .facts { display: grid; gap: 10px; max-width: 46em; padding-left: 1.1em; list-style: disc } .facts + .hint { margin-top: 22px }
 @media (hover: hover) { .themes label:hover img { transform: scale(1.03) } .settings > nav .text:hover { color: var(--ink) } }
 @media (max-width: 999px) { .settings { grid-template-columns: minmax(0, 1fr); gap: 34px } .settings > nav { position: static; display: flex; flex-wrap: wrap; gap: 0 14px } }
-@media (max-width: 759px) { .settings > * + * { margin-top: 26px } .themes { grid-template-columns: 1fr 1fr; gap: 22px 12px } .themes .swatch b { left: 10px; bottom: 8px; font-size: 1rem } .themes .hint { font-size: .875rem } .choices-grid { grid-template-columns: minmax(0, 1fr); gap: 26px } .cats li, .cats form { grid-template-columns: auto minmax(0, 1fr) 104px auto } }
+@media (max-width: 759px) { .settings > * + * { margin-top: 26px } .themes { grid-template-columns: 1fr 1fr; gap: 22px 12px } .themes .swatch b { left: 10px; bottom: 8px; font-size: 1rem } .themes .hint { font-size: .875rem } .choices-grid { grid-template-columns: minmax(0, 1fr); gap: 26px } .cats li, .cats form { grid-template-columns: auto minmax(0, 1fr) 104px auto } #data .do .slab, .restore .row > * { flex: 1 0 100% } .restore .segmented { display: grid; grid-template-columns: 1fr 1fr } .restore .segmented button { justify-content: center; padding-inline: 6px } }
 
 /* ---- money: what is spent is shut, what can still be spent is light */
 .money .lead { margin-top: 18px; max-width: 46em; font-size: 1.125rem } .money h2 { font-size: 1.5rem; font-weight: 560 } .money .cols { margin-top: clamp(64px, 6vw, 96px); grid-template-columns: minmax(0, 54fr) minmax(0, 40fr); align-items: start } .money .add-line { margin: 18px 0 10px }

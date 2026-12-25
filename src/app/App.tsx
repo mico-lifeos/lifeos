@@ -122,8 +122,8 @@ function Shell() {
     <Backdrop />
     <a className="skip-link" href="#main" onClick={e => { e.preventDefault(); main.current?.focus() }}>Skip to content</a>
     {page !== 'focus' && <Header page={page} onFind={() => write()} />}
-    {!online && <p className="net" role="alert"><span><b>Offline.</b> Changes can’t be saved until the connection returns.</span></p>}
-    {kind === 'memory' && !accounts && <p className="net sample" role="status"><span>Sample data. Nothing you do here is saved.</span> <button type="button" onClick={() => { session.set('lifeos.sample', null); location.reload() }}>Leave</button></p>}
+    {kind === 'memory' && !accounts ? <p className="net sample" role="status"><span>Sample data. Nothing you do here is saved.</span> <button type="button" onClick={() => { session.set('lifeos.sample', null); location.reload() }}>Leave</button></p>
+      : !online && <p className="net" role="alert"><span><b>Offline.</b> Changes can’t be saved until the connection returns.</span></p>}
     <main id="main" ref={main} tabIndex={-1} className={`p-${page}`}><Boundary key={place}>{view}</Boundary></main>
     {sheet && ready && <TaskSheet />}
     <FocusBar />

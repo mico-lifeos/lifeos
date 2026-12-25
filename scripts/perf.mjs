@@ -40,7 +40,7 @@ for (const arg of process.argv.slice(2)) {
     const perf = await cdp.send('Performance.getMetrics')
     m.heapMB.push(perf.metrics.find(x => x.name === 'JSHeapUsedSize').value / 1048576)
     // From one page to the next, until its headline stands there. The first visit loads the page's code.
-    for (const [name, hash] of [['tasks', '/tasks'], ['calendar', '/calendar?view=week'], ['study', '/study'], ['review', '/review'], ['today', '/today']]) for (const turn of ['First', 'Again']) {
+    for (const [name, hash] of [['tasks', '/tasks'], ['calendar', '/calendar?view=week'], ['study', '/study'], ['review', '/review']]) for (const turn of ['First', 'Again']) {
       const old = await page.evaluate(() => location.hash)
       ;(m[name + turn] ??= []).push(await page.evaluate(async h => {
         const t = performance.now(), before = document.querySelector('#main > *'); location.hash = h

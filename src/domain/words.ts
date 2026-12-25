@@ -9,3 +9,7 @@ export const pc = (n: number) => String(Math.round(n * 10) / 10)
 export const cut = (s: string, max = 160) => (s.length > max ? `${s.slice(0, max - 1).trimEnd()}…` : s)
 /** Letters and digits only, for comparing names that are written a little differently. */
 export const plain = (s: string | null | undefined) => (s ?? '').normalize('NFKD').toLowerCase().replace(/[^a-z0-9]/g, '')
+export const cap = (s: string) => s && s[0].toUpperCase() + s.slice(1)
+const small = (s: string) => s && s[0].toLowerCase() + s.slice(1)
+/** Reasons as one part of a sentence, strongest first. */
+export const because = (why: string[], start = true) => why.map((w, i) => (i || !start ? small(w) : w)).join(', ')

@@ -348,7 +348,7 @@ test.describe('layout and accessibility', () => {
   for (const look of ['light', 'dark']) for (const [name, routes] of Object.entries(pages))
     test(`${name}, ${look}: nothing wider than the screen, no serious axe violation`, async ({ app: page, browserName }, info) => {
       test.setTimeout(120_000)
-      await page.addInitScript(x => localStorage.setItem('lifeos.appearance', x), look)
+      await page.addInitScript(x => { localStorage.setItem('lifeos.appearance', x); localStorage.setItem('lifeos.density', x === 'dark' ? 'compact' : 'comfortable') }, look)
       await signIn(page)
       const found: string[] = []
       for (const r of routes) {

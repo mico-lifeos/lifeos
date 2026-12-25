@@ -149,7 +149,7 @@ function HabitForm({ habit, count, today: d0, onClose }: { habit?: Habit; count:
           {f.mode === 'days'
             ? <div className="segmented" role="group" aria-label="Weekdays">{order.map(d => <button key={d} type="button" aria-pressed={f.days.includes(d)} onClick={() => up({ days: f.days.includes(d) ? f.days.filter(x => x !== d) : [...f.days, d] })}>{DAYS[d]}</button>)}</div>
             : <label className="check"><select className="select short" aria-label="Days a week" value={f.times} onChange={e => up({ times: Number(e.target.value) })}>{[1, 2, 3, 4, 5, 6, 7].map(n => <option key={n}>{n}</option>)}</select>days a week</label>}
-          <span className="hint">{cadence({ weekdays: f.mode === 'days' ? f.days : [], times_per_week: f.times })}</span></div>
+          {f.mode === 'days' && <span className="hint">{cadence({ weekdays: f.days, times_per_week: f.times })}</span>}</div>
         <Field label="Amount unit (optional)" hint="Record a number each time, like km or pages."><input className="input" value={f.unit} maxLength={30} onChange={e => up({ unit: e.target.value })} /></Field>
         <Field label="Color"><select className="select" value={f.color} onChange={e => up({ color: e.target.value as Color })}>{COLORS.map(c => <option key={c} value={c}>{c[0].toUpperCase() + c.slice(1)}</option>)}</select></Field>
         {data.goals.length > 0 && <Field label="Goal"><select className="select" value={f.goal} onChange={e => up({ goal: e.target.value })}><option value="">None</option>{data.goals.filter(g => g.status === 'active' || g.id === f.goal).map(g => <option key={g.id} value={g.id}>{g.title}</option>)}</select></Field>}

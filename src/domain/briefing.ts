@@ -7,7 +7,7 @@ import { SOURCE, STATUS, alike, changeSaid, dated, daysOf, drift, freshness, isD
 import { isOpen } from './tasks'
 import type { BriefSettings, Briefing, ISODate, ISOTime, SourceItem, SourceState } from './types'
 import { lower, type TaskView, type View } from './view'
-import { cut, many, plain, words } from './words'
+import { cap, cut, many, plain, words } from './words'
 
 const HOUR = 3_600_000, DAY = 24 * HOUR
 /** A run that has not finished after three minutes has crashed; a failed one waits 5, 10, 20, 40, then 60 minutes; five runs a day at most. */
@@ -44,7 +44,6 @@ export interface BriefContent extends Record<string, unknown> {
 interface Duty { title: string; day: ISODate | null; /** The last moment for it. */ by: number; late: boolean; /** The deadline passed, but nobody knows whether it was handed in. */ unclear: boolean; handed: boolean; exam: boolean; task: TaskView | null; item: Shown | null; line: Line }
 
 const join = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(', ') || undefined
-const cap = (s: string) => s && s[0].toUpperCase() + s.slice(1)
 /** At most twelve lines; the last one then says how many are left. */
 const most = (l: Line[]): Line[] => (l.length > 12 ? [...l.slice(0, 11), { title: `${l.length - 11} more`, when: '', path: '/tasks' }] : l)
 const list = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`)

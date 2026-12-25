@@ -3,7 +3,7 @@ import { duties, newsSince, type Outer } from './briefing'
 import { addDays, clock, clockRange, formatDate, formatTime, localDate, long, minutesLabel, zoned } from './dates'
 import { SOURCE, daysOf, freshness, isDone, present, visible } from './sources'
 import { lower, type TaskView, type View } from './view'
-import { cut } from './words'
+import { because, cap, cut } from './words'
 
 export type Question = 'today' | 'now' | 'missing' | 'changed' | 'week' | 'free' | 'tomorrow' | 'why' | 'original'
 export interface Line { title: string; when: string; why?: string; path?: string; late?: boolean; /** The original at its source, and the source by its name. */ url?: string; from?: string }
@@ -28,7 +28,6 @@ export function asks(text: string): { id: Question | null; label: string } | nul
 const n = (k: number, one: string, many = `${one}s`) => `${k === 0 ? 'No' : k} ${k === 1 ? one : many}`
 const path = (t: TaskView) => `/today?task=${t.id}`
 const line = (t: TaskView, why?: string): Line => ({ title: t.title, when: t.dueText, late: t.late, path: path(t), why })
-const cap = (s: string) => s && s[0].toUpperCase() + s.slice(1)
 
 const SMALL = new Set(['show', 'open', 'original', 'assignment', 'event', 'link', 'source', 'classroom', 'google', 'calendar', 'where', 'what', 'from', 'with', 'this', 'that', 'the', 'for', 'and'])
 
@@ -41,7 +40,7 @@ export function answer(id: Question, v: View, out: Outer = { items: [], states: 
     case 'now': case 'why': {
       const m = v.moment()
       if (!m.task) return say(m.current ? `${m.current.title} until ${clock(m.current.end)}. No open work needs you now.` : 'No open work needs you now.', [])
-      const why = m.why.length ? `${cap(m.why.join(', '))}.` : 'It is the most pressing open work.'
+      const why = m.why.length ? `${because(m.why)}.` : 'It is the most pressing open work.'
       return say(id === 'why' ? `${m.task.title} comes first.` : m.current ? `${m.current.title} until ${clock(m.current.end)}. After that, ${m.task.title}.` : `Start with ${m.task.title}.`, [line(m.task, `${why} It takes ${m.task.takes}.${m.kind === 'gap' && m.next ? ` There are ${long(m.minutes)} before ${m.next.title}${m.fits ? ', so it fits' : ', so it will not fit whole'}.` : ''}`)])
     }
     case 'today': {

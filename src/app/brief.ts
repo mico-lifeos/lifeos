@@ -13,6 +13,7 @@ import type { External } from './sources'
 export interface Brief {
   /** Newest first. */ rows: Briefing[]; /** This morning's, when it exists. */ today: Briefing | null
   /** Made just now, but it could not be kept. */ loose: BriefContent | null
+  /** The day's first one is on its way: its line keeps its place, so nothing jumps when it stands there. */ coming: boolean
   making: boolean; /** Makes it now, also when there is one already. */ make: () => Promise<void>
 }
 const RETRY = 5 * 60_000
@@ -55,7 +56,7 @@ export function useBriefing(v: View, external: External, ready: boolean): Brief 
   }, [backend, qc])
 
   // Nothing is written by itself into a LifeOS that is still empty: there is nothing to report either.
-  const due = ready && loaded && !error && external.settled && !making && v.moment().kind !== 'empty' && briefDue(settings, today, v.now, v.tz) && !(loose && +v.now - loose.at < RETRY)
+  const open = ready && loaded && !error && v.moment().kind !== 'empty' && briefDue(settings, today, v.now, v.tz) && !(loose && +v.now - loose.at < RETRY), due = open && external.settled && !making, coming = open && !today && !loose
   useEffect(() => { if (due) void make('open') }, [due, make])
-  return useMemo(() => ({ rows, today, loose: loose && loose.content.day === v.D0 ? loose.content : null, making, make: () => make('you') }), [rows, today, loose, v.D0, making, make])
+  return useMemo(() => ({ rows, today, loose: loose && loose.content.day === v.D0 ? loose.content : null, coming, making, make: () => make('you') }), [rows, today, loose, v.D0, coming, making, make])
 }

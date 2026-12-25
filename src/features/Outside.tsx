@@ -7,6 +7,7 @@ import { formatDate, formatTime } from '../domain/dates'
 import { SOURCE, STATUS, changeSaid, dated, daysOf, drift, health, isDone, moment, present, standIns, visible, type Shown } from '../domain/sources'
 import { isOpen, safeUrl } from '../domain/tasks'
 import type { TaskView } from '../domain/view'
+import { cap } from '../domain/words'
 import { Dialog } from '../ui/ui'
 import { useTaskActions } from './actions'
 import { openTask } from './editors'
@@ -32,7 +33,6 @@ export function whenOf(i: Shown, tz: string): string {
   const [a, b] = days!
   return i.start_at ? `${dated(a, i.start_at, tz)} to ${a === b ? formatTime(i.end_at!, tz) : dated(b, i.end_at, tz)}` : a === b ? `${dated(a, null, tz)}, all day` : `${formatDate(a)} to ${formatDate(b)}, all day`
 }
-const cap = (s: string) => s && s[0].toUpperCase() + s.slice(1)
 
 export type Outer = Pick<CalItem, 'key' | 'sourceId' | 'kind' | 'title' | 'source'>
 export function OutsideDialog({ item, onClose }: { item: Outer; onClose: () => void }) {
