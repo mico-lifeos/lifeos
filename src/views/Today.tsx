@@ -12,7 +12,7 @@ import { useTaskActions } from '../features/actions'
 import { BriefLine, BriefPanel } from '../features/Briefing'
 import { CustomizeToday } from '../features/CustomizeToday'
 import { DayList, Open, Rail, Strip, plain } from '../features/Day'
-import { openTask } from '../features/editors'
+import { openItem, openTask } from '../features/editors'
 import { useFocus } from '../features/Focus'
 import { Trouble } from '../features/Outside'
 import { HabitRow } from '../features/Habits'
@@ -129,10 +129,11 @@ function Plan({ plan, loose }: { plan: ReturnType<View['proposals']>; loose: Tas
 /** The rest of today, in the order the owner chose. What has nothing to say stays away. */
 function Below({ order }: { order: CardId[] }) {
   const { v } = useWorld(), actions = useTaskActions(), { db, D0 } = v
-  const dues = v.open().filter(t => t.due && t.due >= D0 && diffDays(D0, t.due) <= (t.moment ? 21 : 7)).sort((a, b) => a.due!.localeCompare(b.due!)).slice(0, 8)
+  const dues = [...v.open().filter(t => t.due && t.due >= D0 && diffDays(D0, t.due) <= (t.moment ? 21 : 7)).map(t => ({ key: t.id, id: t.id, item: null, day: t.due!, title: t.title, from: [t.area.name, t.moment && 'exam'] })),
+    ...v.items(D0, addDays(D0, 7)).filter(i => i.source === 'external' && i.kind === 'deadline' && !i.done).map(i => ({ key: i.key, id: null, item: i, day: i.date, title: i.title, from: [i.from] }))].sort((a, b) => a.day.localeCompare(b.day)).slice(0, 8)
   const recall = v.recall(), done = v.doneToday(), habits = v.habits().filter(h => h.due || h.today), inbox = v.inbox(), stuck = v.projects.filter(p => p.status === 'active' && !v.project(p.id)!.next)
   const parts: Partial<Record<CardId, ReactNode>> = {
-    upcoming: dues.length > 0 && <section><h2>Coming due</h2><ul className="lines">{dues.map(t => { const n = diffDays(D0, t.due!); return <li key={t.id}><a data-main data-row={t.id} href={withQuery({ task: t.id })} onClick={plain(() => openTask(t.id))}><b>{t.title}</b></a><span className="num">{dayLabel(t.due!)}</span><p>{[t.area.name, t.moment && 'exam', n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`].filter(Boolean).join(', ')}</p></li> })}</ul></section>,
+    upcoming: dues.length > 0 && <section><h2>Coming due</h2><ul className="lines">{dues.map(({ key, id, item, day, title, from }) => { const n = diffDays(D0, day); return <li key={key}>{id ? <a data-main data-row={id} href={withQuery({ task: id })} onClick={plain(() => openTask(id))}><b>{title}</b></a> : <button type="button" className="line-main" onClick={() => openItem(item!)}><b>{title}</b></button>}<span className="num">{dayLabel(day)}</span><p>{[...from, n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`].filter(Boolean).join(', ')}</p></li> })}</ul></section>,
     reviews: recall.length > 0 && <section id="recall"><h2>To recall</h2><ul className="lines">{recall.map(t => <li key={t.id}><a href={href(`/study/${t.subject_id}`)}><b>{t.title}</b></a><span>{db.subjects.find(s => s.id === t.subject_id)?.name}</span><div className="pills"><button type="button" className="pill" title="Recalled it: wait longer next time" onClick={() => void actions.recall(t, 'good')}>Recalled<span className="vh"> {t.title}</span></button><button type="button" className="pill" title="Could not recall it: start the intervals over" onClick={() => void actions.recall(t, 'again')}>Again<span className="vh">: {t.title}</span></button></div></li>)}</ul></section>,
     habits: habits.length > 0 && <section><h2>Habits</h2><ul className="habits">{habits.map(h => <HabitRow key={h.id} habit={h.raw} logs={db.habit_logs} today={D0} />)}</ul></section>,
     inbox: inbox.length > 0 && <section><h2>{many(inbox.length, 'thought')} to sort</h2><ul className="lines">{inbox.slice(0, 4).map(i => <li key={i.id}><a href={href('/tasks?view=inbox')}><b>{i.content.split('\n')[0].slice(0, 90)}</b></a></li>)}</ul>{inbox.length > 4 && <a className="text" href={href('/tasks?view=inbox')}>All in Inbox</a>}</section>,

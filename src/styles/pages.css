@@ -170,3 +170,16 @@
 
 /* ---- the door: sign-in, a new password, no access, letting Claude in */
 .auth { min-height: 100dvh; display: grid; align-items: center; padding: clamp(24px, 6vw, 96px) var(--side) } .door { display: grid; gap: 20px; width: min(440px, 100%); justify-items: start } .door h1 { margin-bottom: 6px } .door .lead { font-size: 1.0625rem; line-height: 1.5 } .door :is(.field, .slab, .form-error, .note) { width: 100% } .door .slab { justify-content: center } .door .text { margin-top: 0 }
+
+/* The daily briefing: one finding in large type, then only the parts that have something to say. */
+.brief { display: grid; gap: 38px; padding-bottom: 8px } .brief > header { display: grid; gap: 12px } .brief > section { display: grid; gap: 10px; justify-items: start; min-width: 0 } .brief > section > :is(ul, ol, p) { width: 100%; margin: 0 }
+.brief-say { font-size: clamp(1.5rem, 2.4vw, 1.875rem); line-height: 1.22; letter-spacing: -.018em; font-weight: 500; text-wrap: pretty } .brief-more { font-size: 1.0625rem; line-height: 1.45; color: var(--ink-2); max-width: 36em }
+.brief-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); list-style: none; padding: 0; border-top: 1px solid var(--line) } .brief-week a { display: grid; align-content: start; gap: 1px; min-height: 84px; padding: 10px 2px; color: inherit; text-decoration: none }
+.brief-week :is(span, i) { color: var(--ink-2); font: inherit; font-size: .8125rem; white-space: nowrap } .brief-week b { font-size: 1.375rem; line-height: 1.2; font-weight: 500 } .brief-week .over b { color: var(--late) } @media (hover: hover) { .brief-week a:hover b { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px } }
+.brief-from { display: grid; gap: 8px; list-style: none; padding: 0; color: var(--ink-2); font-size: .9375rem; line-height: 1.45 } .brief-from a { color: inherit }
+.lines .original { color: inherit; white-space: nowrap; text-underline-offset: 3px; text-decoration-color: var(--line) } .lines span + .original { margin-left: 14px } .brief-line { margin-top: 26px; font-size: 1.0625rem; color: var(--ink-2) } .brief-line .live { color: var(--ink) }
+/* Outside sources in Settings, and the list pasted from Classroom. */
+.source { display: grid; gap: 12px; justify-items: start; margin-top: 8px; padding-top: 24px; border-top: 1px solid var(--line) } .source h3 { font-size: 1.0625rem; font-weight: 500 } .choose { display: grid; gap: 10px; justify-items: start; width: 100% }
+.classes { display: grid; width: 100%; list-style: none; padding: 0 } .classes li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 240px); gap: 4px 20px; align-items: center; min-height: var(--hit) }
+.pasted { list-style: none; padding: 0; width: 100% } .pasted li { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, .8fr); gap: 10px; align-items: center; padding: 16px 0; border-top: 1px solid var(--line) } .pasted li > .input:first-child { grid-column: 1 / -1 } .pasted .text { justify-self: end; grid-column: 2 / -1 }
+@media (max-width: 759px) { .classes li { grid-template-columns: minmax(0, 1fr); padding: 6px 0 } .pasted li { grid-template-columns: repeat(2, minmax(0, 1fr)) } .pasted li > .select { grid-column: 1 / -1 } .pasted .text { grid-column: 2 } }

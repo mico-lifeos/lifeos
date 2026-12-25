@@ -123,7 +123,7 @@ export function makeBriefing(v: View, { items, states, past }: Outer & { past: P
 
   // ---------------------------------------------------------------- what comes first
   const m = v.moment(), lead = m.task, leadDuty = lead && all.find(d => d.task?.id === lead.id), outer = [...late.filter(d => d.late), ...dueNow].filter(d => !d.task)
-  const lines: Line[] = [...outer.filter(d => d.by < (leadDuty?.by ?? Infinity)).map(d => d.line), ...(lead ? [{ title: cut(lead.title), when: lead.dueText, why: join(...m.why), late: lead.late || undefined, path: `/today?task=${lead.id}` }] : []), ...[...late.filter(d => d.late), ...dueNow].filter(d => !d.exam).map(d => d.line),
+  const lines: Line[] = [...outer.filter(d => d.by < (leadDuty?.by ?? Infinity)).map(d => d.line), ...(lead ? [{ title: cut(lead.title), when: lead.dueText, why: join(...m.why.map((r, i) => (i ? r[0].toLowerCase() + r.slice(1) : r))), late: lead.late || undefined, path: `/today?task=${lead.id}` }] : []), ...[...late.filter(d => d.late), ...dueNow].filter(d => !d.exam).map(d => d.line),
     ...v.open().filter(t => t.group === 'Today').map((t): Line => ({ title: cut(t.title), when: t.dueText, why: t.area.name || undefined, path: `/today?task=${t.id}` }))]
   const key = (l: Line) => l.path ?? l.url ?? l.title, first = lines.filter((l, i) => lines.findIndex(x => key(x) === key(l)) === i).slice(0, 3)
   const recall = v.recall(), prepare = all.filter(d => d.exam && !d.handed && d.by > t0 + DAY && d.day! <= horizon).map((d): Line => { const n = recall.filter(t => t.subject_id === d.task!.raw.subject_id).length; return { ...d.line, why: join(d.line.why, n > 0 && `${many(n, 'topic')} to recall`) } })
@@ -145,7 +145,7 @@ export function makeBriefing(v: View, { items, states, past }: Outer & { past: P
   const say = [
     running ? `${running.title} runs until ${clock(running.end)}.` : next ? `Your ${today.items.some(i => i.past && !i.task) ? 'next' : 'first'} commitment is at ${clock(next.start)}: ${cut(next.title, 90)}.` : today.items.some(i => !i.task && !i.idea) ? 'Nothing with a fixed time is left today.' : 'Today has no fixed times.',
     exam ? `${cut(exam.title, 90)} is ${exam.line.when.replace(', ', ' at ')}${lateN ? `, and ${lateN === 1 ? 'one piece of work is' : `${many(lateN, '', 'pieces')} of work are`} late` : dueNow.length > 1 ? `, and ${dueNow.length === 2 ? 'one more deadline falls' : `${dueNow.length - 1} more deadlines fall`} in the next 24 hours` : ''}.`
-      : dueNow.length ? `${dueNow.length === 1 ? `${cut(one.title, 90)} is due ${one.line.when.replace(/, no time given$/, '').replace(', ', ' at ')}` : `${words(dueNow.length)} deadlines fall in the next 24 hours`}${lateN ? `, and ${lateN === 1 ? 'one piece of work is' : `${lateN} pieces of work are`} late` : ''}.`
+      : dueNow.length ? `${dueNow.length === 1 ? `${cut(one.title, 90)} is due ${one.line.when.replace(/, no time given$/, '').replace(', ', ' at ')}` : `${words(dueNow.length)} deadlines fall in the next 24 hours`}${lateN ? `, and ${lateN === 1 ? 'one piece of work is' : `${words(lateN).toLowerCase()} pieces of work are`} late` : ''}.`
       : lateN ? `${lateN === 1 ? `${cut(old!.title, 90)} is late` : `${words(lateN)} pieces of work are late`}; nothing else${known} is due in the next 24 hours.` : `Nothing${known} is due in the next 24 hours.`,
     blind.length > 0 && `${list(blind)} ${blind.length === 1 ? 'is' : 'are'} not up to date, so something may be missing here.`,
   ].filter((s): s is string => !!s)

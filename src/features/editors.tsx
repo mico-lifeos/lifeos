@@ -10,7 +10,7 @@ import { PRIORITY_LABEL, STATUS_LABEL } from '../domain/types'
 import { Dialog, Field, Segmented, TimeField, ask, confirmDiscard } from '../ui/ui'
 import { toast } from '../ui/toast'
 import { useTaskActions } from './actions'
-import { OutsideDialog } from './Outside'
+import { OutsideDialog, type Outer } from './Outside'
 import { useFocus } from './Focus'
 import { RecurrencePicker } from './RecurrencePicker'
 
@@ -18,7 +18,7 @@ import { RecurrencePicker } from './RecurrencePicker'
 type Open =
   | { type: 'task'; id?: string; defaults?: Partial<Task> & { requirement_type?: RequirementType } }
   | { type: 'event'; id?: string; occurrence?: string; defaults?: Partial<CalendarEvent> }
-  | { type: 'external'; item: CalItem }
+  | { type: 'external'; item: Outer }
   | null
 let current: Open = null
 const subs = new Set<() => void>()
@@ -37,7 +37,7 @@ export const openTask = (id?: string, defaults?: Partial<Task> & { requirement_t
 export const editTask = (id: string) => set({ type: 'task', id })
 export const openEvent = (id?: string, defaults?: Partial<CalendarEvent>, occurrence?: string) => set({ type: 'event', id, defaults, occurrence })
 
-export const openExternal = (item: CalItem) => set({ type: 'external', item })
+export const openExternal = (item: Outer) => set({ type: 'external', item })
 export function openItem(i: CalItem) { if (i.source === 'external') openExternal(i); else if (i.source === 'task') openTask(i.sourceId); else openEvent(i.sourceId, undefined, i.occurrence) }
 
 export function EditorHost() {

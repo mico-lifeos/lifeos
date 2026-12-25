@@ -6,15 +6,17 @@ import { useWorld } from '../app/world'
 import { useSettings, useWrite } from '../data/store'
 import { addDays, clock, localDate, relativeDay } from '../domain/dates'
 import { aim, shares, weightedAverage } from '../domain/grades'
+import { STATUS, isDone, type Shown } from '../domain/sources'
 import { DEFAULT_LADDER } from '../domain/study'
 import type { Subject, Term } from '../domain/types'
 import { type SubjectView, type TaskView, type View } from '../domain/view'
 import { many, pc, words } from '../domain/words'
 import { useTaskActions } from '../features/actions'
-import { openEvent, openItem, openTask } from '../features/editors'
+import { openEvent, openExternal, openItem, openTask } from '../features/editors'
 import { GradeGauge } from '../features/GradeGauge'
 import { Marks } from '../features/Marks'
 import { NotesFor } from '../features/NotesFor'
+import { useOutside, whenOf } from '../features/Outside'
 import { Pipeline } from '../features/Pipeline'
 import { StudyPanel, classTime } from '../features/SubjectPanel'
 import { Row } from '../features/TaskRow'
@@ -70,6 +72,7 @@ export default function Study({ id }: { id?: string }) {
         <div className="cols">
           {s.cats.length > 0 && <Marks s={s} />}
           <Coming s={s} v={v} />
+          <Classroom s={s} v={v} />
           <Topics s={s} v={v} />
           <Classes s={s} v={v} term={terms.find(t => t.id === s.raw.term_id)} />
           <Sessions s={s} v={v} />
@@ -98,6 +101,14 @@ function Coming({ s, v }: { s: SubjectView; v: View }) {
     {some.length > 0 ? <ul className="tlist">{some.map(t => <Row key={t.id} t={t} soon={false} own />)}</ul> : !exams.length && <p className="hint">Nothing open. Good time to look at a topic again.</p>}
     <p className="do">{s.work.length > some.length && <a className="text" href={href(`/tasks?view=subject&id=${s.id}`)}>All {s.work.length} in Tasks</a>}<button type="button" className="text" onClick={() => openTask(undefined, { kind: 'study', subject_id: s.id, title: `Study: ${s.name}` })}>Plan a study session</button></p>
   </section>
+}
+
+/** What the class shows in Classroom. Work that is a task as well only says so here; it stands under “Coming up”. */
+function Classroom({ s, v }: { s: SubjectView; v: View }) {
+  const { works, stand } = useOutside(), mine = works.filter(w => w.subject === s.id), when = (w: Shown) => w.due_at ?? w.due_date ?? '9', open = mine.filter(w => !isDone(w.status)).sort((a, b) => when(a).localeCompare(when(b))), done = mine.filter(w => isDone(w.status))
+  if (!mine.length) return null
+  const lines = (list: Shown[]) => <ul className="lines">{list.map(w => <li key={w.id}><button type="button" className="line-main" onClick={() => openExternal({ key: `w:${w.id}`, sourceId: w.external_id, kind: 'deadline', title: w.title, source: 'external' })}><b>{w.title}</b></button><span>{STATUS[w.status]}</span><p>{[whenOf(w, v.tz), stand.has(w.id) && 'in your tasks'].filter(Boolean).join(', ')}</p></li>)}</ul>
+  return <section aria-labelledby="st-c"><Head id="st-c">In Google Classroom</Head>{open.length > 0 ? lines(open) : <p className="hint">Nothing is left to hand in.</p>}{done.length > 0 && <details><summary>{words(done.length)} handed in</summary>{lines(done)}</details>}</section>
 }
 
 /** Topics that are due come first, with the two answers that move them on. */

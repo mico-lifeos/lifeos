@@ -129,7 +129,7 @@ table.data { border-collapse: collapse; width: 100% } .data th { text-align: lef
 .dialog { padding: 0; border: 0; color: var(--ink); background: var(--paper); overflow: hidden; box-shadow: var(--lift) }
 .dialog[open] { display: flex; flex-direction: column }
 .dialog { margin: 0 0 0 auto; width: min(560px, 100vw); height: 100dvh; max-width: none; max-height: none } .dialog.wide { width: min(780px, 100vw) }
-.dialog.ask-box { margin: auto; width: min(460px, calc(100vw - 32px)); height: auto; max-height: calc(100dvh - 32px); border-radius: 8px }
+.dialog.ask-box { margin: auto; width: min(460px, calc(100vw - 32px)); height: fit-content; max-height: calc(100dvh - 32px); border-radius: 8px }
 .dialog[open] { animation: pane .34s var(--sheet) } .dialog.ask-box[open] { animation: grow .18s var(--out) }
 .dialog::backdrop { background: color-mix(in srgb, var(--ground) 62%, transparent) }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 22px 20px 14px 32px } .dialog-head h2 { font-size: 1.625rem; font-weight: 560; letter-spacing: -.026em }

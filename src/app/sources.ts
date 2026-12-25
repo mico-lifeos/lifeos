@@ -7,9 +7,8 @@ import { useBackend, useTables } from '../data/store'
 import { oldBriefs } from '../domain/briefing'
 import type { CalItem } from '../domain/calendar'
 import { addDays, localDate } from '../domain/dates'
-import { stableId } from '../domain/ids'
-import { AHEAD, applied, expired, health, outcome, outside, type Health } from '../domain/sources'
-import type { ISODate, SourceItem, SourceName, SourceState, Task } from '../domain/types'
+import { AHEAD, applied, expired, health, outcome, outside, stateId, type Health } from '../domain/sources'
+import type { ISODate, SourceItem, SourceState, Task } from '../domain/types'
 import { local, usePlatform } from '../platform'
 
 export interface External {
@@ -21,7 +20,6 @@ export interface External {
   /** Asks every source now. Null where this device cannot. */ check: (() => Promise<void>) | null; checking: boolean
   /** The first answer or failure is in, so a briefing may be made. */ settled: boolean
 }
-export const stateId = (source: SourceName, account: string) => stableId('source', source, account)
 
 const OLD = 'lifeos.calendars', SWEPT = 'lifeos.swept', MIN = 60_000
 const oldChoice = (): string[] => { try { const v = JSON.parse(local.get(OLD) ?? '[]'); return Array.isArray(v) ? v.filter(x => typeof x === 'string') : [] } catch { return [] } }

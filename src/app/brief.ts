@@ -29,6 +29,11 @@ export function useBriefing(v: View, external: External, ready: boolean): Brief 
     if (busy.current) return
     busy.current = true
     setMaking(true)
+    if (by === 'you') { // asked for by hand: with what the sources say now, not with what they said some minutes ago
+      await latest.current.external.check?.().catch(() => {})
+      await Promise.all(['source_items', 'source_state'].map(t => qc.refetchQueries({ queryKey: ['table', t] }))).catch(() => {})
+      await new Promise(r => setTimeout(r, 50)) // one drawing later, `latest` holds the new rows
+    }
     const { v, external, rows, settings } = latest.current, day = v.D0, { state, content } = makeBriefing(v, { items: external.rows, states: external.states, past: rows })
     const own = async () => (await backend.list('briefings')).find(b => b.day === day) ?? null
     try {

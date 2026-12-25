@@ -4,6 +4,8 @@
 import { KEY, TABLE_ORDER, type TableName } from '../domain/types'
 import { DEFAULTS } from '../domain/defaults'
 import { AuthError, type Backend, type Session } from './backend'
+import { setPlatform } from '../platform'
+import { demoGoogle, googleRows, wantsGoogle } from './demoGoogle'
 import { seed } from './demoSeed'
 import { docBackend, type Doc, type DocStore } from './docBackend'
 
@@ -16,7 +18,8 @@ export function memoryBackend({ sample = false } = {}): Backend {
   const db = new Map<TableName, Map<string, Doc>>()
   const load = (rows: Record<string, unknown[]>) => TABLE_ORDER.forEach(t => db.set(t, new Map(((rows[t] ?? []) as Doc[]).map(r => [r[KEY[t]] as string, { ...DEFAULTS[t], ...r }]))))
   const saved = sample ? null : sessionStorage.getItem(STORE)
-  load(saved ? JSON.parse(saved) : seed(DEMO_USER))
+  const google = wantsGoogle(sample), start = () => { const rows = seed(DEMO_USER); return google ? { ...rows, ...googleRows(rows) } : rows }
+  load(saved ? JSON.parse(saved) : start())
   const save = () => { if (!sample) sessionStorage.setItem(STORE, JSON.stringify(Object.fromEntries([...db].map(([t, m]) => [t, [...m.values()]])))) }
   save()
 
@@ -45,6 +48,7 @@ export function memoryBackend({ sample = false } = {}): Backend {
     async updatePassword() { await latency() },
     async isOwner() { await new Promise(r => setTimeout(r, sample ? 0 : 50)); return session() !== null }, // a real network round trip
   })
+  if (google || sample) setPlatform({ calendar: null, google: null, ...(google && demoGoogle(base, !sample)) }) // never the owner's own calendar beside made-up records
   if (sample) return base
 
   // Test hooks for end-to-end tests.

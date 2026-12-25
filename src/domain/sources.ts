@@ -85,7 +85,7 @@ export function readList(text: string, today: ISODate, subjects: Pick<Subject, '
   /** A line that names a class and little else: one of the owner's subjects, or what stands before “Posted Dec 20”. */
   const classOf = (s: string): Pick<Pasted, 'course' | 'subject_id'> | null => {
     const course = tidy(s.replace(/\s*[·•|]?\s*\bposted\b.*$/i, ''), 200), key = plain(course)
-    const own = subjects.filter(x => { const code = plain(x.code), name = plain(x.name); return !x.archived && [code, name].some(k => k.length > 2 && key.includes(k)) && key.replace(name, '').replace(code || ' ', '').length <= 8 })
+    const own = subjects.filter(x => { const code = plain(x.code), name = plain(x.name); return !x.archived && ((key.length > 4 && name.startsWith(key)) || ([code, name].some(k => k.length > 2 && key.includes(k)) && key.replace(name, '').replace(code || ' ', '').length <= 8)) })
     return own.length === 1 ? { course, subject_id: own[0].id } : course && course.length < tidy(s, 500).length ? { course, subject_id: null } : null
   }
   const lines = text.split(/\r?\n/).slice(0, 2000).map(l => l.replace(CONTROL, m => (m.includes('\t') ? '\t' : ' ')).trim()).filter(l => l && !HEADING.test(l))
@@ -170,6 +170,8 @@ export function applied(rows: SourceItem[], r: Reading): SourceItem[] {
   return !add.length && !change.length ? rows : [...rows.map(x => (by.has(x.id) ? { ...x, ...by.get(x.id) } : x)), ...add.map(a => ({ ...DEFAULTS.source_items, created_at: r.at, updated_at: r.at, ...a }) as SourceItem)]
 }
 
+/** The row that says how a source is doing. */
+export const stateId = (source: SourceName, account: string) => stableId('source', source, account)
 export type Problem = 'failed' | 'signed_out' | 'refused'
 /** What to note about the source after a reading. The time of the last complete reading moves only when everything was read. `error` is a sentence of LifeOS, never the source's own answer. */
 export function outcome(s: Pick<SourceState, 'containers' | 'cursors' | 'baseline_at'>, r: { at: ISOTime; complete: string[]; problem?: Problem; error?: string }): Partial<SourceState> {

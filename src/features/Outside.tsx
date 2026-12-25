@@ -52,7 +52,7 @@ export function OutsideDialog({ item, onClose }: { item: Outer; onClose: () => v
         {!work && i.status === 'tentative' && <><dt>Status</dt><dd>Tentative</dd></>}
         {change && i.changed_at && <><dt>Changed</dt><dd>{cap(change)}, seen {moment(i.changed_at, now, tz)}</dd></>}
       </dl>
-      {original && <a className="btn" href={original} target="_blank" rel="noopener noreferrer">Open in {name}</a>}
+      {original && <p className="row"><a className="btn" href={original} target="_blank" rel="noopener noreferrer">Open in {name}</a></p>}
       {work && <section><h3>{linked ? 'In your tasks' : 'Its task in LifeOS'}</h3>
         {linked ? <><p><button type="button" className="linkish" onClick={() => { onClose(); openTask(task.id) }}>{task.title}</button> stands for it{isDone(i.status) && isOpen(task) ? ', and is still open' : ''}.</p><button type="button" className="text" onClick={() => void actions.link(i, null)}>They are not the same</button></>
           : <>{task && <p>It looks like <button type="button" className="linkish" onClick={() => { onClose(); openTask(task.id) }}>{task.title}</button>, so LifeOS counts them once. <button type="button" className="text" onClick={() => void actions.link(i, task)}>It is the same</button></p>}
@@ -71,7 +71,7 @@ export function OutsidePart({ t }: { t: TaskView }) {
   const linked = i.task_id === t.id, name = SOURCE[i.source], original = safeUrl(i.url), other = linked && isOpen(t.raw) && !isDone(i.status) ? drift(i, t.raw, tz) : null
   return <section className="part" aria-label={name}><h2 className="field-label">{name}</h2>
     {!linked && <p>{course(i)} has “{i.title}”. Is it this task?</p>}
-    <p className="quiet">{cap(STATUS[i.status])}. {whenOf(i, tz)}.</p>
+    <p className="quiet">{cap(STATUS[i.status])}.{!other && ` ${whenOf(i, tz)}.`}</p>
     {other && <p className="note warn">It is due {other.says} there. <button type="button" className="text" onClick={() => void actions.change([[t.raw, { due_at: other.due_at, due_date: other.due_date }]], `Deadline is ${other.says}`)}>Use that deadline</button></p>}
     <div className="row">
       {!linked && <><button type="button" className="btn" onClick={() => void actions.link(i, t.raw)}>It is the same</button><button type="button" className="text" onClick={async () => { const id = await actions.adopt(i); if (id) openTask(id) }}>Add it as its own task</button></>}

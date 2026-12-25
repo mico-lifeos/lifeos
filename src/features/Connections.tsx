@@ -2,11 +2,10 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { navigate } from '../app/router'
-import { stateId } from '../app/sources'
 import { useWorld } from '../app/world'
 import { useBackend, useSaveSettings, useSettings, useWrite } from '../data/store'
 import { clock, diffDays, glue, hhmm, minutesOf } from '../domain/dates'
-import { LIST, SOURCE, classKey, health, listSeen, outcome, readList, reconcile, type Pasted } from '../domain/sources'
+import { LIST, SOURCE, classKey, health, listSeen, outcome, readList, reconcile, stateId, type Pasted } from '../domain/sources'
 import type { BriefSettings, SourceContainer, SourceItem, SourceState } from '../domain/types'
 import { many, words } from '../domain/words'
 import { usePlatform } from '../platform'
@@ -35,7 +34,7 @@ export function BriefingSettings() {
         {S.quiet && <Field label="Quiet from"><TimeField className="input" value={hours[0]} onChange={x => setQuiet([x, hours[1]])} onLeave={keepQuiet} /></Field>}
         {S.quiet && <Field label="Quiet until"><TimeField className="input" value={hours[1]} onChange={x => setQuiet([hours[0], x])} onLeave={keepQuiet} /></Field>}
       </div>
-      {brief.rows.length > 0 && <details><summary>The last {brief.rows.length === 1 ? 'run' : `${Math.min(7, brief.rows.length)} runs`}</summary><ul className="lines">{brief.rows.slice(0, 7).map(b => <li key={b.id}><button type="button" className="linkish" onClick={() => navigate(`/today?brief=${b.day}`)}><b>{v.dayName(b.day)}</b></button><span>{b.state === 'ready' ? 'complete' : b.state === 'partial' ? 'made, a source was missing' : b.state === 'failed' ? 'did not work' : 'being made'}</span>
+      {brief.rows.length > 0 && <details><summary>The last {brief.rows.length === 1 ? 'run' : `${words(Math.min(7, brief.rows.length)).toLowerCase()} runs`}</summary><ul className="lines">{brief.rows.slice(0, 7).map(b => <li key={b.id}><button type="button" className="linkish" onClick={() => navigate(`/today?brief=${b.day}`)}><b>{v.dayName(b.day)}</b></button><span>{b.state === 'ready' ? 'complete' : b.state === 'partial' ? 'made, a source was missing' : b.state === 'failed' ? 'did not work' : 'being made'}</span>
         <p>{b.made_at ? `Made ${madeAt(b, v.tz)}` : b.error ?? ''}</p></li>)}</ul></details>}
     </Card>
   )
@@ -53,7 +52,7 @@ export function Sources() {
       {missing && <Choose />}
       {!calendar && !google && !live.length && <p className="hint">{surface === 'claude' ? 'Claude offers no Google Calendar here at the moment.' : 'Google Calendar and Classroom are not connected on the website. That needs the server part of LifeOS, which is not switched on. Inside Claude, LifeOS can read Google Calendar through your own connection.'}</p>}
       {!states.some(s => s.source === 'classroom_list') && !states.some(s => s.source === 'google_classroom' && s.ok_at) && <div className="source"><h3>Google Classroom</h3><p className="hint">Not connected. You can copy the list from Classroom’s To-do page and paste it here. It is then as old as your last paste.</p><div className="row"><button type="button" className="btn" onClick={() => setPasting(true)}>Paste a Classroom list</button></div></div>}
-      {hidden.length > 0 && <details><summary>{words(hidden.length)} hidden</summary><ul className="lines">{hidden.map(r => <li key={r.id}><b>{r.title}</b><button type="button" className="text" onClick={() => void actions.hide(r, false)}>Show again<span className="vh">: {r.title}</span></button></li>)}</ul></details>}
+      {hidden.length > 0 && <details><summary>{words(hidden.length)} hidden</summary><ul className="lines">{hidden.map(r => <li key={r.id}><b>{r.title}</b><button type="button" className="text" onClick={() => void actions.hide(r, false)}>Show again<span className="vh"> {r.title}</span></button></li>)}</ul></details>}
       {pasting && <PasteList onClose={() => setPasting(false)} />}
     </Card>
   )
