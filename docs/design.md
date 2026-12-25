@@ -1,50 +1,61 @@
 # Design
 
-LifeOS answers two questions: what now, and does it fit. The interface is built around time, so the picture of the day and of the
-coming days is the navigation, the status and the place where things are changed.
+LifeOS answers two questions: what now, and does it fit. The free time of the day is drawn as light that falls on a material: poured
+copper, cut sapphire, satin. Where the day is taken the wall stays dark or plain, where it is open the material shows itself. The light is
+therefore information first and atmosphere second.
 
 ## Structure
 
-| Place | Question | Holds |
+| Page | Question | Holds |
 |---|---|---|
-| Now | What now? | One sentence, today as a road, work for today, deadlines, habits, inbox |
-| Ahead | Does it fit? | Load per day for two weeks and *Level the load*; the timetable |
-| Areas | How does each part stand? | Subjects, projects and goals on one three-week line; all work, inbox, study, projects, goals and habits, money, notes |
-| Review | What happened? | The week in steps; measures with their definitions |
+| Today | What now? | One sentence, the next piece of work, the day as a lit column, the morning briefing |
+| Tasks | What is there? | Everything open by when it comes up, Inbox, projects |
+| Calendar | When? | Day, week, month and agenda; work that still needs a time |
+| Study | How does each subject stand? | Marks against the target, requirements, recall, classes, the syllabus |
+| Review | Does it fit, and what happened? | Two weeks of load, measures, habits, goals, areas, closing the week |
 
-- **One line adds and finds.** A bar at the bottom on wide screens, a sheet behind + on phones. It reads days, times, effort, priority, subject,
-  project and money, shows what it understood, and never saves a guess without showing it.
-- **A task opens beside the page**, which stays usable. On phones it is a sheet. Fields save on their own; the full form is one press away.
-- **The thin road** under the header keeps the rest of today in sight on every page except Now.
+- **The navigation stands at the top**; what belongs to the current page is in that page's own menu. On phones the pages stand at the thumb.
+- **One field adds and finds** (`/` or Ctrl+K). It reads days, times, effort, priority, subject, project and money, shows what it understood
+  before anything is saved, and answers nine questions from the records without any model.
+- **A task opens in a panel beside the page.** Fields save on their own; the full form is one press away. Longer forms slide in from the right.
+- **Every section headline is a sentence** that states the finding, made from the records: “Saturday is 1 h 30 min too full.”
 
 ## Meaning
 
 | Sign | Means | Never used for |
 |---|---|---|
-| Yellow fill with dark text | Now, or the one thing chosen | Decoration, links, text on a light ground |
-| Red, with a hatch where it is an area | Late, or more than the day can take | Categories |
-| Green line | What a day can take; saved | Decoration |
+| Light on the material, or the sky colour | Free time | Decoration elsewhere |
+| Accent | The present moment, what is chosen, the target | Text on the light |
+| Late colour, always with a word | Late, over, lost | Categories |
 | Solid block | Fixed: a class, an event | |
 | Outlined block | Your own work, with a time | |
 | Dashed block | A suggestion, not saved | Anything that is saved |
 
-Every sign has a second cue (words, shape or pattern), so nothing depends on colour. Subject colours are small squares next to the subject's code.
+Every sign has a second cue (words, shape or pattern), so nothing depends on colour. Subject colours stand beside a name, never alone.
 
 ## Look
 
-- Ground: concrete by day, asphalt by night. Themes: Road, Plain (white or black, strongest contrast), Guide sign (expressway green). Values are in
-  `src/app/themes.ts`; `themes.test.ts` checks the contrast of every pair in every theme.
-- Type: Barlow, drawn after Californian road signs and number plates. Text in Barlow, headings and labels in Semi Condensed, times and figures in Condensed with
-  equal-width digits. Files are part of the build; nothing is fetched from elsewhere.
-- Rules, not cards. Sections are a line, a heading and content. Square corners, no shadows, no gradients, no blur.
-- Titles are sentences generated from the records where a page has something to say, plain names where it has not.
+- **Themes** (`src/app/themes.ts`, materials in `src/light/materials.ts`). Dark: Molten Copper (default at night), Deep Sapphire, Obsidian,
+  Cosmic Violet, Malachite. Light: Liquid Titanium (default by day), Champagne, Mother of Pearl. Each is a material of its own with its own
+  light, not another accent colour. `themes.test.ts` holds every pair of colours to its contrast; `e2e/contrast.spec.ts` measures text against
+  the pixels that are really behind it, on nine pages in every theme.
+- **Background** (`src/light`, own WebGL shaders). It moves slowly, and is drawn only when something changes on slow machines. Settings offers
+  Moving, Still and Plain; without a graphics card or with reduced movement it stands still by itself. Pages for longer work quiet it.
+- **Type**: Inter 4.1 (SIL Open Font License, `src/assets/fonts`), one variable file cut to the characters in use. Large headings are set tight,
+  small text open; figures have equal width. Nothing is fetched from elsewhere.
+- **Time** is always 12-hour with AM or PM, also on the axis of the day.
+- Rules, not cards. Sections are a line, a heading and content.
+- **The grade instrument** (`src/light/gauge.ts`) shows earned, needed, spare and lost marks in true proportion with the target as a line of
+  light. The same figures stand beside it as text; the target is an ordinary slider.
 
 ## Behaviour
 
-- Movement shows where something went (a suggestion slides onto the road, bars settle, sheets rise). 200 to 380 ms, transform only, nothing loops,
-  nothing delays reading. Reduced motion, on the device or in Settings, removes all of it.
-- Nothing important needs dragging or hovering. The timetable can be dragged; every move there can also be made in a form.
-- Every change is optimistic, reports failure in words and offers Undo where it can be taken back.
-- Touch targets are 44 px for main controls, and at least 34 px high in dense rows with a pointer. Fields use 16 px text so phones do not zoom.
-- Focus is always visible. Dialogs and the panel give focus back to what opened them. Charts have a text or table equivalent.
-- Widths: one column below 900 px with the places at the thumb; the panel sits beside the page from 1180 px; Now uses three columns from 1340 px.
+- Feedback takes 100 to 160 ms, controls stay under 300, panels and pages at most 500. What was typed is never animated. Reduced movement, on
+  the device or in Settings, removes all of it. No sound, no loading show, no scroll hijacking.
+- Nothing important needs dragging or hovering: every move can also be made in a panel, by keyboard and by touch.
+- Every change shows at once, reports failure in words and offers Undo where it can be taken back.
+- Touch targets are 44 px. Fields use 16 px text so phones do not zoom. Focus is always visible, and panels give it back.
+- A second click on the same spot within 0.4 seconds is swallowed, so a double press cannot do two things.
+- When a record cannot be read, the page says so and Settings with the backup keep working; when not even the frame can be drawn, a page with
+  *Save a full backup* remains.
+- Widths: phone layout below 760 px, the day's column beside the page from 1000 px.

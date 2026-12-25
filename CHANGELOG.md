@@ -1,5 +1,22 @@
 # Changelog
 
+## 4.0.0 (release candidate, not released)
+
+A new interface on the same records, and one morning briefing a day.
+
+- Five pages at the top: **Today**, **Tasks**, **Calendar**, **Study**, **Review**. Old addresses still work.
+- The free time of the day is light on a material. Eight themes (five dark, three light), each with its own; the background can move, stand still or be plain.
+- New type (Inter), and 12-hour times with AM and PM everywhere.
+- **Today** says one thing in a sentence, offers the next piece of work with its reason, and *Plan my day* fits work into free time; nothing is saved until you keep it.
+- **Study**: the grade projection is an instrument with a target you can move. *Add subject* stands beside the subjects. A syllabus (PDF, DOCX or text) is read on the device; each fact is shown with its source line and is added only when you approve it.
+- **Review** compares two weeks of work with the time each day has and evens it out on request. Deadlines never move.
+- **Morning briefing**: once a day, from your own records and the sources you connected, with what is certain, what is not, and what changed since the last one.
+- **Google Calendar** and **Classroom**, read-only and off until connected. A pasted list of Classroom work needs no connection. What a source says stays apart from your own records; you decide what becomes a task.
+- *Add or find* also answers nine questions (“What should I do now?”, “When am I free?”) without any model.
+- Single keys for pages and tasks, which can be switched off.
+- Backups are format 4. Older backups still import.
+- Fixed: a damaged record could still take down the whole app; reduced movement left some transitions running; a line like “Do the laundry tomorrow” is not taken for a question.
+
 ## 0.3.0 (release candidate, not released)
 
 A new generation of the interface on the same records.

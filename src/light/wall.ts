@@ -87,6 +87,8 @@ export const light = {
     goal = { ...g, slats: [...g.slats, ...g.windows.map((w, i) => { cur.slats.set(`shut${i}`, [w[0], w[1] - 60, w[2] + 60, 1]); return [`shut${i}`, [w[0], w[2] + 60, w[2] + 60, 1]] as Scene['slats'][number] })] }
     instant = false; pace = 260; setTimeout(() => (pace = 120), 1500); asked()
   },
+  /** A picture takes long here, so only the ones that stay are worth drawing. */
+  get tired() { return tired },
   /** For the readability test: darkest and brightest luminance behind a part of the page. */
   range: (rect: [number, number, number, number]) => (wall && look ? wall.range(paint, rect, size()[0]) : null),
 }

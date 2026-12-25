@@ -15,7 +15,8 @@ const MATCH: [Question, RegExp][] = [
   ['why', /^why\b/], ['original', /\boriginal\b|\b(?:open|link|source)\b.*\b(?:assignment|event|classroom|calendar)\b|\bshow me the (?:assignment|event)\b/], ['tomorrow', /\btomorrow\b/], ['changed', /\bchanged?\b|\bnew since\b|\bwhat(?:'|’)?s new\b|\bwhat is new\b/], ['missing', /\bmissing\b|\blate\b|\boverdue\b|\bbehind\b|\bforg[eo]t/],
   ['free', /\bfree\b|\btime (?:do i|have i|left)\b|\broom\b|\bstudy time\b|\bwhen can i\b/], ['week', /\bweek\b|\bdue\b|\bdeadlines?\b|\bcoming up\b|\bupcoming\b/], ['now', /\bnow\b|\bfirst\b|\bfocus\b|\bnext\b|\bshould i\b|\bstart with\b/], ['today', /\btoday\b|\bmy day\b|\bschedule\b/],
 ]
-const ASKS = /^(?:what|when|which|why|how|where|who|am|do|did|does|is|are|can|could|should|will|show me|tell me|explain)\b/i
+// “Do the laundry tomorrow” and “Will signing on Friday” are things to do: such a word asks only when someone or something follows it.
+const ASKS = /^(?:(?:what|when|which|why|how|where|who|am|did|does|is|are|could|should|show me|tell me)\b|(?:do|will|can) (?:i|we|you|they|he|she|it|there|this|these|everything|anything)\b|explain (?:why|what|how)\b)/i
 /** A line that asks something. `id` is null when only an assistant could answer it. */
 export function asks(text: string): { id: Question | null; label: string } | null {
   const t = text.trim().toLowerCase()
@@ -45,7 +46,7 @@ export function answer(id: Question, v: View, out: Outer = { items: [], states: 
     }
     case 'today': {
       const items = day(v.D0), d = v.day(), left = d.load.free
-      return say(`${n(items.length, 'thing')} still ${items.length === 1 ? 'has' : 'have'} a time today. ${left ? `${long(left)} ${left === 1 ? 'is' : 'are'} free` : 'No time is free'}${d.load.demand ? `, and open work for today needs ${minutesLabel(d.load.demand)}` : ''}.`, [...items, ...d.loose.map(t => line(t))])
+      return say(`${items.length ? `${n(items.length, 'thing')} still ${items.length === 1 ? 'has' : 'have'}` : 'Nothing more has'} a time today. ${left ? `${long(left)} ${left === 1 ? 'is' : 'are'} free` : 'No time is free'}${d.load.demand ? `, and open work for today needs ${minutesLabel(d.load.demand)}` : ''}.`, [...items, ...d.loose.map(t => line(t))])
     }
     case 'missing': {
       const { all } = duties(v, out), late = all.filter(d => d.late), unclear = all.filter(d => d.unclear), own = late.every(d => d.task)

@@ -5,7 +5,8 @@ import { chromium } from '@playwright/test'
 
 const RUNS = Number(process.env.RUNS ?? 5)
 const median = a => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)] }
-const browser = await chromium.launch()
+// GPU=1 uses the real graphics card (Windows); without it the light is drawn in software, the worst case.
+const browser = await chromium.launch(process.env.GPU ? { args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] } : {})
 const results = {}
 for (const arg of process.argv.slice(2)) {
   const [label, url] = arg.split('=')
@@ -43,8 +44,8 @@ for (const arg of process.argv.slice(2)) {
       const old = await page.evaluate(() => location.hash)
       ;(m[name + turn] ??= []).push(await page.evaluate(async h => {
         const t = performance.now(), before = document.querySelector('#main > *'); location.hash = h
-        await new Promise(ok => { const look = () => document.querySelector('#main > *') !== before && document.querySelector('#main h1') ? requestAnimationFrame(() => setTimeout(ok)) : requestAnimationFrame(look); look() })
-        return performance.now() - t
+        const done = await new Promise(ok => { const look = () => document.querySelector('#main > *') !== before && document.querySelector('#main h1') ? requestAnimationFrame(() => setTimeout(ok, 0, true)) : performance.now() - t > 5000 ? ok(false) : requestAnimationFrame(look); look() })
+        return done ? performance.now() - t : NaN
       }, hash))
       await page.waitForTimeout(400); await page.evaluate(h => { location.hash = h }, old); await page.waitForTimeout(400)
     }

@@ -155,6 +155,8 @@ const INSTANT = /^\d{4}-\d\d-\d\dT\d\d:\d\d/
 const plain = (v: unknown): unknown => (typeof v === 'string' && INSTANT.test(v) && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : Array.isArray(v) ? v.map(plain)
   : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined && x !== null).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, plain(x)])) : v ?? null)
 export interface Difference { table: TableName; key: string; title: string; fields: string[]; here: Record<string, unknown>; there: Record<string, unknown> }
+/** What LifeOS made or read by itself stands where it already is. Of such rows only what you decided yourself can differ. */
+const DECIDED: Partial<Record<TableName, string[]>> = { briefings: [], source_state: ['enabled', 'containers'], source_items: ['hidden', 'task_id', 'event_id', 'subject_id'] }
 /** Records that exist on both sides but do not say the same. `key` is the other side's. */
 export function differences(here: Rows, there: Rows): Difference[] {
   const out: Difference[] = []
@@ -164,7 +166,7 @@ export function differences(here: Rows, there: Rows): Difference[] {
       const b = theirs.get(t === 'user_settings' ? '' : a[KEY[t]])
       const [x, y] = [a, b].map(r => (r ? SCHEMAS[t].safeParse(r).data as Record<string, unknown> | undefined : undefined))
       if (!b || !x || !y) continue
-      const fields = Object.keys(x).filter(k => k !== 'created_at' && k !== 'updated_at' && JSON.stringify(plain(x[k])) !== JSON.stringify(plain(y[k])))
+      const fields = Object.keys(x).filter(k => (DECIDED[t]?.includes(k) ?? (k !== 'created_at' && k !== 'updated_at')) && JSON.stringify(plain(x[k])) !== JSON.stringify(plain(y[k])))
       if (fields.length) out.push({ table: t, key: b[KEY[t]] as string, title: String(a.title ?? a.name ?? a.content ?? a.log_date ?? a.category ?? (t === 'user_settings' ? 'Preferences' : t.replaceAll('_', ' '))), fields, here: x, there: y })
     }
   }

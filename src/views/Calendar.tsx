@@ -75,7 +75,7 @@ function Column({ d, span: [a, b], wide }: { d: DayView; span: [number, number];
   const parts = [...d.items.map(i => ({ start: i.start, i })), ...d.gaps.filter(g => g.end - g.start >= 30).map(g => ({ start: g.start, end: g.end, i: null }))].sort((x, y) => x.start - y.start)
   const head = [d.allDay.length === 1 ? nameOf(d.allDay[0]) : d.allDay.length ? `${d.allDay.length} all day` : '', d.due.length + d.course.length ? `${d.due.length + d.course.length} due` : ''].filter(Boolean).join(', ')
   return (
-    <section className={['col', d.past && 'past', d.today && 'today'].filter(Boolean).join(' ')} data-column={d.iso} aria-label={long(d.iso)} style={css({ '--a': a, '--d': b - a })}>
+    <section className={['col', d.past && 'past', d.today && 'today'].filter(Boolean).join(' ')} data-column={d.iso} aria-label={long(d.iso)} style={css({ '--a': a, '--d': b - a, '--now': v.minute })}>
       <div className="col-head" ref={box}>
         <h2><a href={withQuery({ view: wide ? 'week' : 'day', on: d.iso === v.D0 ? null : d.iso })}><span>{formatDate(d.iso, { weekday: wide ? 'long' : 'short' })}</span> <b className="num">{Number(d.iso.slice(8))}</b></a></h2>
         {head && <button type="button" className="heads" aria-expanded={open} onClick={() => setOpen(!open)}>{head}</button>}

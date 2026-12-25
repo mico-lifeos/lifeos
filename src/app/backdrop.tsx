@@ -49,8 +49,14 @@ export function Backdrop() {
   useEffect(() => {
     const off = light.mount(host.current!), main = document.getElementById('main')!, stop = new AbortController(), o = { passive: true, signal: stop.signal }
     let frame = 0, opened = false
-    const measure = () => { frame = 0; if (!document.hidden && sky.current) { light.set(scene(sky.current)); if (!opened && document.querySelector('.rail:not([aria-hidden]), .strip')) { opened = true; light.open() } } }
     const ask = () => { frame ||= requestAnimationFrame(measure) }
+    function measure() {
+      frame = 0; if (document.hidden || !sky.current) return
+      light.set(scene(sky.current)); if (!opened && document.querySelector('.rail:not([aria-hidden]), .strip')) { opened = true; light.open() }
+      // While a page swings in, its columns are not where they will stand: the light goes with them, or on a slow machine once they have come to rest.
+      const moving = main.getAnimations({ subtree: true }).filter(a => a.playState === 'running' && Number.isFinite(a.effect?.getComputedTiming().endTime))
+      if (moving.length) { if (light.tired) void Promise.allSettled(moving.map(a => a.finished)).then(ask); else ask() }
+    }
     // Whatever changes on the page, the light follows it one frame later.
     const watch = new MutationObserver(ask); watch.observe(main, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'data-left'] }); watch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-page', 'data-open', 'data-finding'] })
     addEventListener('resize', ask, o); addEventListener('scroll', ask, o); addEventListener('lifeos:light', ask, o); main.addEventListener('pointerover', ask, o)

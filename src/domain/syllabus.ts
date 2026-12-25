@@ -1,6 +1,8 @@
 // Reads a syllabus: what the course is, when it meets, what counts, what it covers and when its exams are.
 // Deterministic, and only what stands in the document: every fact keeps the line it came from, and whatever had to be read with care says so.
-import { isISODate, makeDate, minutesOf, clock } from './dates'
+import { minutesOf, clock } from './dates'
+import { DATE, dayOf } from './days'
+import { plain } from './words'
 import { parseSchedule, parseTimes } from './schedule'
 import type { CalendarEvent, GradingCategory, ISODate, RequirementType, StudyTopic, Subject, SyllabusFact, Task, Term } from './types'
 
@@ -28,7 +30,6 @@ export function unpack(text: string, paged: boolean): Line[] {
 }
 
 const tidy = (s: string) => s.replace(/[\u00a0\t\v ]+/g, ' ').replace(/^[\s:;,.|–—=\-•●▪◦‣*·]+|[\s:;,|–—=\-•●▪·]+$/g, '').trim()
-export const plain = (s: string | null | undefined) => (s ?? '').normalize('NFKD').toLowerCase().replace(/[^a-z0-9]/g, '')
 const cells = (s: string) => s.split('\t').map(c => c.trim())
 const BULLET = /^\s*(?:[•●▪◦‣·○■□➢✓*–—-]\s*|(?:CO|CLO|LO|ILO|SO|CILO|TLO)\s?-?\d{1,2}\s*[.:)–-]?\s+|\(?(?:\d{1,2}(?:\.\d{1,2})*|[ivx]{1,4}|[IVX]{1,5}|[A-Za-z])[.)]\s*|\d{1,2}(?:\.\d{1,2})+\s+)/
 
@@ -57,37 +58,11 @@ const headOf = (s: string): Part | null => { const t = tidy(s.replace(BULLET, ''
 
 // ------------------------------------------------------------------ days and times
 
-const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
-const MONTH = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?'
-const DAY = '(\\d{1,2})(?:st|nd|rd|th)?', TO = `(?:\\s*(?:[-–—]|to|and|&)\\s*(?:${MONTH}\\s*)?\\d{1,2}(?:st|nd|rd|th)?)?`
-const DATE = new RegExp([`\\b${MONTH}\\s+${DAY}(?!\\s*%|\\d)${TO}(?:\\s*,?\\s*(20\\d{2}))?`, `\\b${DAY}\\s*(?:of\\s+)?${MONTH}(?![a-z])(?:\\s*,?\\s*(20\\d{2}))?`, '\\b(20\\d{2})-(\\d{1,2})-(\\d{1,2})\\b', '\\b(\\d{1,2})[/.](\\d{1,2})[/.](20\\d{2}|\\d{2})\\b'].join('|'), 'gi')
-const month = (s: string) => MONTHS.indexOf(s.slice(0, 3).toLowerCase()) + 1
-
 /** The semester a text means: the same number (“Second” or “2nd”), and the same years when both name them. */
 export function termOf(text: string, terms: Term[]): Term | null {
   const nth = (s: string) => { const t = s.toLowerCase(); return /\b(?:1st|first)\b/.test(t) ? 1 : /\b(?:2nd|second)\b/.test(t) ? 2 : /\b(?:3rd|third)\b/.test(t) ? 3 : /\b(?:mid-?year|summer|intersession)\b/.test(t) ? 4 : 0 }, years = (s: string) => (s.match(/20\d{2}/g) ?? []).join()
   const n = nth(text), y = years(text)
   return (n && terms.find(t => nth(t.name) === n && (!y || !years(`${t.school_year ?? ''} ${t.name}`) || years(`${t.school_year ?? ''} ${t.name}`) === y))) || null
-}
-
-/** The first day a text names. A missing year is taken from the semester's own dates, or stays unknown. */
-export function dayOf(text: string, term?: Pick<Term, 'start_date' | 'end_date'> | null): { date: ISODate | null; note?: string; at: number; end: number } | null {
-  const m = [...text.matchAll(DATE)][0]
-  if (!m) return null
-  const [, m1, d1, , y1, d2, m2, y2, y3, m3, d3, a4, b4, y4] = m, at = m.index, end = at + m[0].length, notes: string[] = []
-  const valid = (y: number, mo: number, d: number) => { const s = makeDate(y, mo, d); return isISODate(s) ? s : null }
-  if (y3) return { date: valid(+y3, +m3, +d3), at, end }
-  if (y4) {
-    let mo = +a4, d = +b4; const y = y4.length === 2 ? 2000 + +y4 : +y4
-    if (mo > 12) [mo, d] = [d, mo]; else if (d <= 12 && d !== mo) notes.push(`“${m[0]}” was read as month first`)
-    return { date: valid(y, mo, d), note: notes[0], at, end }
-  }
-  const mo = month(m1 ?? m2), d = +(d1 ?? d2), year = y1 ?? y2
-  if (/[-–—]|\bto\b|\band\b|&/.test(m[0].replace(/,.*$/, ''))) notes.push('The first day of several')
-  if (year) return { date: valid(+year, mo, d), note: notes[0], at, end }
-  const from = term?.start_date, to = term?.end_date
-  if (from && to) for (let y = +from.slice(0, 4); y <= +to.slice(0, 4); y++) { const s = valid(y, mo, d); if (s && s >= from && s <= to) return { date: s, note: [...notes, 'The year comes from the semester'].join('. '), at, end } }
-  return { date: null, note: `“${m[0]}” has no year`, at, end }
 }
 
 const EXAM = /\b(?:exam(?:ination)?s?|midterms?|mid-terms?|finals|prelims?|quiz(?:zes)?|long tests?|(?:unit|chapter|departmental|written|practical) tests?|recitations?)\b/i

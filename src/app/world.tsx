@@ -29,7 +29,7 @@ export function WorldProvider({ children }: { children: ReactNode }) {
   const factor = useMemo(() => paceFactor(data.tasks, data.focus_sessions), [data.tasks, data.focus_sessions])
   const { v, fault } = useMemo(() => {
     const more = { now, tz, settings, pace: ownPace ? factor : 1, skip }
-    try { const v = view({ data, external: external.items, ...more }); v.day(); return { v, fault: null } } // the frame itself needs today
+    try { const v = view({ data, external: external.items, ...more }); v.day(); v.counts(); return { v, fault: null } } // the frame itself needs both: a record that breaks them must not take it down
     catch (e) { return { v: view({ data: NOTHING, ...more }), fault: e instanceof Error ? e : new Error(String(e)) } } // the frame stays, so a backup can still be saved
   }, [data, now, tz, settings, external.items, ownPace, factor, skip])
   const ready = loaded && external.ready && !fault

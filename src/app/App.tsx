@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { href, navigate, useRoute, type Route } from './router'
 import { useSignOut } from './Auth'
 import { Backdrop } from './backdrop'
@@ -22,12 +22,12 @@ import Today from '../views/Today'
 
 // Other pages load on demand to keep the first load small, and are fetched once the first page is idle: they then open at once,
 // also offline (the service worker keeps them) and after a release has replaced the files on the server.
-const FILES = {
+const FILES: Partial<Record<PageId, () => Promise<{ default: ComponentType<{ id?: string }> }>>> = {
   tasks: () => import('../views/Tasks'), calendar: () => import('../views/Calendar'), study: () => import('../views/Study'), review: () => import('../views/Review'), focus: () => import('../views/Focus'),
   settings: () => import('../views/Settings'), money: () => import('../views/Money'), notes: () => import('../views/Notes'), claude: () => import('../views/Claude'),
 }
-const Tasks = lazy(FILES.tasks), Calendar = lazy(FILES.calendar), Study = lazy(FILES.study), Review = lazy(FILES.review), Focus = lazy(FILES.focus)
-const Settings = lazy(FILES.settings), Money = lazy(FILES.money), Notes = lazy(FILES.notes), Claude = lazy(FILES.claude)
+const here: Partial<Record<PageId, ComponentType<{ id?: string }>>> = { today: Today }
+const bring = (page: PageId) => FILES[page]!().then(m => { here[page] = m.default })
 
 export type PageId = 'today' | 'tasks' | 'calendar' | 'study' | 'review' | 'focus' | 'settings' | 'money' | 'notes' | 'claude' | 'none'
 const PAGE: Record<string, PageId> = { today: 'today', tasks: 'tasks', calendar: 'calendar', academics: 'study', subject: 'study', review: 'review', focus: 'focus', settings: 'settings', money: 'money', notes: 'notes', note: 'notes', claude: 'claude' }
@@ -47,6 +47,14 @@ function Arrive({ page, children }: { page: PageId; children: ReactNode }) {
     document.querySelectorAll('#main .col').forEach((el, n) => anim(el, [{ opacity: 0, transform: 'perspective(1200px) rotateY(-38deg)', transformOrigin: '0 50%' }, { opacity: 1, transform: 'none', transformOrigin: '0 50%' }], { ms: 420, ease: EASE.sheet, delay: n * 26 }))
   }, [page])
   return children
+}
+
+/** Shows a page in the moment its file is here. Not with React's `lazy`: that keeps its waiting line for 300 ms, even when the file came long ago. */
+function Page({ page, id }: { page: PageId; id?: string }) {
+  const [View, show] = useState(() => here[page]), [fault, fail] = useState<{ error: unknown } | null>(null)
+  useEffect(() => { if (View) return; let on = true; bring(page).then(() => on && show(() => here[page]), error => on && fail({ error })); return () => { on = false } }, [page, View])
+  if (fault) throw fault.error
+  return View ? <Arrive page={page}><View id={id} /></Arrive> : <div className="page waits"><Loading /></div>
 }
 
 /** Says only what is known to have happened. */
@@ -86,7 +94,7 @@ function Shell() {
   ], [extra, v.projects, focus, accounts, signOut])
   const write = useCallback((start?: string) => setFind(f => f ?? { start }), [])
   useReminders(); useDrag(); useKeys({ page, write })
-  useEffect(() => { if (!online) return; const t = setTimeout(() => { Object.values(FILES).forEach(load => void load().catch(() => {})); document.fonts.forEach(f => void f.load().catch(() => {})) }, 4000); return () => clearTimeout(t) }, [online])
+  useEffect(() => { if (!online) return; const t = setTimeout(() => { Object.keys(FILES).forEach(p => void bring(p as PageId).catch(() => {})); document.fonts.forEach(f => void f.load().catch(() => {})) }, 4000); return () => clearTimeout(t) }, [online])
   useEffect(() => { // also from the tray icon and the global shortcut of the desktop app
     const add = (e: Event) => { if (!document.querySelector('dialog[open]')) write((e as CustomEvent<string | null>).detail ?? undefined) }
     const roll = () => document.documentElement.toggleAttribute('data-scrolled', scrollY > 4)
@@ -105,14 +113,10 @@ function Shell() {
     window.scrollTo(0, 0)
   }, [place])
 
-  const views: Partial<Record<PageId, ReactNode>> = {
-    today: <Today />, tasks: <Tasks />, calendar: <Calendar />, study: <Study id={route.params.id} />, review: <Review />, focus: <Focus />, settings: <Settings />, money: <Money />, notes: <Notes id={route.params.id} />,
-    claude: <Claude />,
-  }
   const own = page === 'settings' || page === 'money' || page === 'notes' // these read their records themselves
   const view = to ? null : fault && !own ? <Broken error={fault} onRetry={refetch} /> : error ? <ErrorState error={error} onRetry={refetch} />
     : !ready && !fault && page !== 'settings' ? <Opening />
-    : views[page] ?? <div className="page"><h1 className="mid">There is no such page.</h1><div className="do" style={{ marginTop: 28 }}><a className="slab" href={href('/today')}>Go to Today</a></div></div>
+    : page !== 'none' ? <Page page={page} id={route.params.id} /> : <div className="page"><h1 className="mid">There is no such page.</h1><div className="do" style={{ marginTop: 28 }}><a className="slab" href={href('/today')}>Go to Today</a></div></div>
 
   return <>
     <Backdrop />
@@ -120,7 +124,7 @@ function Shell() {
     {page !== 'focus' && <Header page={page} onFind={() => write()} />}
     {!online && <p className="net" role="alert"><span><b>Offline.</b> Changes can’t be saved until the connection returns.</span></p>}
     {kind === 'memory' && !accounts && <p className="net sample" role="status"><span>Sample data. Nothing you do here is saved.</span> <button type="button" onClick={() => { session.set('lifeos.sample', null); location.reload() }}>Leave</button></p>}
-    <main id="main" ref={main} tabIndex={-1} className={`p-${page}`}><Boundary key={place}><Suspense fallback={<div className="page"><Loading /></div>}><Arrive page={page}>{view}</Arrive></Suspense></Boundary></main>
+    <main id="main" ref={main} tabIndex={-1} className={`p-${page}`}><Boundary key={place}>{view}</Boundary></main>
     {sheet && ready && <TaskSheet />}
     <FocusBar />
     {find && <Find entries={entries} start={find.start} onClose={() => setFind(null)} />}

@@ -4,10 +4,10 @@ import type { CalItem } from './calendar'
 import { addDays, diffDays, formatDate, formatTime, isISODate, localDate, localMinutes, makeDate, parseClock, weekday, zoned } from './dates'
 import { DEFAULTS } from './defaults'
 import { stableId } from './ids'
-import { dayOf, plain } from './syllabus'
+import { dayOf } from './days'
 import { dueDay, isOpen } from './tasks'
 import type { ISODate, ISOTime, SourceItem, SourceName, SourceState, SourceStatus, Subject, Task } from './types'
-import { cut } from './words'
+import { cut, plain } from './words'
 
 export const SOURCE: Record<SourceName, string> = { google_calendar: 'Google Calendar', google_classroom: 'Google Classroom', classroom_list: 'Classroom list' }
 /** Days ahead that are read and kept. One more than the briefing looks at, so nothing drops in at midnight. */

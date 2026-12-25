@@ -63,7 +63,7 @@
 
 /* ---- calendar: the views, the month, the list of days */
 .views { display: flex; flex-wrap: wrap; gap: 0 4px; margin: 14px 0 0 -10px } .views button { min-height: 40px; padding: 0 10px; color: var(--ink-2); border-radius: var(--round) } .views [aria-pressed=true] { color: var(--ink); font-weight: 600 }
-.text.new { margin: 2px 0 0; padding: 10px 0 } .side > .late { margin-top: 10px; font-size: .9375rem } .side > .note { margin-top: 14px } .page[role=alert] .do { margin-top: 28px } .page > .note { margin-top: 18px }
+.text.new { margin: 2px 0 0; padding: 10px 0 } .side > .late { margin-top: 10px; font-size: .9375rem } .side > .note { margin-top: 14px } .page[role=alert] .do { margin-top: 28px } .p-tasks .page[role=alert] { display: flex } .page > .note { margin-top: 18px }
 .week .hours .at { right: 2px; padding: 3px 7px; background: var(--ink); color: var(--ground); font-weight: 600; border-radius: 3px 0 0 3px }
 .week.one .col h2 { font-size: 1.125rem } .week.one .slat b { font-size: 1.0625rem; line-height: 1.35 } .week.one .slat span { display: block } .week.one .slat span > i { padding: 0 }
 .slat.loose > * { box-shadow: inset 0 0 0 1.5px var(--ink-2) }

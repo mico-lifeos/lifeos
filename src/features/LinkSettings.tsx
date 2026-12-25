@@ -11,7 +11,8 @@ import { usePlatform } from '../platform'
 import { Card, Field, Segmented, ask } from '../ui/ui'
 
 const readAll = async (b: Backend) => Object.fromEntries(await Promise.all(TABLE_ORDER.map(async t => [t, await b.list(t)]))) as Rows
-const size = (a: Rows) => Object.entries(a).reduce((n, [t, rows]) => n + (t === 'user_settings' ? 0 : rows!.length), 0)
+/** A briefing is a report about your records and not one of them: it comes along, but it is not counted. */
+const size = (a: Rows) => Object.entries(a).reduce((n, [t, rows]) => n + (t === 'user_settings' || t === 'briefings' ? 0 : rows!.length), 0)
 const id = (d: Difference) => `${d.table}/${d.key}`
 type Side = 'here' | 'there'
 interface Found { here: number; there: number; add: number; damaged: number; plan: ImportPlan; rows: Rows; remote: Backend; differ: Difference[] }
@@ -28,7 +29,7 @@ export function LinkSettings() {
   if (!link || (backend.kind !== 'claude' && backend.kind !== 'linked')) return null
   const run = async (label: string, f: () => Promise<void>) => { setBusy(label); setError(''); try { await f() } catch (e) { setError(e instanceof Error ? e.message : 'That did not work. Nothing was switched.') } setBusy('') }
   const checked = async () => { const c = code.trim(); await link.call('app_check', { code: c }); return c }
-  const only = (plan: ImportPlan) => plan.summary.reduce((n, s) => n + s.valid, 0)
+  const only = (plan: ImportPlan) => plan.summary.reduce((n, s) => n + (s.table === 'briefings' ? 0 : s.valid), 0)
 
   const compare = () => run('Comparing…', async () => {
     const remote = linkedBackend(link.call, await checked(), backend)

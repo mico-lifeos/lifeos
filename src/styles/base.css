@@ -117,7 +117,7 @@ input[type=file] { max-width: 100% } input[type=file]::file-selector-button { fo
 .group-title { display: flex; justify-content: space-between; gap: 12px; margin: 22px 0 6px; font-size: 1.0625rem; font-weight: 600 }
 .rows li { display: flex; align-items: center; gap: 4px 14px; justify-content: space-between; padding: var(--row) 0; border-top: 1px solid var(--line); min-width: 0 } .rows li > :first-child { min-width: 0; flex: 1 }
 .state { display: grid; justify-items: start; gap: 14px; padding: 20px 0; max-width: 56ch } .state.compact { padding: 8px 0; gap: 8px } .state p { color: var(--ink-2) }
-.spinner { width: 16px; height: 16px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: turn 1s linear infinite } .state:has(.spinner) { display: flex; align-items: center }
+.spinner { width: 16px; height: 16px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: turn 1s linear infinite } .state:has(.spinner) { display: flex; align-items: center } .waits .state { animation: rise .2s .25s both }
 @keyframes turn { to { transform: rotate(1turn) } }
 details > summary { cursor: pointer; padding: 10px 0; width: fit-content; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent) }
 .how { font-size: .9375rem } .how p { color: var(--ink-2); max-width: 62ch }

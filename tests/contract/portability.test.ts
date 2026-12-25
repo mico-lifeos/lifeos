@@ -1,7 +1,7 @@
 // Moving records between surfaces: nothing is lost without a word, and nothing is deleted before the new rows are known to fit.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { docBackend, type Doc, type DocStore } from '../../src/data/docBackend'
-import { applyImport, backupMessage, differences, exportAll, orphans, planImport, type Rows } from '../../src/data/portability'
+import { applyImport, backupMessage, differences, exportAll, orphans, planImport, rowProblem, type Rows } from '../../src/data/portability'
 import { supabaseBackend } from '../../src/data/supabaseBackend'
 import { DEFAULTS } from '../../src/domain/defaults'
 import type { TableName } from '../../src/domain/types'
@@ -42,6 +42,17 @@ describe('comparing two sides', () => {
     const here: Rows = { tasks: [task(1, { due_at: '2026-12-25T01:00:00.000Z', recurrence: { freq: 'weekly', interval: 1 } }), task(2, { title: 'Edited here', due_date: '2026-12-26' }), task(3)], user_settings: [{ ...DEFAULTS.user_settings, user_id: 'owner', default_estimate: 60 }] }
     const there: Rows = { tasks: [task(1, { due_at: '2026-12-25T01:00:00+00:00', recurrence: { interval: 1, freq: 'weekly', until: null }, updated_at: '2026-12-22T00:00:00Z' }), task(2, { title: 'Older' })], user_settings: [{ ...DEFAULTS.user_settings, user_id: id(7) }] }
     expect(differences(here, there).map(d => [d.table, d.key, d.fields])).toEqual([['user_settings', id(7), ['default_estimate']], ['tasks', id(2), ['title', 'due_date']]])
+  })
+  it('asks about what you decided, not about what LifeOS made or read by itself', () => {
+    const at = (h: number) => `2026-12-23T0${h}:00:00.000Z`
+    const base: Partial<Record<TableName, object>> = { briefings: { day: '2026-12-23', state: 'ready', made_by: 'open', tried_at: at(1), made_at: at(1), content: { v: 1 } }, source_state: { source: 'google_calendar', account: 'Claude' },
+      source_items: { source: 'google_calendar', account: 'Claude', container_id: 'c', external_id: 'e', kind: 'event', title: 'Quiz', status: 'confirmed', seen_at: at(1), start_date: '2026-12-24', end_date: '2026-12-24' } }
+    const both = (t: TableName, x: object, y: object) => { const row = (r: object) => ({ ...DEFAULTS[t], ...base[t], id: id(1), created_at: at(0), updated_at: at(0), ...r }); expect(rowProblem(t, row(x))).toBeNull(); return differences({ [t]: [row(x)] }, { [t]: [row(y)] }).map(d => d.fields) }
+    expect(both('briefings', { made_at: at(1), tries: 1 }, { made_at: at(2), tries: 3 })).toEqual([])
+    expect(both('source_state', { ok_at: at(1), cursors: { a: '1' } }, { ok_at: at(2), cursors: {} })).toEqual([])
+    expect(both('source_state', { enabled: true }, { enabled: false })).toEqual([['enabled']])
+    expect(both('source_items', { seen_at: at(1), title: 'Quiz' }, { seen_at: at(2), title: 'Quiz 3' })).toEqual([])
+    expect(both('source_items', { hidden: true, task_id: id(4) }, { hidden: false, task_id: null })).toEqual([['hidden', 'task_id']])
   })
 })
 

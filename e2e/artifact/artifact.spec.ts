@@ -143,7 +143,7 @@ test('Stop means stop: nothing is saved without asking after it', async ({ page 
   await expect(f.getByText('Working on it')).toBeVisible()
   await f.getByRole('button', { name: 'Stop' }).click()
   await expect(f.locator('.offers .is-open', { hasText: 'Staged before Stop' })).toBeVisible()
-  await f.getByLabel('Ask Claude').fill('again') // an answer that comes through whole is saved, as allowed
+  await f.getByRole('textbox', { name: 'Ask Claude' }).fill('again') // an answer that comes through whole is saved, as allowed
   await page.keyboard.press('Enter')
   await expect(f.locator('.offers .is-done', { hasText: 'Whole answer' })).toBeVisible()
   expect(Object.entries(await db(f)).filter(([k]) => k.startsWith('tasks/')).map(([, r]) => r.title)).toEqual(['Whole answer'])
@@ -156,7 +156,7 @@ test('a suggestion is checked against the records as they are when it is approve
   await g.evaluate(() => { location.hash = '#/claude' })
   await g.getByRole('button', { name: 'What am I likely to miss?' }).click()
   await expect(g.getByRole('button', { name: 'Do it' })).toBeVisible()
-  await f.getByRole('checkbox', { name: /Draw plates/ }).first().click() // finished on the other device meanwhile
+  await f.getByRole('region', { name: 'Next' }).getByRole('button', { name: 'Done' }).click() // finished on the other device meanwhile
   await expect.poll(async () => (await db(g))[`tasks/${id}`].status).toBe('completed')
   await p2.waitForTimeout(200)
   await g.getByRole('button', { name: 'Do it' }).click()
@@ -189,12 +189,12 @@ test('Claude refusing, failing or being declined leaves everything else working'
   await f.evaluate(() => { location.hash = '#/claude' })
   await f.getByRole('button', { name: 'What am I likely to miss?' }).click()
   await expect(f.getByRole('status').filter({ hasText: 'Everything else keeps working' })).toBeVisible()
-  await f.getByLabel('Ask Claude').fill('again')
+  await f.getByRole('textbox', { name: 'Ask Claude' }).fill('again')
   await page.keyboard.press('Enter')
   await expect(f.getByRole('status').filter({ hasText: 'usage limit' })).toBeVisible()
 })
 
-test('Google Calendar: off by default, read-only, shown as text, counted as busy, never an event of yours', async ({ page }) => {
+test('Google Calendar: off by default, read-only, shown as text, counted as busy, never an event of yours', async ({ page, isMobile }) => {
   const f = await open(page)
   await f.locator('#main h1').waitFor()
   expect(await f.evaluate(() => (window as any).__fake.calls)).toEqual([])
@@ -203,7 +203,7 @@ test('Google Calendar: off by default, read-only, shown as text, counted as busy
   await f.getByLabel('Personal (test)').click()
   await expect(f.getByLabel('Personal (test)')).toBeChecked()
   await f.evaluate(() => { location.hash = '#/today' })
-  const day = f.getByRole('region', { name: 'Today from 8 AM to 10 PM' })
+  const day = isMobile ? f.locator('#main') : f.getByRole('region', { name: 'Today from 8 AM to 10 PM' })
   await expect(day).toContainText('<img src=x onerror=alert(1)> Dentist') // literal text, not markup
   await expect(f.getByText('Cancelled thing')).toHaveCount(0)
   await expect(f.locator('#main h1')).toContainText('Dentist') // counted as busy time

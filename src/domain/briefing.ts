@@ -4,11 +4,10 @@ import type { Line } from './ask'
 import { nameOf } from './calendar'
 import { addDays, clock, clockRange, diffDays, formatTime, localMinutes, long, minutesLabel, zoned } from './dates'
 import { SOURCE, STATUS, alike, changeSaid, dated, daysOf, drift, freshness, isDone, present, standIns, visible, type Health, type Shown } from './sources'
-import { plain } from './syllabus'
 import { isOpen } from './tasks'
 import type { BriefSettings, Briefing, ISODate, ISOTime, SourceItem, SourceState } from './types'
 import { lower, type TaskView, type View } from './view'
-import { cut, many, words } from './words'
+import { cut, many, plain, words } from './words'
 
 const HOUR = 3_600_000, DAY = 24 * HOUR
 /** A run that has not finished after three minutes has crashed; a failed one waits 5, 10, 20, 40, then 60 minutes; five runs a day at most. */

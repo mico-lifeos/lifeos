@@ -54,7 +54,8 @@ export function useBriefing(v: View, external: External, ready: boolean): Brief 
     }
   }, [backend, qc])
 
-  const due = ready && loaded && !error && external.settled && !making && briefDue(settings, today, v.now, v.tz) && !(loose && +v.now - loose.at < RETRY)
+  // Nothing is written by itself into a LifeOS that is still empty: there is nothing to report either.
+  const due = ready && loaded && !error && external.settled && !making && v.moment().kind !== 'empty' && briefDue(settings, today, v.now, v.tz) && !(loose && +v.now - loose.at < RETRY)
   useEffect(() => { if (due) void make('open') }, [due, make])
   return useMemo(() => ({ rows, today, loose: loose && loose.content.day === v.D0 ? loose.content : null, making, make: () => make('you') }), [rows, today, loose, v.D0, making, make])
 }

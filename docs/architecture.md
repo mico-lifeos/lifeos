@@ -44,7 +44,7 @@ The website has no application server. All authorization lives in Postgres row-l
 browser code is untrusted by design: a modified client can do nothing the policies do not allow.
 
 Routing uses the URL hash (`#/tasks`) so GitHub Pages can serve every route from one `index.html`.
-Pages other than Now and All work are loaded on demand, and fetched a few seconds after the first page is idle, so they open at
+Pages other than Today and Tasks are loaded on demand, and fetched a few seconds after the first page is idle, so they open at
 once, work offline and survive a release. A page that cannot be fetched says so and offers a reload.
 
 ## Data model
@@ -107,10 +107,10 @@ Everything here is ordinary arithmetic (`src/domain`), with no model involved.
   it recognised is shown before saving and can be turned back into text. Unrecognised words always stay in the title.
 - **Capacity** (`plan.ts`): planning hours minus merged commitments and planned blocks. Work without an estimate uses the
   default length and is labelled as an assumption.
-- **Suggested times** (`plan.ts`, drawn on the road by `road.ts`) place today's unscheduled work in the earliest gap that fits, most pressing first, never over a commitment
+- **Suggested times** (`plan.ts`) place today's unscheduled work in the earliest gap that fits, most pressing first, never over a commitment
   and never after a timed deadline. A task due at a set time later today goes first only when it would otherwise be late or cut short.
   Work already planned for a later day is left alone. It only proposes; accepting is one step and undoing is one step.
-- **The headline** (`brief.ts`) is chosen from the same facts the page shows: what is running, what comes next and whether the first task fits before it.
+- **The headline** (`moment()` in `view.ts`) is chosen from the same facts the page shows: what is running, what comes next and whether the first task fits before it.
 - **Load** (`level.ts`): a task counts on the day you chose for it, else on its deadline. A day can take its full day of work (Settings), or
   the free time that classes leave if that is less. **Level the load** moves whole tasks, latest deadline first, to the nearest day with
   room, never past a deadline, never into the past and never a task that already has a time. It changes the day you work on something (`focus_date`), not the deadline.

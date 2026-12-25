@@ -1,5 +1,6 @@
 // Text stands on a drawn, moving wall, so its contrast is measured on the pixels that are really behind it, at three times of the day.
 // 4.5 to 1, or 3 to 1 for large text (WCAG 2.2, 1.4.3).
+import { writeFile } from 'node:fs/promises'
 import type { Page } from '@playwright/test'
 import { expect, go, signIn, test } from './fixtures'
 
@@ -20,8 +21,10 @@ async function weak(page: Page) {
       if (s.visibility !== 'visible' || !el.checkVisibility({ opacityProperty: true })) continue
       let alpha = 1; for (let e: Element | null = el; e; e = e.parentElement) alpha *= Number(getComputedStyle(e).opacity)
       const range = document.createRange(); range.selectNodeContents(n)
+      const clips: DOMRect[] = []; for (let e: Element | null = el; e; e = e.parentElement) if (getComputedStyle(e).overflow !== 'visible') clips.push(e.getBoundingClientRect())
       for (const r of range.getClientRects()) {
         const [x, y, w, h] = [r.left, r.top, r.width, r.height].map(Math.round)
+        if (clips.some(c => y + 2 < c.top || y + h - 2 > c.bottom)) continue // a line that is cut off is not read
         if (w < 3 || h < 6 || x < 0 || y < 0 || x + w > innerWidth || y + h > innerHeight) continue
         const top = document.elementFromPoint(x + w / 2, y + h / 2)
         if (!top || !(top.contains(el) || el.contains(top))) continue // something lies over it
@@ -31,8 +34,8 @@ async function weak(page: Page) {
     const hide = new CSSStyleSheet(); hide.replaceSync('*{color:transparent!important;text-decoration-color:transparent!important;caret-color:transparent!important;transition:none!important}'); document.adoptedStyleSheets.push(hide)
     return out
   })
-  const shot = (await page.screenshot({ scale: 'css' })).toString('base64')
-  return page.evaluate(async ({ runs, shot }) => {
+  const seen = await page.screenshot({ scale: 'css' }), shot = seen.toString('base64')
+  return { seen, ...await page.evaluate(async ({ runs, shot }) => {
     document.adoptedStyleSheets = document.adoptedStyleSheets.slice(0, -2)
     const img = new Image(); img.src = `data:image/png;base64,${shot}`; await img.decode()
     const c = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height }).getContext('2d', { willReadFrequently: true })!; c.drawImage(img, 0, 0)
@@ -51,7 +54,7 @@ async function weak(page: Page) {
       if (at < t.need) bad.push(`“${t.text}” ${at.toFixed(2)} of ${t.need}`)
     }
     return { bad, count: runs.length, least }
-  }, { runs, shot })
+  }, { runs, shot }) }
 }
 
 for (const theme of THEMES) for (const [when, time] of Object.entries(TIMES)) test(`text is readable on the light: ${theme}, ${when}`, async ({ app: page, browserName }) => {
@@ -65,7 +68,8 @@ for (const theme of THEMES) for (const [when, time] of Object.entries(TIMES)) te
     await go(page, r)
     await page.clock.runFor(1500) // the page slides in and the wall is drawn for it
     await page.waitForTimeout(500)
-    const { bad, count, least: l } = await weak(page)
+    const { bad, count, least: l, seen } = await weak(page)
+    if (bad.length) await writeFile(test.info().outputPath(`${r.replace(/\W+/g, '-')}.png`), seen) // what was measured, without the words
     expect(count, `${r} shows text`).toBeGreaterThan(3)
     least = Math.min(least, l)
     found.push(...bad.map(b => `${r} ${b}`))
