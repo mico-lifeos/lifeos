@@ -27,7 +27,7 @@ export default defineConfig({
     { name: 'iphone', use: { ...devices['iPhone 15'] } },
   ],
   webServer: {
-    command: 'npx vite build --mode e2e --outDir dist-e2e && npx vite preview --outDir dist-e2e --port 4176 --strictPort',
+    command: 'npx vite build --mode e2e --outDir dist-e2e && npx vite preview --mode e2e --outDir dist-e2e --port 4176 --strictPort',
     url: 'http://localhost:4176/lifeos/',
     reuseExistingServer: false,
     timeout: 120_000,
