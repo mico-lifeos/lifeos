@@ -155,7 +155,8 @@ function Data() {
     } finally { setBusy(false); qc.invalidateQueries() }
   }
 
-  const differ = plan?.differ ?? [], valid = plan ? plan.summary.reduce((s, r) => s + r.valid, 0) + (newer === 'file' ? differ.length : 0) : 0
+  const sum = (k: 'valid' | 'existing' | 'invalid') => plan?.summary.reduce((s, r) => s + r[k], 0) ?? 0, fresh = sum('valid'), out = sum('invalid') ? `, ${sum('invalid')} left out` : ''
+  const differ = plan?.differ ?? [], valid = fresh + (newer === 'file' ? differ.length : 0)
   return (
     <section id="data">
       <h2><b>One file</b> holds everything you keep here.</h2>
@@ -172,15 +173,17 @@ function Data() {
           {busy ? 'Importing…' : mode === 'replace' ? `Replace with ${many(valid, 'record')}` : `Import ${many(valid, 'record')}`}</button>
       </>}>
         {plan && <>
-          {plan.summary.length > 0 && <div className="table-wrap"><table className="data">
-            <thead><tr><th>Section</th><th className="num wide-only">In the file</th><th className="num">To import</th><th className="num">Already here</th><th className="num">Left out</th></tr></thead>
-            <tbody>{plan.summary.map(r => <tr key={r.table}><td>{sectionName(r.table)}</td><td className="num wide-only">{r.total}</td><td className="num">{r.valid}</td><td className="num">{r.existing}</td><td className="num">{r.invalid}</td></tr>)}</tbody>
-          </table></div>}
+          {plan.summary.length > 0 && <p className="lead">{mode === 'replace' ? `${many(fresh, 'record')} will come back${out}.`
+            : `${fresh ? `${many(fresh, 'record')} ${fresh === 1 ? 'is' : 'are'} new` : 'Nothing in this file is new'}. ${sum('existing')} already here${out}.`}</p>}
           {differ.length > 0 && <div className="note" style={{ display: 'grid', gap: 8 }}>
             <p><strong>{differ.length} record{differ.length === 1 ? '' : 's'} already here say{differ.length === 1 ? 's' : ''} something else in the file:</strong> {differ.slice(0, 5).map(d => `“${d.title.slice(0, 60)}” (${d.fields.slice(0, 3).map(f => f.replaceAll('_', ' ')).join(', ')})`).join('; ')}{differ.length > 5 && ` and ${differ.length - 5} more`}.</p>
             <Segmented label="Which version to keep" value={newer} onChange={setNewer} options={[['here', 'Keep what is here'], ['file', 'Use the file’s version']]} /></div>}
           {plan.errors.length > 0 && <div className="note warn" role="status">{plan.summary.length > 0 && <strong>Not everything can come back</strong>}<ul style={{ listStyle: 'disc', paddingLeft: 18 }}>{plan.errors.map((e, i) => <li key={i}>{e}</li>)}</ul></div>}
           {mode === 'replace' && <p className="form-error">Replace deletes every current record before restoring. You will be asked to type REPLACE, and a backup of the current data downloads first.</p>}
+          {plan.summary.length > 0 && <div className="table-wrap"><table className="data">
+            <thead><tr><th>Section</th><th className="num wide-only">In the file</th><th className="num">To import</th><th className="num">Already here</th><th className="num">Left out</th></tr></thead>
+            <tbody>{plan.summary.map(r => <tr key={r.table}><td>{sectionName(r.table)}</td><td className="num wide-only">{r.total}</td><td className="num">{r.valid}</td><td className="num">{r.existing}</td><td className="num">{r.invalid}</td></tr>)}</tbody>
+          </table></div>}
         </>}
       </Dialog>
     </section>

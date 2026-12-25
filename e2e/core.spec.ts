@@ -426,8 +426,8 @@ test.describe('when something breaks', () => {
 
   test('when not even the frame can be drawn, the backup can still be saved', async ({ app: page }) => {
     await signIn(page)
-    await page.evaluate(() => { Object.defineProperty(Intl.DateTimeFormat.prototype, 'format', { get() { throw new Error('simulated') } }); location.hash = '#/calendar' })
-    await expect(page.getByRole('heading', { name: 'LifeOS could not be shown.' })).toBeVisible({ timeout: 40_000 })
+    await page.evaluate(() => { Object.defineProperty(Intl.DateTimeFormat.prototype, 'format', { get() { throw new Error('simulated') } }); document.dispatchEvent(new Event('visibilitychange')) }) // the clock ticks at once, and the header writes the date
+    await expect(page.getByRole('heading', { name: 'LifeOS could not be shown.' })).toBeVisible()
     const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save a full backup' }).click()])
     expect(file.suggestedFilename()).toMatch(/^lifeos-export-.*\.json$/)
   })
