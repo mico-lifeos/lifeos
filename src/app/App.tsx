@@ -69,6 +69,7 @@ function Shell() {
     { kind: 'page', id: '/tasks?view=inbox', title: 'Inbox', words: 'go to open sort', run: () => navigate('/tasks?view=inbox') },
     ...v.projects.map(p => ({ kind: 'page' as const, id: `/tasks?view=project&id=${p.id}`, title: `Project: ${p.name}`, words: 'project open', run: () => navigate(`/tasks?view=project&id=${p.id}`) })),
     { kind: 'command', id: 'plan', title: 'Plan my day', words: 'fit free time suggest', run: () => navigate('/today?plan=1') },
+    { kind: 'command', id: 'brief', title: 'Today’s briefing', words: 'morning brief summary news', run: () => navigate('/today?brief=1') },
     { kind: 'command', id: 'task', title: 'New task, all fields', words: 'add create', run: () => openTask() },
     { kind: 'command', id: 'event', title: 'New event, all fields', words: 'add create calendar', run: () => openEvent() },
     { kind: 'command', id: 'subject', title: 'Add a subject', words: 'new course class syllabus', run: () => navigate('/study?add=subject') },

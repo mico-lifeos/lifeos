@@ -4,7 +4,7 @@ import { captureRows, describeCapture, parseCapture, type CaptureContext } from 
 import { busySlots, dayLoad, nextAction, planDay, windowFor } from './plan'
 import { moveCard, resolveLayout } from './layout'
 import { search } from './search'
-import { toItems } from '../claude/runtime'
+import { calItem, eventSeen } from './sources'
 import { estimateAccuracy, habitAdherence, onTime, workload } from './insights'
 import { expected } from './habits'
 import { clashes, parseDays, parseSchedule, parseTimes } from './schedule'
@@ -15,6 +15,8 @@ import { itemsInRange } from './calendar'
 import { DEFAULTS } from './defaults'
 import { brief, tools } from '../features/claude'
 import type { CalendarEvent, Habit, Task, UserSettings } from './types'
+/** Events as Google Calendar sends them, as LifeOS shows them. */
+const toItems = (events: unknown[], tz: string) => events.flatMap(e => { const s = eventSeen(e, { source: 'google_calendar', account: 'Claude', id: 'primary', name: 'Personal' }, tz); return (s && s.status !== 'cancelled' && calItem(s as never, tz)) || [] })
 
 const tz = 'Asia/Manila', now = new Date('2026-12-23T02:00:00Z'), d0 = '2026-12-23'
 const ctx: CaptureContext = { tz, now, categories: [], subjects: [{ id: 's1', code: 'CE 411', name: 'Structural Theory', archived: false }], projects: [{ id: 'p1', name: 'Truss bridge model', status: 'active' }] }

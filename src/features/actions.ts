@@ -11,8 +11,9 @@ import type { Move } from '../domain/level'
 import type { Proposal } from '../domain/plan'
 import { nextTaskOccurrence } from '../domain/recurrence'
 import { DEFAULT_LADDER, review } from '../domain/study'
-import { isOpen, isOverdue } from '../domain/tasks'
-import type { AcademicRequirement, Assessment, Habit, HabitLog, ISODate, InboxItem, StudyTopic, Subject, Tables, Task } from '../domain/types'
+import { SOURCE, type Shown } from '../domain/sources'
+import { isOpen, isOverdue, safeUrl } from '../domain/tasks'
+import type { AcademicRequirement, Assessment, Habit, HabitLog, ISODate, InboxItem, SourceItem, StudyTopic, Subject, Tables, Task } from '../domain/types'
 import { lower } from '../domain/view'
 import { arrive, swing } from '../app/motion'
 import { toast } from '../ui/toast'
@@ -44,6 +45,12 @@ export function useTaskActions() {
       return true
     }
 
+    /** Keeps what the owner decided about something from outside. One that a page only showed, from a far week, is kept from now on. */
+    async function note(i: SourceItem, patch: Partial<SourceItem>, force = false) {
+      if (qc.getQueryData<SourceItem[]>(['table', 'source_items'])?.some(x => x.id === i.id)) return !!(await write.update('source_items', i.id, patch, { force }))
+      const { user_id: _u, created_at: _c, updated_at: _t, subject: _s, ...row } = i as Shown
+      return !!(await write.insert('source_items', [{ ...row, ...patch }]))
+    }
     const reopen = (t: Task) => write.update('tasks', t.id, { status: 'todo', completed_at: null })
 
     async function complete(t: Task) {
@@ -164,6 +171,24 @@ export function useTaskActions() {
         await write.update('inbox_items', i.id, { processed_at: new Date().toISOString(), outcome: 'task' })
         toast({ message: 'Moved from Inbox to Tasks', action: undo(async () => { await write.update('inbox_items', i.id, { processed_at: null, outcome: null }, { force: true }); await write.remove('tasks', [id]) }) })
         return id
+      },
+      /** Coursework becomes a task and stays linked to it. */
+      async adopt(i: Shown) {
+        const id = crypto.randomUUID(), url = safeUrl(i.url)
+        if (!(await write.insert('tasks', [{ id, kind: 'requirement', title: i.title.slice(0, 300), subject_id: i.subject, due_at: i.due_at, due_date: i.due_at ? null : i.due_date, links: url ? [{ label: SOURCE[i.source], url }] : [] }]))) return null
+        await write.insert('academic_requirements', [{ task_id: id, requirement_type: 'assignment' }])
+        await note(i, { task_id: id }, true)
+        toast({ message: `${quoted(i.title)} is in your tasks`, action: undo(async () => { await note(i, { task_id: i.task_id }, true); await write.remove('tasks', [id]) }) })
+        return id
+      },
+      /** Says which task stands for a piece of coursework, or that none does. */
+      async link(i: Shown, t: Task | null) {
+        if (!(await note(i, { task_id: t?.id ?? null }))) return false
+        toast({ message: t ? `Linked to ${quoted(t.title)}` : `${quoted(i.title)} is no longer linked`, action: undo(() => note(i, { task_id: i.task_id }, true)) })
+        return true
+      },
+      async hide(i: Shown | SourceItem, hidden: boolean) {
+        if (await note(i, { hidden })) toast({ message: `${quoted(i.title)} ${hidden ? 'is hidden' : 'shows again'}`, action: undo(() => note(i, { hidden: !hidden }, true)) })
       },
     }
   }, [write, backend, qc, tz, default_estimate, review_ladder])

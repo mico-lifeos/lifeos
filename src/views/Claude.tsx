@@ -1,13 +1,13 @@
 // Ask Claude about your own plans (Claude artifact only). Answers use facts computed by LifeOS; changes are suggestions until you approve them.
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { href, setQuery, useRoute } from '../app/router'
+import { useReach, useWorld } from '../app/world'
 import { useSettings, useTables } from '../data/store'
 import { ACTION_LABEL, checkActions, mayApply, type Checked } from '../domain/assistant'
 import { addDays, today } from '../domain/dates'
 import { useApply } from '../features/apply'
 import { Changes } from '../features/Changes'
 import { BLOCK_RULE, RULES, brief, problem, splitBlock, tools, type Facts } from '../features/claude'
-import { useExternal } from '../features/External'
 import { usePlatform } from '../platform'
 import { ErrorState, Loading } from '../ui/ui'
 
@@ -22,8 +22,8 @@ export default function Claude() {
   const { data, ready, error, refetch } = useTables('tasks', 'events', 'projects', 'subjects', 'milestones', 'goals', 'study_topics', 'academic_requirements')
   const settings = useSettings()
   const d0 = today(settings.timezone)
-  const calendarTo = addDays(d0, 21)
-  const external = useExternal(d0, calendarTo)
+  const { external } = useWorld()
+  useReach(d0, addDays(d0, 21))
   const latest = useRef(external)
   latest.current = external
   const { apply, context, settings: settingsNow } = useApply()
@@ -53,7 +53,7 @@ export default function Claude() {
     turns = [...turns, { role: 'user', text: q, suggestions: [], rejected: [] }]
     setLive('')
     const answer: Turn = { role: 'assistant', text: '', suggestions: [], rejected: [] }
-    const facts: Facts = { data, settings, now: new Date(), external: external.items, externalTo: !external.on ? null : external.at === null ? '' : calendarTo }
+    const facts: Facts = { data, settings, now: new Date(), external: external.items, externalTo: external.to }
     const ctx = context(external.items)
     const stage = (c: { ok: Checked[]; rejected: string[] }) => { answer.suggestions.push(...c.ok.map(x => ({ ...x, id: ++seq, state: 'open' as const }))); answer.rejected.push(...c.rejected) }
     const { signal } = (ctl.current = new AbortController())

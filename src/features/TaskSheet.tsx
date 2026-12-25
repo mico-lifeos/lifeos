@@ -16,6 +16,7 @@ import { useTaskActions } from './actions'
 import { DraftNote } from './DraftNote'
 import { closePanel, editTask, panelOpener, usePanel } from './editors'
 import { useFocus } from './Focus'
+import { OutsidePart } from './Outside'
 import { keepText, keptText, useDraft } from './useDraft'
 import { Pipeline } from './Pipeline'
 
@@ -108,6 +109,7 @@ function Body({ t }: { t: TaskView }) {
     </Part>}
     <Part title="Notes"><Text label="Notes" id={`task:${t.id}:notes`} area value={raw.notes ?? ''} max={20000} onSave={x => save({ notes: x || null })} /></Part>
     {links.length > 0 && <ul className="links">{links.map((l, i) => <li key={i}><a className="text" href={l.to!} target="_blank" rel="noopener noreferrer">{l.label || new URL(l.to!).hostname}</a></li>)}</ul>}
+    <OutsidePart t={t} />
     <div className="pair">
       <DueFields t={raw} tz={tz} onSave={save} />
       <label className="field"><span>Priority</span><select className="select" value={raw.priority} onChange={e => void write.update('tasks', raw.id, { priority: Number(e.target.value) as Priority })}>{([0, 1, 2, 3, 4] as Priority[]).map(p => <option key={p} value={p}>{p ? PRIORITY_LABEL[p] : 'None'}</option>)}</select></label>

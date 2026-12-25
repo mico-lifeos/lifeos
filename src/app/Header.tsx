@@ -29,7 +29,7 @@ function useOptions(page: PageId): Item[][] {
     const q = route.query, more: Item[] = [['Notes', '/notes'], ['Money', '/money'], ...(ask ? [['Ask Claude', '/claude']] : [])].map(([name, to]) => ({ name, to }))
     if (page === 'today') return [
       [{ name: 'Plan my day', run: () => setQuery({ plan: '1' }) }, { name: 'Move what is left to tomorrow', run: () => { const left = v.day().loose; if (left.length) void actions.moveMany(left.map(t => t.raw), addDays(v.D0, 1)); else toast({ message: 'Nothing is left for today.' }) } }],
-      [{ name: 'Look at tomorrow', to: `/calendar?view=day&on=${addDays(v.D0, 1)}` }, { name: 'Even out two weeks', to: '/review?even=1' }, { name: 'Arrange this page', run: () => setQuery({ arrange: '1' }) }], more]
+      [{ name: 'Today’s briefing', run: () => setQuery({ brief: '1' }, true) }, { name: 'Look at tomorrow', to: `/calendar?view=day&on=${addDays(v.D0, 1)}` }, { name: 'Even out two weeks', to: '/review?even=1' }, { name: 'Arrange this page', run: () => setQuery({ arrange: '1' }) }], more]
     if (page === 'tasks') {
       const view = q.get('view') ?? 'open', id = q.get('id'), c = v.counts(), scope = (name: string, key: string, count?: number): Item => ({ name, count, to: key === 'open' ? '/tasks' : `/tasks?view=${key}`, on: view === key })
       return [[scope('Open', 'open', c.open), scope('Today', 'today', c.today), scope('Waiting', 'waiting', c.waiting), scope('Inbox', 'inbox', v.inbox().length), scope('Done', 'done'), scope('Archived', 'archived')],

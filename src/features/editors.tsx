@@ -10,7 +10,7 @@ import { PRIORITY_LABEL, STATUS_LABEL } from '../domain/types'
 import { Dialog, Field, Segmented, TimeField, ask, confirmDiscard } from '../ui/ui'
 import { toast } from '../ui/toast'
 import { useTaskActions } from './actions'
-import { ExternalDialog } from './External'
+import { OutsideDialog } from './Outside'
 import { useFocus } from './Focus'
 import { RecurrencePicker } from './RecurrencePicker'
 
@@ -43,7 +43,7 @@ export function openItem(i: CalItem) { if (i.source === 'external') openExternal
 export function EditorHost() {
   const o = useSyncExternalStore(cb => { subs.add(cb); return () => subs.delete(cb) }, () => current)
   if (!o) return null
-  if (o.type === 'external') return <ExternalDialog item={o.item} onClose={() => set(null)} />
+  if (o.type === 'external') return <OutsideDialog item={o.item} onClose={() => set(null)} />
   return o.type === 'task'
     ? <TaskEditor key={o.id ?? 'new-task'} id={o.id} defaults={o.defaults} onClose={() => set(null)} />
     : <EventEditor key={(o.id ?? 'new-event') + (o.occurrence ?? '')} id={o.id} defaults={o.defaults} occurrence={o.occurrence} onClose={() => set(null)} />

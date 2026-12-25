@@ -9,6 +9,7 @@ import { frame, lower, type DayView, type TaskView } from '../domain/view'
 import { many, words } from '../domain/words'
 import { Gap, Slat, css, every, plain, useTall } from '../features/Day'
 import { openEvent, openItem, openTask } from '../features/editors'
+import { Trouble } from '../features/Outside'
 import { swatch } from '../features/TaskRow'
 import { PHONE, useMedia } from '../ui/useMedia'
 import { usePop } from '../ui/usePop'
@@ -38,7 +39,8 @@ export default function Calendar() {
     <div className="views" role="group" aria-label="Calendar view">{VIEWS.filter(k => !phone || k !== 'day').map(k => <button key={k} type="button" aria-pressed={k === view || (phone && columns && k === 'week')} onClick={() => setQuery({ view: k })}>{NAME[k]}</button>)}</div>
     <button type="button" className="text new" onClick={() => openEvent(undefined, on === D0 ? undefined : { start_at: v.at(on, 540), end_at: v.at(on, 600) })}>New event</button>
     {clash > 0 && <p className="late">{many(clash, 'item')} here overlap{clash === 1 ? 's' : ''} another.</p>}
-    {external.error && <p className="note warn" role="status">{external.error}</p>}
+    <Trouble />
+    {external.to && !external.trouble && from > D0 && to > external.to && <p className="hint">Outside calendars are read up to {formatDate(external.to)}.</p>}
   </>
   if (view === 'agenda') return <div className="page wide two"><div className="aside">{side}</div><Agenda from={from} to={to} /></div>
   if (view === 'month') return <><div className="page side">{side}</div><Month from={from} on={on} phone={phone} /></>
@@ -71,7 +73,7 @@ export default function Calendar() {
 function Column({ d, span: [a, b], wide }: { d: DayView; span: [number, number]; wide: boolean }) {
   const { v } = useWorld(), tall = useTall(), { open, setOpen, box, close } = usePop<HTMLDivElement>()
   const parts = [...d.items.map(i => ({ start: i.start, i })), ...d.gaps.filter(g => g.end - g.start >= 30).map(g => ({ start: g.start, end: g.end, i: null }))].sort((x, y) => x.start - y.start)
-  const head = [d.allDay.length === 1 ? nameOf(d.allDay[0]) : d.allDay.length ? `${d.allDay.length} all day` : '', d.due.length ? `${d.due.length} due` : ''].filter(Boolean).join(', ')
+  const head = [d.allDay.length === 1 ? nameOf(d.allDay[0]) : d.allDay.length ? `${d.allDay.length} all day` : '', d.due.length + d.course.length ? `${d.due.length + d.course.length} due` : ''].filter(Boolean).join(', ')
   return (
     <section className={['col', d.past && 'past', d.today && 'today'].filter(Boolean).join(' ')} data-column={d.iso} aria-label={long(d.iso)} style={css({ '--a': a, '--d': b - a })}>
       <div className="col-head" ref={box}>
@@ -79,7 +81,7 @@ function Column({ d, span: [a, b], wide }: { d: DayView; span: [number, number];
         {head && <button type="button" className="heads" aria-expanded={open} onClick={() => setOpen(!open)}>{head}</button>}
         {open && <div className="pop">
           {d.allDay.length > 0 && <><p>All day</p><ul>{d.allDay.map(i => <li key={i.key}><button type="button" onClick={() => { close(); openItem(i) }}><span>{nameOf(i)}</span></button></li>)}</ul></>}
-          {d.due.length > 0 && <><p>Due {lower(v.dayName(d.iso))}</p><ul>{d.due.map(t => <li key={t.id}><a href={withQuery({ task: t.id })} onClick={plain(() => { close(); openTask(t.id) })}><span className={t.done ? 'struck' : undefined}>{t.title}</span>{t.dueTime !== null && t.dueTime !== 1439 && <i className="num">{clock(t.dueTime)}</i>}</a></li>)}</ul></>}
+          {d.due.length + d.course.length > 0 && <><p>Due {lower(v.dayName(d.iso))}</p><ul>{d.due.map(t => <li key={t.id}><a href={withQuery({ task: t.id })} onClick={plain(() => { close(); openTask(t.id) })}><span className={t.done ? 'struck' : undefined}>{t.title}</span>{t.dueTime !== null && t.dueTime !== 1439 && <i className="num">{clock(t.dueTime)}</i>}</a></li>)}{d.course.map(i => <li key={i.key}><button type="button" onClick={() => { close(); openItem(i) }}><span className={i.done ? 'struck' : undefined}>{i.title}</span>{i.startMin !== undefined && <i className="num">{clock(i.startMin)}</i>}</button></li>)}</ul></>}
         </div>}
       </div>
       <ol>{parts.map(p => (p.i ? <Slat key={p.i.key} i={p.i} d={d} tall={tall} span={b - a} /> : <Gap key={`g${p.end}`} start={p.start} end={p.end!} day={d.iso} bare={!wide} />))}</ol>
@@ -96,6 +98,7 @@ function entries(d: DayView): Entry[] {
     ...d.allDay.map((i): Entry => ({ key: i.key, label: 'All day', title: nameOf(i), more: i.source === 'external' ? 'from your calendar' : '', kind: 'whole', color: null, done: false, late: false, open: () => openItem(i) })),
     ...d.items.map((i): Entry => ({ key: i.key, label: clock(i.start), title: i.title, more: [minutesLabel(i.len), i.place, i.area.name !== i.title && i.area.name, i.conflict && !i.past && 'overlaps'].filter(Boolean).join(', '), kind: 'time', color: i.area.color, done: i.done, late: false, open: () => { if (i.task) openTask(i.id); else if (i.item) openItem(i.item) }, to: i.task ? link(i.id) : undefined })),
     ...d.due.map((t: TaskView): Entry => ({ key: `due${t.id}`, label: t.dueTime !== null && t.dueTime !== 1439 ? `Due ${clock(t.dueTime)}` : 'Due', title: t.title, more: [t.area.name, t.stageLabel].filter(Boolean).join(', '), kind: 'due', color: t.area.color, done: t.done, late: t.late, open: () => openTask(t.id), to: link(t.id) })),
+    ...d.course.map((i): Entry => ({ key: i.key, label: i.startMin !== undefined ? `Due ${clock(i.startMin)}` : 'Due', title: i.title, more: ['in', i.from ?? 'Google Classroom'].join(' '), kind: 'due', color: null, done: !!i.done, late: false, open: () => openItem(i) })),
   ]
 }
 const Press = ({ e, children, title }: { e: Entry; children: ReactNode; title?: string }) => e.to ? <a href={e.to} title={title} onClick={plain(e.open)}>{children}</a> : <button type="button" title={title} onClick={e.open}>{children}</button>

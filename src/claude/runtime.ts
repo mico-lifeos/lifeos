@@ -1,6 +1,5 @@
 // Adapter between LifeOS and the Claude artifact runtime (contract 0.2.x). Every capability may be missing: its feature is then hidden.
-import { localDate, localMinutes } from '../domain/dates'
-import type { CalItem } from '../domain/calendar'
+import { eventSeen, type Problem, type Seen } from '../domain/sources'
 import type { ClaudeDb } from '../data/claudeStore'
 import type { CallTool } from '../data/linkedBackend'
 import { local, setPlatform, type Ask, type Desktop, type ExternalCalendar } from '../platform'
@@ -94,45 +93,51 @@ const CAL_ERROR: Record<string, string> = {
   needs_reauth: 'Google Calendar needs you to sign in again in Claude’s connector settings.', server_not_connected: 'Google Calendar is not connected in Claude.',
   not_in_manifest: 'You did not allow LifeOS to read Google Calendar here.', approval_required: 'Google Calendar needs your approval. Turn it off and on again in Settings.', selection_required: 'Choose which Google Calendar connector to use in Claude.',
 }
-const calError = (e: any) => CAL_ERROR[e?.code] ?? 'Google Calendar did not answer. Showing what was loaded before.'
+const calError = (e: any) => CAL_ERROR[e?.code] ?? 'Google Calendar did not answer.'
 
-/** Exported for tests. Skips cancelled events and anything without a usable time. */
-export function toItems(events: any[], tz: string): CalItem[] {
-  const out: CalItem[] = []
-  for (const e of Array.isArray(events) ? events : []) {
-    if (!e || e.status === 'cancelled' || typeof e.id !== 'string') continue
-    const base = { kind: 'event' as const, title: String(e.summary ?? '(no title)').slice(0, 300), source: 'external' as const, sourceId: e.id, recurring: false, subjectId: null, categoryId: null, free: e.transparency === 'transparent',
-      url: typeof e.htmlLink === 'string' && e.htmlLink.startsWith('https://') ? e.htmlLink : undefined }
-    if (e.start?.date && e.end?.date) { // all-day; Google's end date is exclusive
-      const last = new Date(Date.parse(e.end.date) - 86_400_000).toISOString().slice(0, 10)
-      out.push({ ...base, key: `x:${e.id}`, date: e.start.date, endDate: last < e.start.date ? e.start.date : last, allDay: true })
-    } else if (e.start?.dateTime && e.end?.dateTime) {
-      const start = new Date(e.start.dateTime), end = new Date(e.end.dateTime)
-      if (Number.isNaN(+start) || Number.isNaN(+end)) continue
-      const startMin = localMinutes(start, tz)
-      out.push({ ...base, key: `x:${e.id}`, date: localDate(start, tz), endDate: localDate(new Date(Math.max(+start, +end - 1)), tz), allDay: false, start: start.toISOString(), end: end.toISOString(), startMin, endMin: startMin + (+end - +start) / 60_000 })
+const SIGNED_OUT = ['needs_reauth', 'server_not_connected', 'server_not_found']
+const PAGES = 8 // of 250 events for each calendar; more than that is reported as read only in part
+
+/** Exported for tests. */
+export function makeCalendar(mcp: any): ExternalCalendar {
+  /** One more try, and only where the runtime says that waiting helps. */
+  const call = async (tool: string, input: object, options?: object) => {
+    try { return await mcp.callTool(GOOGLE, tool, input, options) } catch (e: any) {
+      if (!e?.retryable) throw e
+      await new Promise(r => setTimeout(r, Math.min(e.retryAfterMs ?? 1000, 10_000) + Math.random() * 400))
+      return mcp.callTool(GOOGLE, tool, input, options)
     }
   }
-  return out
-}
-function makeCalendar(mcp: any): ExternalCalendar {
   return {
+    account: 'Claude',
     async calendars() {
       try {
-        const r = await mcp.callTool(GOOGLE, 'list_calendars', { pageSize: 100 })
+        const r = await call('list_calendars', { pageSize: 100 })
         return (r.payload?.calendars ?? []).filter((c: any) => typeof c?.id === 'string').map((c: any) => ({ id: c.id, name: String(c.summary ?? c.id).slice(0, 120) }))
       } catch (e) { throw new Error(calError(e)) }
     },
-    watch(ids, from, to, tz, cb) {
-      const byId = new Map<string, CalItem[]>()
-      let at = Date.now()
-      const offs = ids.map(id => mcp.watchTool(GOOGLE, 'list_events', { calendarId: id, startTime: `${from}T00:00:00`, endTime: `${to}T23:59:59`, timeZone: tz, pageSize: 250, orderBy: 'startTime' }, (ev: any) => {
-        if (ev.type === 'error') { if (DENIED.includes(ev.error?.code)) { byId.clear(); cb({ items: [], at }) } return cb({ error: calError(ev.error) }) }
-        byId.set(id, toItems(ev.result?.payload?.events, tz))
-        at = ev.result?.cache?.storedAt ?? Date.now()
-        cb({ items: [...byId.values()].flat(), at })
-      }, { cache: { staleTime: 5 * 60_000, gcTime: 24 * 3600_000 }, refetchInterval: 15 * 60_000 }))
-      return () => offs.forEach((off: () => void) => off())
+    async read(calendars, from, to, tz, fresh) {
+      const seen: Seen[] = [], complete: string[] = []
+      let at = Date.now(), problem: Problem | undefined, error: string | undefined
+      for (const c of calendars) {
+        try {
+          let pageToken: string | undefined
+          for (let page = 0; page < PAGES; page++) {
+            const r = await call('list_events', { calendarId: c.id, startTime: `${from}T00:00:00`, endTime: `${to}T23:59:59`, timeZone: tz, pageSize: 250, orderBy: 'startTime', ...(pageToken && { pageToken }) }, { cache: fresh ? { refresh: true } : { staleTime: 5 * 60_000 } })
+            const p = r?.payload, events = p?.events ?? [] // Google leaves an empty list out
+            if (!p || typeof p !== 'object' || !Array.isArray(events)) throw { code: 'unreadable' }
+            for (const e of events) { const s = eventSeen(e, { source: 'google_calendar', account: 'Claude', ...c }, tz); if (s) seen.push(s) }
+            at = Math.min(at, r.cache?.storedAt ?? at)
+            pageToken = typeof p.nextPageToken === 'string' && p.nextPageToken ? p.nextPageToken : undefined
+            if (!pageToken) { complete.push(c.id); break }
+          }
+        } catch (e: any) {
+          problem ??= SIGNED_OUT.includes(e?.code) ? 'signed_out' : DENIED.includes(e?.code) ? 'refused' : 'failed'
+          error ??= calError(e)
+          if (problem !== 'failed') break // the other calendars would answer the same
+        }
+      }
+      return { seen, complete, at: new Date(at).toISOString(), ...(problem && { problem, error }) }
     },
   }
 }

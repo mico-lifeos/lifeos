@@ -1,13 +1,14 @@
 import { useEffect, useRef } from 'react'
 import { useSettings, useTable } from '../data/store'
-import { addDays, formatTime, today } from '../domain/dates'
+import { isQuiet } from '../domain/briefing'
+import { addDays, formatTime, localMinutes, today } from '../domain/dates'
 import { itemsInRange } from '../domain/calendar'
 import { platform } from '../platform'
 import { toast } from '../ui/toast'
 
 /** Reminder (in the app, and as a system notification when allowed) 15 minutes before timed deadlines, events and planned blocks, while LifeOS is open. */
 export function useReminders() {
-  const { reminders_enabled, timezone: tz } = useSettings()
+  const { reminders_enabled, timezone: tz, brief } = useSettings()
   const tasks = useTable('tasks').data
   const events = useTable('events').data
   const shown = useRef(new Set<string>())
@@ -24,12 +25,12 @@ export function useReminders() {
           shown.current.add(key)
           const text = `${i.kind === 'deadline' ? 'Due' : 'Starts'} at ${formatTime(i.start, tz)}: ${i.title}`
           toast({ message: text, duration: 12000 })
-          void platform().notify(text)
+          if (!isQuiet(brief, localMinutes(new Date(), tz))) void platform().notify(text)
         }
       }
     }
     check()
     const id = setInterval(check, 60_000)
     return () => clearInterval(id)
-  }, [reminders_enabled, tasks, events, tz])
+  }, [reminders_enabled, tasks, events, tz, brief])
 }

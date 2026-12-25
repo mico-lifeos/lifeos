@@ -9,10 +9,12 @@ import { resolveLayout, type CardId } from '../domain/layout'
 import { lower, type TaskView, type View } from '../domain/view'
 import { many, words } from '../domain/words'
 import { useTaskActions } from '../features/actions'
+import { BriefLine, BriefPanel } from '../features/Briefing'
 import { CustomizeToday } from '../features/CustomizeToday'
 import { DayList, Open, Rail, Strip, plain } from '../features/Day'
 import { openTask } from '../features/editors'
 import { useFocus } from '../features/Focus'
+import { Trouble } from '../features/Outside'
 import { HabitRow } from '../features/Habits'
 import { Reschedule } from '../features/Reschedule'
 import { Row } from '../features/TaskRow'
@@ -23,14 +25,15 @@ import { usePop } from '../ui/usePop'
 type Moment = ReturnType<View['moment']>
 
 export default function Today() {
-  const { v, external } = useWorld(), route = useRoute(), phone = useMedia(PHONE), { today_layout } = useSettings()
+  const { v } = useWorld(), route = useRoute(), phone = useMedia(PHONE), { today_layout } = useSettings()
   const planning = route.query.has('plan'), plan = useMemo(() => (planning ? v.proposals() : null), [planning, v])
   const d = useMemo(() => v.day(v.D0, plan?.blocks), [v, plan]), m = useMemo(() => v.moment(), [v]), layout = resolveLayout(today_layout)
   return <>
     {phone && <Strip d={d} />}
     <div className="page">
       <Sentence m={m} />
-      {external.error && <p className="note warn" role="status">{external.error}</p>}
+      <BriefLine />
+      <Trouble />
       {plan ? <Plan plan={plan} loose={d.loose} /> : m.kind === 'empty' ? <Welcome /> : <Next m={m} loose={d.loose} />}
       {!plan && m.kind !== 'empty' && !layout.hidden.has('work') && <Also list={d.loose.filter(t => t.id !== m.task?.id || m.kind === 'over')} late={v.open().filter(t => t.late)} />}
       {phone && <DayList d={d} />}
@@ -38,6 +41,7 @@ export default function Today() {
     {!phone && <Rail d={d} />}
     {m.kind !== 'empty' && <Below order={layout.order.filter(id => id !== 'work' && !layout.hidden.has(id))} />}
     {route.query.has('arrange') && <CustomizeToday onClose={() => setQuery({ arrange: null })} />}
+    {route.query.get('brief') && <BriefPanel day={route.query.get('brief')!} />}
   </>
 }
 

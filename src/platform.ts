@@ -2,7 +2,8 @@
 // with the artifact's own capabilities. Views ask for a feature here and hide it when it is null.
 import { useSyncExternalStore } from 'react'
 import type { CallTool } from './data/linkedBackend'
-import type { CalItem } from './domain/calendar'
+import type { Problem, Seen } from './domain/sources'
+import type { ISODate, ISOTime } from './domain/types'
 
 /** Asks Claude on the viewer's own account. Only inside the Claude artifact. */
 export interface AskOptions { onText?: (text: string) => void; signal?: AbortSignal; tools?: AskTool[]; fast?: boolean }
@@ -12,10 +13,15 @@ export interface Ask {
   json(prompt: string, o?: AskOptions): Promise<unknown>
   tools: boolean
 }
+/** What one reading of calendars brought. `complete`: the calendars read to their last page; only there does “not listed” mean “gone”. */
+export interface CalendarRead { seen: Seen[]; complete: string[]; at: ISOTime; problem?: Problem; error?: string }
+/** Google Calendar, read-only. */
 export interface ExternalCalendar {
-  /** Read-only. Calls back with the calendars found, or an error message. */
+  /** The name these calendars are kept under. */
+  account: string
   calendars(): Promise<{ id: string; name: string }[]>
-  watch(ids: string[], from: string, to: string, tz: string, cb: (r: { items: CalItem[]; at: number } | { error: string }) => void): () => void
+  /** Every event of these days. `fresh`: straight from Google, not from a copy of the last minutes. Never rejects. */
+  read(calendars: { id: string; name: string }[], from: ISODate, to: ISODate, tz: string, fresh: boolean): Promise<CalendarRead>
 }
 export interface Desktop {
   inApp: boolean
@@ -32,6 +38,8 @@ export interface Platform {
   notify(text: string): Promise<boolean>
   ask: Ask | null
   calendar: ExternalCalendar | null
+  /** A server part that reads Google by itself and keeps the result in the database. Null where it is not switched on. */
+  google: { /** Reads everything now; resolves when the result is kept. */ refresh(): Promise<void> } | null
   desktop: Desktop | null
   /** The website's database through the LifeOS connector; null until that connector is set up in Claude. `use` changes where every device of this artifact keeps its records. */
   link: { call: CallTool; use(mode: 'linked' | 'local', code?: string): Promise<void> } | null
@@ -55,7 +63,7 @@ let current: Platform = {
     await reg.showNotification('LifeOS', { body: text, icon: `${import.meta.env.BASE_URL}icons/icon-192.png`, tag: text })
     return true
   },
-  ask: null, calendar: null, desktop: null, link: null,
+  ask: null, calendar: null, google: null, desktop: null, link: null,
 }
 const subs = new Set<() => void>()
 export const platform = () => current

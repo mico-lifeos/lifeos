@@ -2,10 +2,12 @@
 // Pure: no network, no saving. Whatever a source says is data: cut to length, never followed, and only Google's own https addresses become links.
 import type { CalItem } from './calendar'
 import { addDays, diffDays, formatDate, formatTime, isISODate, localDate, localMinutes, makeDate, parseClock, weekday, zoned } from './dates'
+import { DEFAULTS } from './defaults'
 import { stableId } from './ids'
 import { dayOf, plain } from './syllabus'
 import { dueDay, isOpen } from './tasks'
 import type { ISODate, ISOTime, SourceItem, SourceName, SourceState, SourceStatus, Subject, Task } from './types'
+import { cut } from './words'
 
 export const SOURCE: Record<SourceName, string> = { google_calendar: 'Google Calendar', google_classroom: 'Google Classroom', classroom_list: 'Classroom list' }
 /** Days ahead that are read and kept. One more than the briefing looks at, so nothing drops in at midnight. */
@@ -137,8 +139,11 @@ export function reconcile(rows: SourceItem[], r: Reading): { add: (Partial<Sourc
   for (const s of r.seen) { const old = listed.get(key(s)); if (s.source === r.source && s.account === r.account && !(old && (s.source_updated_at ?? '') < (old.source_updated_at ?? ''))) listed.set(key(s), s) } // pages can overlap
   const mine = rows.filter(x => x.source === r.source && x.account === r.account), known = new Map(mine.map(x => [key(x), x])), today = localDate(r.at, r.tz)
   const add: (Partial<SourceItem> & { id: string })[] = [], change: { id: string; patch: Partial<SourceItem> }[] = []
+  /** A newer reading has already spoken about this one. */
+  const later = (x: SourceItem) => Math.max(Date.parse(x.seen_at), Date.parse(x.gone_at ?? x.seen_at)) > Date.parse(r.at)
   for (const [k, { made, ...s }] of listed) {
     const row = known.get(k), days = daysOf(s, r.tz)
+    if (row && later(row)) continue
     if (!row) {
       if (s.status === 'cancelled' || (isDone(s.status) && !(days && days[1] >= today))) continue // finished school work of the past is nobody's news
       const last = r.before[s.container_id], cameIntoView = r.window && !made && last && days && days[0] > addDays(localDate(last, r.tz), diffDays(r.window.from, r.window.to))
@@ -154,9 +159,15 @@ export function reconcile(rows: SourceItem[], r: Reading): { add: (Partial<Sourc
   }
   for (const x of mine) {
     const days = daysOf(x, r.tz)
-    if (!x.gone_at && r.complete.includes(x.container_id) && !listed.has(key(x)) && (!r.window || (days && days[1] >= r.window.from && days[0] <= r.window.to))) change.push({ id: x.id, patch: { gone_at: r.at } })
+    if (!x.gone_at && !later(x) && r.complete.includes(x.container_id) && !listed.has(key(x)) && (!r.window || (days && days[1] >= r.window.from && days[0] <= r.window.to))) change.push({ id: x.id, patch: { gone_at: r.at } })
   }
   return { add, change }
+}
+
+/** The kept items with a reading laid over them, before or without saving it. */
+export function applied(rows: SourceItem[], r: Reading): SourceItem[] {
+  const { add, change } = reconcile(rows, r), by = new Map(change.map(c => [c.id, c.patch]))
+  return !add.length && !change.length ? rows : [...rows.map(x => (by.has(x.id) ? { ...x, ...by.get(x.id) } : x)), ...add.map(a => ({ ...DEFAULTS.source_items, created_at: r.at, updated_at: r.at, ...a }) as SourceItem)]
 }
 
 export type Problem = 'failed' | 'signed_out' | 'refused'
@@ -192,6 +203,13 @@ export function health(s: SourceState, now: Date, tz: string, several = false): 
   if (s.status === 'never' || !s.ok_at) return say(`${name} has not been read yet.`, false, 'try again')
   const old = +now - Date.parse(s.ok_at) > 12 * 3_600_000
   return say(old ? `${name}: ${last}.` : `${name} checked ${moment(s.ok_at, now, tz)}.`, !old, old ? 'try again' : null)
+}
+
+/** The sources that are switched on, with their age. `blind`: the ones that are not up to date, by name. */
+export function freshness(states: SourceState[], now: Date, tz: string) {
+  const live = states.some(s => s.source === 'google_classroom' && s.enabled && s.ok_at), used = states.filter(s => s.containers.some(c => c.on) && !(live && s.source === 'classroom_list'))
+  const sources = used.map(s => health(s, now, tz, used.filter(x => x.source === s.source).length > 1))
+  return { used, sources, sure: sources.every(h => h.sure), blind: [...new Set(used.flatMap((s, i) => (s.enabled && s.source !== 'classroom_list' && !sources[i].sure ? [SOURCE[s.source]] : [])))] }
 }
 
 export interface Shown extends SourceItem { subject: string | null }
@@ -255,3 +273,20 @@ export function drift(i: SourceItem, t: Task, tz: string): { due_at: ISOTime | n
 }
 /** The status in words. What the source does not say is not guessed. */
 export const STATUS: Record<SourceStatus, string> = { confirmed: '', tentative: 'tentative', cancelled: 'cancelled', assigned: 'not handed in', missing: 'marked missing', handed_in: 'handed in', returned: 'returned by the teacher', unknown: 'status unknown' }
+/** “Mon, Dec 28, 1:00 PM”; without a moment only the day. */
+export const dated = (d: ISODate, at: ISOTime | null, tz: string) => `${formatDate(d, { weekday: 'short', month: 'short', day: 'numeric' })}${at ? `, ${formatTime(at, tz)}` : ''}`
+/** What the source changed last, in words: “new”, “cancelled”, “was Mon, Dec 28, 1:00 PM”. Empty when it says the same as at the first reading. */
+export function changeSaid(i: SourceItem, tz: string): string {
+  const work = i.kind === 'work', was = i.was
+  if (i.gone_at) return work ? `no longer listed in ${SOURCE[i.source]}` : 'no longer at this time'
+  if (i.status === 'cancelled') return 'cancelled'
+  if (!was) return i.changed_at ? (work ? 'new' : 'added') : ''
+  const before = { ...i, ...(work && { due_at: null, due_date: null }), ...was } as SourceItem, old = daysOf(before, tz)
+  if (work) return !('due_at' in was || 'due_date' in was) ? '' : old ? `was due ${dated(old[0], before.due_at, tz)}` : 'had no deadline before'
+  if ('gone_at' in was || was.status === 'cancelled') return 'back on'
+  if ('start_at' in was || 'start_date' in was) return `was ${dated(old![0], before.start_at, tz)}`
+  if ('end_at' in was && before.end_at) return `ended at ${formatTime(before.end_at, tz)} before`
+  if ('end_date' in was && before.end_date) return `ended on ${formatDate(before.end_date)} before`
+  if ('location' in was) return i.location ? `now at ${cut(i.location, 80)}` : 'no place given any more'
+  return 'title' in was ? `was called “${cut(String(was.title), 60)}”` : ''
+}

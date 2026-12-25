@@ -13,7 +13,8 @@ import { many, words } from '../domain/words'
 import { Changes } from '../features/Changes'
 import { AppCode, LinkSettings } from '../features/LinkSettings'
 import { LookSettings } from '../features/LookSettings'
-import { CalendarSettings, ClaudeSettings, DeviceSettings } from '../features/SurfaceSettings'
+import { BriefingSettings, Sources } from '../features/Connections'
+import { ClaudeSettings, DeviceSettings } from '../features/SurfaceSettings'
 import { swatch } from '../features/TaskRow'
 import { platform } from '../platform'
 import { Card, Dialog, Field, Loading, Segmented, TimeField, ask } from '../ui/ui'
@@ -32,7 +33,7 @@ export default function Settings() {
         <LookSettings />
         <Planning />
         <Categories categories={data.categories} />
-        <div id="connections"><ClaudeSettings /><CalendarSettings /><LinkSettings /><AppCode /><Changes hideEmpty /></div>
+        <div id="connections"><BriefingSettings /><Sources /><ClaudeSettings /><LinkSettings /><AppCode /><Changes hideEmpty /></div>
         <DeviceSettings />
         <Data />
         <DamagedRecords />

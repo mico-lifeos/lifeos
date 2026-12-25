@@ -7,6 +7,7 @@ import type { Hit } from '../domain/search'
 import { parseSchedule } from '../domain/schedule'
 import { Reading, useCapture, type PaletteEntry } from '../features/Capture'
 import { session, usePlatform } from '../platform'
+import { Lines } from '../ui/Lines'
 import { registerToastHost } from '../ui/toast'
 import { navigate } from './router'
 import { useWorld } from './world'
@@ -14,7 +15,7 @@ import { useWorld } from './world'
 const WHAT: Record<string, string> = { task: 'task', requirement: 'school work', event: 'event', inbox: 'Inbox item', note: 'note', money: 'money entry' }
 
 export function Find({ entries, start, onClose }: { entries: PaletteEntry[]; start?: string; onClose: () => void }) {
-  const { v } = useWorld(), { ask: claude } = usePlatform()
+  const { v, external } = useWorld(), { ask: claude } = usePlatform()
   const box = useRef<HTMLDialogElement>(null), field = useRef<HTMLInputElement & HTMLTextAreaElement>(null), toasts = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null)
   const s = useCapture(entries, onClose)
   const [picked, setPicked] = useState<number | null>(null), [said, setSaid] = useState<Said | null>(null)
@@ -44,7 +45,7 @@ export function Find({ entries, start, onClose }: { entries: PaletteEntry[]; sta
     const r = rows[i]
     if (r === 'add') void s.submit()
     else if (r === 'schedule') { session.set('lifeos.schedule', s.text); s.type(''); onClose(); navigate('/study?add=schedule') }
-    else if (r === 'answer') setSaid(answer(question!.id!, v))
+    else if (r === 'answer') setSaid(answer(question!.id!, v, { items: external.rows, states: external.states }, s.text))
     else if (r === 'claude') { const q = s.text; s.type(''); onClose(); navigate(`/claude?q=${encodeURIComponent(q)}`) }
     else if (r) s.go(r)
   }
@@ -88,7 +89,7 @@ function Answer({ said, onGo }: { said: Said; onGo: (path: string) => void }) {
   return (
     <section className="answer" aria-live="polite" aria-label="Answer">
       <h2>{said.head}</h2>
-      {said.lines.length > 0 && <ul className="lines">{said.lines.map((l, i) => <li key={i}>{l.path ? <button type="button" className="linkish" onClick={() => onGo(l.path!)}><b>{l.title}</b></button> : <b>{l.title}</b>}<span className={l.late ? 'late' : ''}>{l.when}</span>{l.why && <p>{l.why}</p>}</li>)}</ul>}
+      {said.lines.length > 0 && <Lines lines={said.lines} onGo={onGo} />}
       <p className="hint small">{said.source}</p>
     </section>
   )

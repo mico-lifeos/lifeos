@@ -10,6 +10,7 @@ import { lower } from '../domain/view'
 import { many } from '../domain/words'
 import { useTaskActions } from './actions'
 import { openTask } from './editors'
+import { Trouble } from './Outside'
 import { Row } from './TaskRow'
 
 const DAYS = 14
@@ -17,7 +18,7 @@ const full = (d: ISODate) => formatDate(d, { weekday: 'long', month: 'long', day
 const vars = (o: Record<string, number>) => o as CSSProperties
 
 export function TwoWeeks() {
-  const { v, external } = useWorld(), actions = useTaskActions(), even = useRoute().query.get('even') === '1', box = useRef<HTMLElement>(null)
+  const { v } = useWorld(), actions = useTaskActions(), even = useRoute().query.get('even') === '1', box = useRef<HTMLElement>(null)
   const [weeks, setWeeks] = useState(0), [pinned, setPinned] = useState<ISODate | null>(null), [at, setAt] = useState<ISODate | null>(null)
   const from = addDays(v.D0, weeks * 7), to = addDays(from, DAYS - 1)
   useReach(from, to)
@@ -71,7 +72,7 @@ export function TwoWeeks() {
         <p className="readout">{full(shown.iso)}: {load(shown)}.{shown.committed > 0 && ` Classes and events take ${minutesLabel(shown.committed)}.`}</p>
         <div className="pager"><button type="button" className="text" aria-disabled={!weeks} onClick={() => weeks && setWeeks(weeks - 1)}>A week earlier</button><span aria-live="polite">{daysText(from, to, v.D0)}</span><button type="button" className="text" onClick={() => setWeeks(weeks + 1)}>A week later</button></div>
       </div>
-      {external.error && <p className="note warn">Your connected calendars could not be read, so their events are missing here.</p>}
+      <Trouble />
 
       {lengths.map(d => {
         let start = 0
