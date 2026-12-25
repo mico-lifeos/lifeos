@@ -76,14 +76,14 @@ export function TwoWeeks() {
 
       {lengths.map(d => {
         let start = 0
-        return <div key={d.iso} className="lengths" role="group" aria-label={full(d.iso)}>
+        return <div key={d.iso} className="lengths" role="group" aria-label={full(d.iso)} style={vars({ '--room': d.capacity / most })}>
           <p><a href={href(`/calendar?view=day&on=${d.iso}`)}>{full(d.iso)}</a> <span>{minutesLabel(d.total)} of work{d.over > 0 && <b className="late">, {minutesLabel(d.over)} too much</b>}</span></p>
           <ul>{d.work.map(w => {
             const a = start / most, n = w.minutes / most, side = a + n < .62 ? 'after' : a > .38 ? 'before' : 'on'
             const fits = Math.min(1, Math.max(0, (d.capacity - start) / w.minutes)); start += w.minutes
             return <li key={w.id} className={side} style={vars({ '--a': a, '--n': n, '--fits': fits })}><button type="button" onClick={() => openTask(w.id)}><i aria-hidden="true" /><span><b>{w.title}</b> {w.assumed && 'about '}{minutesLabel(w.minutes)}</span></button></li>
           })}</ul>
-          <p className={`room num${d.capacity / most > .75 ? ' end' : ''}`} style={vars({ '--a': d.capacity / most })}>{d.capacity ? `room for ${minutesLabel(d.capacity)}` : 'no room'}</p>
+          <p className={`room num${d.capacity / most > .75 ? ' end' : ''}`}>{d.capacity ? `room for ${minutesLabel(d.capacity)}` : 'no room'}</p>
         </div>
       })}
 

@@ -336,11 +336,14 @@ test('a row with missing columns still shows; an unreadable one is left out and 
   await f.evaluate(() => (window as any).__fake.remote('events/40000000-0000-4000-8000-000000000002', { title: 'Broken', start_at: 'nonsense', end_at: 'nonsense', all_day: false }))
   await f.evaluate(() => { location.hash = '#/tasks' })
   await expect(line(f, 'Hand-written row')).toBeVisible()
-  await f.evaluate(() => { location.hash = '#/settings' })
+  await f.getByRole('status').filter({ hasText: '1 record cannot be shown.' }).getByRole('link', { name: 'See which' }).click()
   await expect(f.getByRole('heading', { name: '1 record cannot be shown.' })).toBeVisible()
   await f.getByRole('button', { name: 'Delete them' }).click()
   await f.getByRole('dialog', { name: 'Delete 1 damaged record?' }).getByRole('button', { name: 'Delete' }).click()
   await expect.poll(async () => Object.keys(await db(f)).filter(k => k.startsWith('events/')).length).toBe(0)
+  await f.evaluate(() => { location.hash = '#/tasks' })
+  await expect(line(f, 'Hand-written row')).toBeVisible()
+  await expect(f.getByText('cannot be shown')).toHaveCount(0)
 })
 
 test.describe('an unexpected error', () => {

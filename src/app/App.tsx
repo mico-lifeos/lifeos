@@ -9,6 +9,7 @@ import { EASE, anim } from './motion'
 import { useReminders } from './reminders'
 import { WorldProvider, useWorld } from './world'
 import { useBackend, useOnline } from '../data/store'
+import { many } from '../domain/words'
 import { useDrag } from '../features/Day'
 import { EditorHost, openEvent, openTask, usePanel } from '../features/editors'
 import { saveBackup } from '../features/backup'
@@ -74,7 +75,7 @@ export default function App() { return <Boundary fallback={e => <Rescue error={e
 
 function Shell() {
   const route = useRoute(), { v, ready, error, fault, refetch } = useWorld(), signOut = useSignOut(), online = useOnline()
-  const { accounts, kind } = useBackend(), { ask } = usePlatform(), focus = useFocus(), sheet = usePanel()
+  const { accounts, kind, damaged } = useBackend(), { ask } = usePlatform(), focus = useFocus(), sheet = usePanel()
   const main = useRef<HTMLElement>(null), first = useRef(true)
   const [find, setFind] = useState<{ start?: string } | null>(null)
   const page = PAGE[route.name] ?? 'none', to = moved(route)
@@ -113,17 +114,19 @@ function Shell() {
     window.scrollTo(0, 0)
   }, [place])
 
+  const lost = ready && page !== 'settings' ? damaged?.().length ?? 0 : 0 // a page must not say “nothing here” about records it could not read
   const own = page === 'settings' || page === 'money' || page === 'notes' // these read their records themselves
   const view = to ? null : fault && !own ? <Broken error={fault} onRetry={refetch} /> : error ? <ErrorState error={error} onRetry={refetch} />
     : !ready && !fault && page !== 'settings' ? <Opening />
-    : page !== 'none' ? <Page page={page} id={route.params.id} /> : <div className="page"><h1 className="mid">There is no such page.</h1><div className="do" style={{ marginTop: 28 }}><a className="slab" href={href('/today')}>Go to Today</a></div></div>
+    : page !== 'none' ? <Page page={page} id={route.params.id} /> : <div className="page"><h1 className="mid">There is no such page.</h1><div className="do"><a className="slab" href={href('/today')}>Go to Today</a></div></div>
 
   return <>
     <Backdrop />
     <a className="skip-link" href="#main" onClick={e => { e.preventDefault(); main.current?.focus() }}>Skip to content</a>
     {page !== 'focus' && <Header page={page} onFind={() => write()} />}
-    {kind === 'memory' && !accounts ? <p className="net sample" role="status"><span>Sample data. Nothing you do here is saved.</span> <button type="button" onClick={() => { session.set('lifeos.sample', null); location.reload() }}>Leave</button></p>
-      : !online && <p className="net" role="alert"><span><b>Offline.</b> Changes can’t be saved until the connection returns.</span></p>}
+    {kind === 'memory' && !accounts ? <p className="net sample" role="status"><span>Sample data. Nothing you do here is saved.</span> <button type="button" onClick={() => { session.set('lifeos.sample', '0'); location.reload() }}>Leave</button></p>
+      : !online ? <p className="net" role="alert"><span><b>Offline.</b> Changes can’t be saved until the connection returns.</span></p>
+      : lost > 0 && <p className="net" role="status"><span><b>{many(lost, 'record')} cannot be shown.</b></span> <a className="text" href={href('/settings?part=data')}>See which</a></p>}
     <main id="main" ref={main} tabIndex={-1} className={`p-${page}`}><Boundary key={place}>{view}</Boundary></main>
     {sheet && ready && <TaskSheet />}
     <FocusBar />

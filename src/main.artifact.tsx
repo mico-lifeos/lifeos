@@ -44,7 +44,8 @@ async function boot() {
   }
   const host = await connectHost(() => dispatchEvent(new Event('lifeos:capture')), onMoved).finally(() => clearTimeout(slow))
   let backend: Backend
-  if (session.get(SAMPLE)) backend = (await import('./data/memoryBackend')).memoryBackend({ sample: true })
+  if (import.meta.env.VITE_PREVIEW && session.get(SAMPLE) === null) session.set(SAMPLE, '1') // a preview opens with made-up records; “Leave” shows its own empty storage
+  if (session.get(SAMPLE) === '1') backend = (await import('./data/memoryBackend')).memoryBackend({ sample: true })
   else if (!host.db) return show(<Message title="Storage is not available here" retry>Open LifeOS on claude.ai in a browser or in Claude Desktop while signed in. This view cannot save data, so nothing is shown.</Message>)
   else if (!host.isOwner) return show(<Message title="This LifeOS belongs to someone else">Its records are private to its owner. You can still look around with made-up data.</Message>)
   else {
