@@ -2,8 +2,8 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { href, setQuery, useRoute, withQuery } from '../app/router'
 import { useReach, useWorld } from '../app/world'
-import { VIEWS, turn, viewOf, type CalendarView } from '../domain/calendar'
-import { addDays, clock, clockMark, diffDays, formatDate, minutesLabel, startOfMonth, startOfWeek } from '../domain/dates'
+import { VIEWS, nameOf, turn, viewOf, type CalendarView } from '../domain/calendar'
+import { addDays, clock, clockMark, daysText, diffDays, formatDate, minutesLabel, startOfMonth, startOfWeek, yearIf } from '../domain/dates'
 import type { ISODate } from '../domain/types'
 import { lower, type DayView, type TaskView } from '../domain/view'
 import { many, words } from '../domain/words'
@@ -14,7 +14,6 @@ import { PHONE, useMedia } from '../ui/useMedia'
 import { usePop } from '../ui/usePop'
 
 const long = (d: ISODate) => formatDate(d, { weekday: 'long', month: 'long', day: 'numeric' })
-const name = (d: ISODate, D0: ISODate) => formatDate(d, { month: 'long', day: 'numeric', ...(d.slice(0, 4) !== D0.slice(0, 4) && { year: 'numeric' }) })
 const NAME: Record<CalendarView, string> = { day: 'Day', week: 'Week', month: 'Month', agenda: 'Agenda' }
 const BACK: Record<CalendarView, string> = { day: 'Today', week: 'This week', month: 'This month', agenda: 'From today' }
 
@@ -27,7 +26,7 @@ export default function Calendar() {
   const to = addDays(from, week ? 6 : view === 'month' ? 41 : view === 'agenda' ? 29 : 0)
   useReach(from, to)
   const go = (d: ISODate) => setQuery({ on: d === D0 ? null : d })
-  const title = view === 'month' ? formatDate(on, { month: 'long', year: 'numeric' }) : week ? `${name(from, D0)} to ${from.slice(0, 7) === to.slice(0, 7) ? Number(to.slice(8)) : name(to, D0)}` : view === 'day' ? long(on) : on === D0 ? 'The next 30 days' : `${name(from, D0)} to ${name(to, D0)}`
+  const title = view === 'month' ? formatDate(on, { month: 'long', year: 'numeric' }) : view === 'day' && !week ? formatDate(on, { weekday: 'long', month: 'long', day: 'numeric', ...yearIf(on, D0) }) : view === 'agenda' && on === D0 ? 'The next 30 days' : daysText(from, to, D0)
   const clash = v.items(from, to).filter(i => i.conflict && i.endDate >= D0).length
   const side = <>
     <h1 className="mid" tabIndex={-1} aria-live="polite">{title}</h1>
@@ -72,14 +71,14 @@ export default function Calendar() {
 function Column({ d, span: [a, b], wide }: { d: DayView; span: [number, number]; wide: boolean }) {
   const { v } = useWorld(), tall = useTall(), { open, setOpen, box, close } = usePop<HTMLDivElement>()
   const parts = [...d.items.map(i => ({ start: i.start, i })), ...d.gaps.filter(g => g.end - g.start >= 30).map(g => ({ start: g.start, end: g.end, i: null }))].sort((x, y) => x.start - y.start)
-  const head = [d.allDay.length === 1 ? d.allDay[0].title : d.allDay.length ? `${d.allDay.length} all day` : '', d.due.length ? `${d.due.length} due` : ''].filter(Boolean).join(', ')
+  const head = [d.allDay.length === 1 ? nameOf(d.allDay[0]) : d.allDay.length ? `${d.allDay.length} all day` : '', d.due.length ? `${d.due.length} due` : ''].filter(Boolean).join(', ')
   return (
     <section className={['col', d.past && 'past', d.today && 'today'].filter(Boolean).join(' ')} data-column={d.iso} aria-label={long(d.iso)} style={css({ '--a': a, '--d': b - a })}>
       <div className="col-head" ref={box}>
         <h2><a href={withQuery({ view: wide ? 'week' : 'day', on: d.iso === v.D0 ? null : d.iso })}><span>{formatDate(d.iso, { weekday: wide ? 'long' : 'short' })}</span> <b className="num">{Number(d.iso.slice(8))}</b></a></h2>
-        {head && <button type="button" className="due" aria-expanded={open} onClick={() => setOpen(!open)}>{head}</button>}
+        {head && <button type="button" className="heads" aria-expanded={open} onClick={() => setOpen(!open)}>{head}</button>}
         {open && <div className="pop">
-          {d.allDay.length > 0 && <><p>All day</p><ul>{d.allDay.map(i => <li key={i.key}><button type="button" onClick={() => { close(); openItem(i) }}><span>{i.title}</span></button></li>)}</ul></>}
+          {d.allDay.length > 0 && <><p>All day</p><ul>{d.allDay.map(i => <li key={i.key}><button type="button" onClick={() => { close(); openItem(i) }}><span>{nameOf(i)}</span></button></li>)}</ul></>}
           {d.due.length > 0 && <><p>Due {lower(v.dayName(d.iso))}</p><ul>{d.due.map(t => <li key={t.id}><a href={withQuery({ task: t.id })} onClick={plain(() => { close(); openTask(t.id) })}><span className={t.done ? 'struck' : undefined}>{t.title}</span>{t.dueTime !== null && t.dueTime !== 1439 && <i className="num">{clock(t.dueTime)}</i>}</a></li>)}</ul></>}
         </div>}
       </div>
@@ -94,7 +93,7 @@ type Entry = { key: string; label: string; title: string; more: string; kind: 'w
 function entries(d: DayView): Entry[] {
   const link = (id: string) => withQuery({ task: id })
   return [
-    ...d.allDay.map((i): Entry => ({ key: i.key, label: 'All day', title: i.title, more: i.source === 'external' ? 'from your calendar' : '', kind: 'whole', color: null, done: false, late: false, open: () => openItem(i) })),
+    ...d.allDay.map((i): Entry => ({ key: i.key, label: 'All day', title: nameOf(i), more: i.source === 'external' ? 'from your calendar' : '', kind: 'whole', color: null, done: false, late: false, open: () => openItem(i) })),
     ...d.items.map((i): Entry => ({ key: i.key, label: clock(i.start), title: i.title, more: [minutesLabel(i.len), i.place, i.area.name !== i.title && i.area.name, i.conflict && !i.past && 'overlaps'].filter(Boolean).join(', '), kind: 'time', color: i.area.color, done: i.done, late: false, open: () => { if (i.task) openTask(i.id); else if (i.item) openItem(i.item) }, to: i.task ? link(i.id) : undefined })),
     ...d.due.map((t: TaskView): Entry => ({ key: `due${t.id}`, label: t.dueTime !== null && t.dueTime !== 1439 ? `Due ${clock(t.dueTime)}` : 'Due', title: t.title, more: [t.area.name, t.stageLabel].filter(Boolean).join(', '), kind: 'due', color: t.area.color, done: t.done, late: t.late, open: () => openTask(t.id), to: link(t.id) })),
   ]
@@ -113,9 +112,10 @@ function Month({ from, on, phone }: { from: ISODate; on: ISODate; phone: boolean
           const list = entries(d), shown = list.length > room ? list.slice(0, Math.max(0, room - 1)) : list
           return (
             <td key={d.iso} className={[d.iso.slice(0, 7) !== on.slice(0, 7) && 'out', d.past && 'past', d.today && 'today'].filter(Boolean).join(' ') || undefined}>
-              <a className="month-day" href={withQuery({ view: phone ? 'week' : 'day', on: d.today ? null : d.iso })}><b className="num">{Number(d.iso.slice(8))}</b><span className="vh">{long(d.iso)}, {list.length ? many(list.length, 'item') : 'nothing'}. Open this day.</span>{phone && list.length > 0 && <i className="num" aria-hidden="true">{list.length}</i>}</a>
+              <a className="month-day" href={withQuery({ view: phone ? 'week' : 'day', on: d.today ? null : d.iso })}><b className="num">{Number(d.iso.slice(8))}</b><span className="vh">{long(d.iso)}, {list.length ? many(list.length, 'item') : 'nothing'}. Open this day.</span></a>
               <div className="light" aria-hidden="true">{d.today && <i style={{ left: 0, width: part(v.minute) }} />}{!d.past && d.items.filter(i => !i.free && !i.done).map(i => <i key={i.key} style={{ left: part(i.start), width: `calc(${part(i.end)} - ${part(i.start)})` } as CSSProperties} />)}</div>
-              {!phone && <ul>{shown.map(e => <li key={e.key} className={[e.kind, e.done && 'done', e.late && 'late'].filter(Boolean).join(' ')}><Press e={e} title={`${e.label}, ${e.title}`}>{e.color && swatch(e.color)}<span className="vh">{e.label}: </span>{e.title}</Press></li>)}
+              {phone && <div className="dots" aria-hidden="true">{list.slice(0, 5).map(e => <i key={e.key} className={e.kind} style={{ color: `var(--${e.color ?? 'gray'})` }} />)}</div>}
+              {!phone && <ul>{shown.map(e => <li key={e.key} className={[e.kind, e.done && 'done', e.late && 'late'].filter(Boolean).join(' ')}><Press e={e} title={`${e.label}, ${e.title}`}>{swatch(e.color ?? 'gray')}<span className="vh">{e.label}: </span>{e.title}</Press></li>)}
                 {list.length > shown.length && <li><a className="more" href={withQuery({ view: 'day', on: d.today ? null : d.iso })}>{list.length - shown.length} more</a></li>}</ul>}
             </td>
           )

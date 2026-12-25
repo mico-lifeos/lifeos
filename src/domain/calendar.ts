@@ -41,6 +41,9 @@ export interface CalItem {
   conflict?: boolean
 }
 
+/** An exam says that it is one, also where its title does not. */
+export const nameOf = (i: Pick<CalItem, 'kind' | 'title'>) => (i.kind === 'exam' && !/\b(exams?|quiz(zes)?|tests?|midterms?|finals?|orals?|recitation|defen[cs]e)\b/i.test(i.title) ? `${i.title} exam` : i.title)
+
 export function eventItems(events: CalendarEvent[], from: ISODate, to: ISODate, tz: string): CalItem[] {
   const out: CalItem[] = []
   for (const e of events) {

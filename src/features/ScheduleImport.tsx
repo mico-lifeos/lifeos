@@ -71,7 +71,7 @@ export function ScheduleImport({ term, onClose }: { term: Term; onClose: () => v
         <Field label="Last day of classes"><input className="input" type="date" value={end} min={start} onChange={e => setEnd(e.target.value)} /></Field></div>
       {subjects.length > 0 && <div className="table-wrap"><table className="data"><thead><tr><th>Subject</th><th className="num">Units</th><th>Meetings</th></tr></thead><tbody>
         {subjects.map((s, i) => <tr key={i}><td><strong>{s.code}</strong> {s.name !== s.code && s.name}{s.professor && <span className="small muted"> · {s.professor}</span>}{known(s) && <span className="badge" style={{ marginLeft: 6 }}>Already here</span>}</td><td className="num">{s.units ?? '–'}</td>
-          <td>{s.meetings.map((m, j) => <div key={j}>{m.days.map(d => DAYS[d]).join(', ')} {formatClock(m.start)} – {formatClock(m.end)}{m.room && <span className="muted"> · {m.room}</span>}</div>)}</td></tr>)}</tbody></table></div>}
+          <td>{s.meetings.map((m, j) => <div key={j}>{m.days.map(d => DAYS[d]).join(', ')} {formatClock(m.start)} to {formatClock(m.end)}{m.room && <span className="muted"> · {m.room}</span>}</div>)}</td></tr>)}</tbody></table></div>}
       {(overlap.length > 0 || (!fromClaude && read.issues.length > 0)) && <div className="note warn" role="status"><strong><TriangleAlert size={14} aria-hidden="true" /> Check these</strong><ul>{[...overlap, ...(fromClaude ? [] : read.issues)].slice(0, 8).map(x => <li key={x}>{x}</li>)}</ul></div>}
       {ask && text.trim() && !fromClaude && (read.issues.length > 0 || !read.subjects.length) && <button type="button" className="btn" disabled={!!busy} onClick={readWithClaude}>{busy === 'reading' ? 'Reading…' : 'Read it with Claude'}</button>}
     </Dialog>

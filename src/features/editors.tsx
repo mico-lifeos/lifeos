@@ -8,7 +8,7 @@ import { addDays, localDate, localTime, today, zoned } from '../domain/dates'
 import { isOpen, safeUrl } from '../domain/tasks'
 import type { CalendarEvent, EventKind, Link, Priority, Recurrence, RequirementType, SubmissionState, Task, TaskKind, TaskStatus } from '../domain/types'
 import { PRIORITY_LABEL, STATUS_LABEL } from '../domain/types'
-import { CheckButton, Dialog, Field, ask, confirmDiscard } from '../ui/ui'
+import { CheckButton, Dialog, Field, TimeField, ask, confirmDiscard } from '../ui/ui'
 import { toast } from '../ui/toast'
 import { useTaskActions } from './actions'
 import { ExternalDialog } from './External'
@@ -308,6 +308,7 @@ function EventEditor({ id, defaults, occurrence, onClose }: { id?: string; defau
       if (f.endDate < f.date) return 'The end date is before the start date.'
       Object.assign(base, { start_date: f.date, end_date: f.endDate, start_at: null, end_at: null })
     } else {
+      if (![f.startTime, f.endTime].every(t => /^\d\d:\d\d$/.test(t))) return 'Give a start and an end, for example 9:30 AM.'
       const start = zoned(f.date, f.startTime, tz)
       let end = zoned(f.date, f.endTime, tz)
       if (end <= start) end = zoned(addDays(f.date, 1), f.endTime, tz) // runs past midnight
@@ -390,8 +391,8 @@ function EventEditor({ id, defaults, occurrence, onClose }: { id?: string; defau
         {f.allDay
           ? <Field label="End date"><input className="input" type="date" value={f.endDate} min={f.date} onChange={e => up('endDate', e.target.value)} /></Field>
           : <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
-              <Field label="Starts"><input className="input" type="time" value={f.startTime} onChange={e => up('startTime', e.target.value)} /></Field>
-              <Field label="Ends"><input className="input" type="time" value={f.endTime} onChange={e => up('endTime', e.target.value)} /></Field>
+              <Field label="Starts"><TimeField className="input" value={f.startTime} onChange={v => up('startTime', v)} /></Field>
+              <Field label="Ends"><TimeField className="input" value={f.endTime} onChange={v => up('endTime', v)} /></Field>
             </div>}
         {!(recurringInstance && scope === 'this') && <div className="full"><RecurrencePicker value={f.recurrence} onChange={r => up('recurrence', r)} anchor={f.date} /></div>}
         <Field label="Subject">

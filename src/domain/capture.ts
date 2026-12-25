@@ -120,7 +120,7 @@ export function parseCapture(input: string, ctx: CaptureContext, literal: string
     if (start && end && !a1 && a2 && start >= end) start = clock(h1, m1, a2.startsWith('p') ? 'am' : 'pm')
     if (!start || !end || start === end) return null
     out.time = start; out.endTime = end
-    return `${formatClock(start)} – ${formatClock(end)}`
+    return `${formatClock(start)} to ${formatClock(end)}`
   }) || take(/\b(?:at |by |due (?:at )?)?(\d{1,2})(?::(\d{2}))?\s*(am|pm|nn)\b/i, 'time', m => {
     if (/^\s*(by|due)/i.test(m[0])) out.deadline = true
     return (out.time = clock(m[1], m[2], m[3].toLowerCase() === 'nn' ? 'pm' : m[3])) && formatClock(out.time)

@@ -6,9 +6,9 @@
 export const COMMON = `
 float h1(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 vec2 h2(vec2 p){float n=h1(p);return vec2(n,h1(p+n*7.+17.1));}
-float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}
+float vn(vec2 p){vec2 i=floor(p),f=p-i;f=f*f*f*(f*(f*6.-15.)+10.);return mix(mix(h1(i),h1(i+vec2(1,0)),f.x),mix(h1(i+vec2(0,1)),h1(i+vec2(1,1)),f.x),f.y);}
 vec2 gr(vec2 i){float a=6.2831853*h1(i);return vec2(cos(a),sin(a));}
-float gn(vec2 p){vec2 i=floor(p),f=fract(p),u=f*f*f*(f*(f*6.-15.)+10.);return 1.5*mix(mix(dot(gr(i),f),dot(gr(i+vec2(1,0)),f-vec2(1,0)),u.x),mix(dot(gr(i+vec2(0,1)),f-vec2(0,1)),dot(gr(i+vec2(1,1)),f-vec2(1,1)),u.x),u.y);}
+float gn(vec2 p){vec2 i=floor(p),f=p-i,u=f*f*f*(f*(f*6.-15.)+10.);return 1.5*mix(mix(dot(gr(i),f),dot(gr(i+vec2(1,0)),f-vec2(1,0)),u.x),mix(dot(gr(i+vec2(0,1)),f-vec2(0,1)),dot(gr(i+vec2(1,1)),f-vec2(1,1)),u.x),u.y);}
 const mat2 M=mat2(1.6,1.2,-1.2,1.6);
 float fbm(vec2 p){float s=0.,a=.5;for(int i=0;i<4;i++){s+=a*gn(p);p=M*p+11.3;a*=.5;}return s;}
 mat2 rot(float a){float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}
@@ -46,7 +46,8 @@ vec3 surface(){
   vec3 F=mix(vec3(1.,.37,.165),vec3(.86,.225,.085),smoothstep(-.5,.5,gn(q*1.1+a.z*2.7)));
   float lit=mix(.25,1.,sh)*ao;
   vec3 c=F*(.004+.022*n.z*n.z*ao)+F*(key*(.155+1.0*L)+low*(.050+.32*L))*lit+vec3(1.,.70,.47)*line*lit*(.12+1.5*L)+vec3(.13,.25,.45)*cold*.13*ao;
-  float heat=a.y*(.09+1.02*L)+L*L*.12*(1.-smoothstep(.0,.5,h));
+  float crust=smoothstep(.72,.97,a.y)*(.28+.72*smoothstep(-.16,.24,gn(q*13.+a.w*5.)+.45*gn(q*31.)));
+  float heat=a.y*(1.-.62*crust)*(.09+1.02*L)+L*L*.12*(1.-smoothstep(.0,.5,h));
   c+=vec3(1.,.22,.030)*heat*heat*1.35+vec3(1.,.60,.22)*pow(heat,5.)*.9;
   return c*mix(1.,.62,C);
 }` },
@@ -57,7 +58,7 @@ vec3 surface(){
 vec4 field(vec2 q,float t){return vec4(.20*fbm(q*1.1+3.),0.,0.,0.);}`,
     surface: `
 vec4 facet(vec2 p,float t,float z){
-  vec2 i=floor(p),f=fract(p),id=vec2(0); float d1=9.,d2=9.;
+  vec2 i=floor(p),f=p-i,id=vec2(0); float d1=9.,d2=9.;
   vec2 c0=vec2(0);
   for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 g=vec2(x,y),r=g+h2(i+g+z)*.9+.05-f; float d=abs(r.x*.9+r.y*.35)+abs(r.y*.85-r.x*.25); if(d<d1){d2=d1;d1=d;id=i+g;c0=r;}else if(d<d2)d2=d;}
   float k=h1(id+3.3+z); vec2 tilt=(h2(id+7.7+z)-.5)*1.9+.16*vec2(sin(t*.21+k*40.),cos(t*.17+k*31.))+c0*vec2(.55,-.75)*(k-.3);
@@ -170,14 +171,16 @@ vec4 field(vec2 q,float t){
 vec3 surface(){
   ${STUDIO}
   float brush=vn(vec2(a.y*150.,q.x*7.))*.6+vn(vec2(a.y*330.,q.x*15.))*.4;
-  float room=.64+.22*smoothstep(-.8,.7,u)-.13*hump(u,-.70,-.22,.16)+.055*(brush-.5);
-  vec3 c=vec3(.875,.905,.945)*room*mix(.86,1.,ao)*mix(.90,1.,sh);
-  float th=clamp(.44+u*.42+a.w*.52+h*1.3,0.,1.)*5.;
-  vec3 tint=mix(vec3(1.06,1.06,1.06),vec3(1.12,.92,.58),smoothstep(0.,1.,th)); tint=mix(tint,vec3(1.02,.60,.46),smoothstep(1.,2.,th)); tint=mix(tint,vec3(.60,.38,.86),smoothstep(2.,3.,th)); tint=mix(tint,vec3(.26,.50,1.06),smoothstep(3.,4.,th)); tint=mix(tint,vec3(.66,.98,1.14),smoothstep(4.,5.,th));
-  float warm=(.16+.84*L)*(1.-.60*C);
-  c=mix(c,c*(.20+.86*tint),warm);
-  float key=hump(u,.40,.80,.13)*hump(v,-.8,.8,.3);
-  c+=vec3(1.,.99,.97)*key*(.10+.30*L)*sh+vec3(1.)*pow(max(dot(n,normalize(K+vec3(0,0,1))),0.),70.)*(.04+.40*L);
+  // What a polished surface shows: a bright sky, a dark line where sky and ground meet, a grey ground. Heat colours only as thin lines along that edge.
+  float sky=smoothstep(.02,.46,u),line=hump(u,-.13,.04,.085)*(1.-.35*C),ground=smoothstep(-.18,-.85,u);
+  float room=.655+.20*sky+.045*hump(u,.40,.62,.10)-.05*smoothstep(.1,.8,abs(v))*sky-(.24+.20*L)*line-.12*ground+.050*(brush-.5);
+  vec3 c=mix(vec3(.80,.835,.885),vec3(.945,.960,.985),sky)*room*mix(.84,1.,ao)*mix(.88,1.,sh);
+  float warm=(.10+.90*L)*(1.-.70*C),x=u+.10*a.w;
+  c*=mix(vec3(1),vec3(1.13,.93,.70),warm*.80*exp(-pow((x-.17)/.075,2.)));
+  c*=mix(vec3(1),vec3(1.02,.72,.72),warm*.60*exp(-pow((x-.06)/.050,2.)));
+  c*=mix(vec3(1),vec3(.62,.80,1.20),warm*.75*exp(-pow((x+.17)/.075,2.)));
+  float key=hump(u,.40,.80,.13)*hump(v,-.42,.30,.26);
+  c+=vec3(1.,.99,.97)*key*(.08+.26*L)*sh+vec3(1.)*pow(max(dot(n,normalize(K+vec3(0,0,1))),0.),70.)*(.04+.40*L);
   return c;
 }` },
 

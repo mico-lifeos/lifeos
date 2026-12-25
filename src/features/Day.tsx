@@ -41,8 +41,8 @@ export function Slat({ i, d, tall, span }: { i: ItemView; d: DayView; tall: numb
   const cls = ['slat', i.past && 'past', i.now && 'live-now', i.task && 'work', i.idea && 'idea', i.done && 'done', i.free && 'loose', i.len < 50 && 'thin', d.items.some(o => o.start > i.start && o.start < i.end && o.start - i.start < 90) && 'tight', i.lanes > 1 && (beside(i, d) ? 'half' : i.lane > 0 && 'atop')].filter(Boolean).join(' ')
   const more = [i.place, i.done && 'done', i.conflict && !i.past && 'overlaps', i.idea && 'suggested'].filter(Boolean)
   return (
-    <li ref={el} className={cls} data-key={i.key} title={`${i.title}, ${clockRange(i.start, i.end)}`} style={css({ '--s': i.start, '--e': i.end, '--l': i.lane, '--n': i.lanes, '--lines': Math.max(1, Math.floor(((i.len * tall) / span - 6) / 17)) })}>
-      <Open i={i}><b>{i.title}</b><span className="num">{clock(i.start)}<i className="rest"> to {clock(i.end)}{more.map(m => <i key={m as string} className={m === 'overlaps' ? 'flag' : undefined}>, {m}</i>)}</i></span></Open>
+    <li ref={el} className={cls} data-key={i.key} title={[i.title, clockRange(i.start, i.end), ...more].join(', ')} style={css({ '--s': i.start, '--e': i.end, '--l': i.lane, '--n': i.lanes, '--lines': Math.max(1, Math.floor(((i.len * tall) / span - 6) / 17)) })}>
+      <Open i={i}><b>{i.title}</b><span className="num"><i>{clock(i.start)}</i><i className="rest"> to {clock(i.end)}{more.map(m => <i key={m as string} className={m === 'overlaps' ? 'flag' : undefined}>, {m}</i>)}</i></span></Open>
     </li>
   )
 }

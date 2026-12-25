@@ -1,7 +1,7 @@
 // What the screens show, worked out from the records, the clock and the settings. Pure: no React, no saving, nothing from a network.
 // Every rule (next action, planning, levelling, grades, repeats) stays in its own module; this file only joins them into flat views.
 import { STAGE_LABEL, stageOf } from './academics'
-import { itemsInRange, layoutDay, markConflicts, timedOn, type CalItem, type CalendarView } from './calendar'
+import { itemsInRange, layoutDay, markConflicts, nameOf, timedOn, type CalItem, type CalendarView } from './calendar'
 import { addDays, clock, diffDays, formatDate, hhmm, localDate, localMinutes, minutesLabel, relativeDay, startOfWeek, zoned } from './dates'
 import { computeGrades } from './grades'
 import { cadence, dueToday, goalProgress, loggedOn, weekStatus } from './habits'
@@ -64,7 +64,7 @@ export function view({ data: db, now, tz, settings: S, external = [], pace = 1, 
   function itemView(i: CalItem & { lane?: number; lanes?: number }, d: ISODate) {
     const e = i.source === 'event' ? eventOf.get(i.sourceId) : undefined, t = i.source === 'task' ? taskOf.get(i.sourceId) : undefined
     const start = i.startMin!, end = i.endMin!
-    return { key: i.key, id: i.sourceId, item: i as CalItem | null, task: i.source === 'task', external: i.source === 'external', kind: i.kind as string, title: i.title, start, end, len: end - start, lane: i.lane ?? 0, lanes: i.lanes ?? 1,
+    return { key: i.key, id: i.sourceId, item: i as CalItem | null, task: i.source === 'task', external: i.source === 'external', kind: i.kind as string, title: nameOf(i), start, end, len: end - start, lane: i.lane ?? 0, lanes: i.lanes ?? 1,
       place: e?.location ?? '', area: t ? area(t.subject_id, t.project_id, t.category_id) : area(i.subjectId, null, i.categoryId),
       done: !!i.done, free: !!i.free, past: d < D0 || (d === D0 && end <= minute), now: d === D0 && start <= minute && end > minute, conflict: !!i.conflict, repeats: i.recurring, idea: false, why: '' }
   }

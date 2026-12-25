@@ -86,6 +86,14 @@ export function relativeDay(d: ISODate, todayDate: ISODate) {
   return formatDate(d, sameYear ? { weekday: 'short', month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' })
 }
 
+/** The year is named only where the day is far enough away to be taken for another year's. */
+export const yearIf = (d: ISODate, ref: ISODate): Intl.DateTimeFormatOptions => (Math.abs(diffDays(ref, d)) > 180 ? { year: 'numeric' } : {})
+/** “December 28 to January 3”, “March 6 to 12, 2028”. A month and its day never part at the end of a line. */
+export function daysText(from: ISODate, to: ISODate, ref: ISODate) {
+  const name = (d: ISODate) => formatDate(d, { month: 'long', day: 'numeric' }).replace(' ', '\u00a0')
+  return `${name(from)} to ${from.slice(0, 7) === to.slice(0, 7) ? Number(to.slice(8)) : name(to)}${yearIf(from, ref).year ? `, ${to.slice(0, 4)}` : ''}`
+}
+
 /** For the middle of a sentence: “today”, “yesterday”, but still “Friday”. */
 export const dayIn = (d: ISODate, ref: ISODate) => relativeDay(d, ref).replace(/^(Today|Tomorrow|Yesterday)/, m => m.toLowerCase())
 /** “Fri 25”. */

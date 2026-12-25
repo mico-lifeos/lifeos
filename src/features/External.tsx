@@ -31,7 +31,7 @@ export function useExternal(from: ISODate, to: ISODate): External {
 export function ExternalDialog({ item, onClose }: { item: CalItem; onClose: () => void }) {
   const { timezone: tz } = useSettings()
   return (
-    <Dialog open onClose={onClose} title={item.title} footer={<button type="button" className="btn" onClick={onClose}>Close</button>}>
+    <Dialog open small onClose={onClose} title={item.title} footer={<button type="button" className="btn" onClick={onClose}>Close</button>}>
       <p>{item.allDay ? 'All day' : `${formatDateTime(item.start!, tz)}${item.end ? ` to ${formatDateTime(item.end, tz)}` : ''}`}</p>
       <p className="small muted">From Google Calendar, read-only. Change it there and LifeOS follows.</p>
       {item.url && <a className="btn" href={item.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={15} aria-hidden="true" />Open in Google Calendar</a>}
