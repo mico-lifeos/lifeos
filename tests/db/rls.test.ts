@@ -5,7 +5,7 @@ import { as, createDb, INTRUDER, OWNER } from './harness'
 let db: Awaited<ReturnType<typeof createDb>>
 const TABLES = ['user_settings', 'categories', 'terms', 'subjects', 'grading_categories', 'study_topics', 'projects',
   'milestones', 'tasks', 'academic_requirements', 'assessments', 'events', 'inbox_items',
-  'goals', 'habits', 'habit_logs', 'focus_sessions', 'activity', 'notes', 'money_entries', 'money_budgets']
+  'goals', 'habits', 'habit_logs', 'focus_sessions', 'activity', 'notes', 'money_entries', 'money_budgets', 'syllabi', 'source_items', 'source_state', 'briefings']
 
 beforeAll(async () => { db = await createDb() }, 60_000)
 

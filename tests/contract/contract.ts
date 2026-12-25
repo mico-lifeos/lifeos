@@ -117,7 +117,41 @@ export const CONTRACT: Check[] = [
     await b.remove('money_entries', [m.id])
     await b.remove('notes', [n])
   } },
+  { name: 'keeps a syllabus with its subject, one row per outside item, and one briefing per day', async run(b) {
+    const s = id(), t = id(), at = '2026-12-25T23:00:00.000Z'
+    await b.insert('subjects', [{ id: s, name: 'Subject', objectives: 'Analyse a frame' }])
+    await b.insert('tasks', [{ id: t, title: 'Plate 1' }])
+    const file = { subject_id: s, file_name: 'syllabus.pdf', file_type: 'pdf' as const, file_size: 10, file_hash: 'a'.repeat(64), pages: 2, content: 'Quizzes 30%', facts: [{ kind: 'weight' as const, text: 'Quizzes 30%', page: 1, line: 3, ref: null }] }
+    const [y] = await b.insert('syllabi', [file])
+    same(y.facts, file.facts, 'facts come back as they were saved')
+    await fails(b.insert('syllabi', [file]), 'the same file for the same subject twice')
+    const work = { source: 'google_classroom' as const, account: 'School', container_id: 'c1', external_id: 'w1', kind: 'work' as const, title: 'Plate 1', status: 'assigned' as const, seen_at: at, task_id: t, subject_id: s }
+    const [w] = await b.insert('source_items', [{ ...work, due_date: '2026-12-28' }])
+    await fails(b.insert('source_items', [work]), 'the same item twice')
+    await b.insert('source_items', [{ ...work, account: 'Second account' }])
+    await fails(b.insert('source_items', [{ ...work, external_id: 'w2', due_date: '2026-12-28', due_at: at }]), 'two deadlines on one item')
+    await fails(b.insert('source_items', [{ ...work, external_id: 'w3', kind: 'event', status: 'confirmed', start_at: at }]), 'an event without an end')
+    await fails(b.insert('source_items', [{ ...work, external_id: 'w4', url: 'javascript:alert(1)' }]), 'a link that is no web address')
+    await b.remove('tasks', [t])
+    same((await b.list('source_items')).find(x => x.id === w.id)?.task_id ?? null, null, 'the outside item outlives the task')
+    const [k] = await b.insert('source_state', [{ source: 'google_classroom', account: 'School' }])
+    same([k.status, k.containers, k.cursors, k.enabled], ['never', [], {}, true], 'a new source has not been read')
+    await fails(b.insert('source_state', [{ source: 'google_classroom', account: 'School' }]), 'a second state for one account')
+    const [d] = await b.insert('briefings', [{ day: '2026-12-26', state: 'making', made_by: 'open', tried_at: at }])
+    await fails(b.insert('briefings', [{ day: '2026-12-26', state: 'making', made_by: 'schedule', tried_at: at }]), 'a second briefing for a day')
+    await fails(b.update('briefings', d.id, { state: 'ready' }), 'a finished briefing without its text')
+    const done = await b.update('briefings', d.id, { state: 'partial', made_at: at, content: { say: 'One class today.' } })
+    same([done.state, done.content], ['partial', { say: 'One class today.' }], 'the briefing is kept')
+    await b.remove('subjects', [s])
+    same((await b.list('syllabi')).length, 0, 'a syllabus goes with its subject')
+    same((await b.list('source_items')).map(x => x.subject_id ?? null), [null, null], 'outside items stay without it')
+    await b.remove('source_items', (await b.list('source_items')).map(x => x.id))
+    await b.remove('source_state', [k.id])
+    await b.remove('briefings', [d.id])
+  } },
   { name: 'exports, wipes and restores everything with the same ids', async run(b) {
+    await b.insert('source_items', [{ source: 'google_calendar', account: 'Personal', container_id: 'main', external_id: 'e1', kind: 'event', title: 'Dentist', status: 'confirmed', start_date: '2026-12-26', end_date: '2026-12-26', seen_at: '2026-12-25T00:00:00.000Z', was: { title: 'Dentist?' } }])
+    await b.insert('briefings', [{ day: '2026-12-25', state: 'ready', made_by: 'open', tried_at: '2026-12-25T00:00:00.000Z', made_at: '2026-12-25T00:00:01.000Z', content: { say: 'Nothing is due.' } }])
     await b.insert('money_budgets', [{ category: 'Transport', monthly_limit: 1200.25 }])
     await b.insert('notes', [{ title: 'Kept', pinned: true }])
     await b.insert('events', [{ title: 'Class', kind: 'class', start_at: '2026-12-21T00:00:00.000Z', end_at: '2026-12-21T01:00:00.000Z', recurrence: { freq: 'weekly', interval: 1, byWeekday: [1] } }])

@@ -71,6 +71,9 @@ foreign keys `(ref_id, user_id)`, so a row can only point at rows of the same ac
 | `habits`, `habit_logs` | Set weekdays or "N days a week"; at most one log per day. |
 | `notes` | Plain text with a title, optionally with a subject and a project. |
 | `money_entries`, `money_budgets` | Spending and income as typed in; one monthly limit per category. |
+| `syllabi` | What a syllabus says and what became of each fact. The file itself stays on the device. |
+| `source_items`, `source_state` | Read-only copies of outside calendars and courses with their links to LifeOS records, and how the last reading went. |
+| `briefings` | One morning briefing per day, kept as it was made. The row is also the lock. |
 | `focus_sessions` | Tracked work. `ended_at` null means running; at most one runs at a time. |
 | `activity` | What Claude changed, with what is needed to undo it. |
 

@@ -44,7 +44,7 @@ const url = `https://${PROD_REF}.supabase.co`
 const key = bundle.match(/sb_publishable_[A-Za-z0-9_-]{10,}/)?.[0]
 check('publishable key present in bundle (expected, public)', !!key)
 const H = { apikey: key, Authorization: `Bearer ${key}` }
-for (const t of ['tasks', 'events', 'subjects', 'user_settings', 'inbox_items', 'notes', 'money_entries', 'money_budgets']) {
+for (const t of ['tasks', 'events', 'subjects', 'user_settings', 'inbox_items', 'notes', 'money_entries', 'money_budgets', 'syllabi', 'source_items', 'source_state', 'briefings']) {
   const r = await get(`${url}/rest/v1/${t}?select=user_id&limit=1`, { headers: H }) // user_id exists on every table
   check(`anon read refused: ${t}`, r.status === 401 || r.status === 403 || (r.status === 200 && r.text === '[]') ? r.status !== 200 : false, `${r.status}`)
 }

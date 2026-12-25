@@ -74,8 +74,8 @@ describe('the website on a database without the newer tables', () => {
       const u = new URL(String(url)), table = u.pathname.split('/').pop()!, body = init.body ? JSON.parse(String(init.body)) : null
       const json = (status: number, x: unknown) => new Response(JSON.stringify(x), { status, headers: { 'content-type': 'application/json' } })
       sent.push({ method: init.method ?? 'GET', path: table, body })
-      if (['goals', 'habits', 'habit_logs', 'focus_sessions', 'activity', 'notes', 'money_entries', 'money_budgets'].includes(table)) return json(404, { code: 'PGRST205', message: `Could not find the table 'public.${table}'` })
-      if ([body].flat().some(r => r && ('goal_id' in r || 'plan_start' in r)) || /goal_id|plan_start/.test(u.search)) return json(400, { code: 'PGRST204', message: 'Could not find the column in the schema cache' })
+      if (['goals', 'habits', 'habit_logs', 'focus_sessions', 'activity', 'notes', 'money_entries', 'money_budgets', 'syllabi', 'source_items', 'source_state', 'briefings'].includes(table)) return json(404, { code: 'PGRST205', message: `Could not find the table 'public.${table}'` })
+      if ([body].flat().some(r => r && ('goal_id' in r || 'plan_start' in r || 'objectives' in r)) || /goal_id|plan_start|objectives/.test(u.search)) return json(400, { code: 'PGRST204', message: 'Could not find the column in the schema cache' })
       return json(200, [body].flat().filter(Boolean))
     })
     return sent
@@ -89,6 +89,9 @@ describe('the website on a database without the newer tables', () => {
     await expect(b.update('user_settings', id(1), { plan_start: 540 })).rejects.toThrow(/needs its latest update/)
     await expect(b.insert('goals', [{ title: 'G' }])).rejects.toThrow(/needs its latest update/)
     expect(await b.list('goals')).toEqual([])
+    expect(await b.insert('subjects', [{ id: id(3), name: 'S', objectives: null }])).toEqual([{ id: id(3), name: 'S' }])
+    await expect(b.update('subjects', id(3), { objectives: 'Analyse a frame' })).rejects.toThrow(/needs its latest update/)
+    expect(await b.list('briefings')).toEqual([])
   })
   it('a full replacement is refused before the first delete when it could not be finished', async () => {
     const sent = old(), b = supabaseBackend('https://ref.supabase.co', 'sb_publishable_test')

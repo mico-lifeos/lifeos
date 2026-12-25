@@ -7,7 +7,7 @@
 import { DEFAULTS } from '../domain/defaults'
 import { FOREIGN_KEYS, KEY, type TableName } from '../domain/types'
 import { ConflictError, type Backend, type CompleteResult, type Damaged, type Row } from './backend'
-import { rowProblem } from './portability'
+import { UNIQUE, rowProblem } from './portability'
 
 export type Doc = Record<string, unknown>
 export interface DocStore {
@@ -50,6 +50,8 @@ export function docBackend(kind: Backend['kind'], store: DocStore, owner: string
     }
     if (table === 'habit_logs') for (const [k, r] of await store.read(table)) if (k !== row.id && r.habit_id === row.habit_id && r.log_date === row.log_date) throw coded('Already logged for that day.', '23505')
     if (table === 'money_budgets') for (const [k, r] of await store.read(table)) if (k !== row.id && r.category === row.category) throw coded('This category already has a limit.', '23505')
+    const same = UNIQUE[table]
+    if (same) for (const [k, r] of await store.read(table)) if (k !== row.id && same.every(c => r[c] === row[c])) throw coded('This is already here.', '23505')
     if (table === 'focus_sessions' && !row.ended_at) for (const [k, r] of await store.read(table)) if (k !== row.id && !r.ended_at) throw coded('A focus session is already running.', '23505')
   }
 

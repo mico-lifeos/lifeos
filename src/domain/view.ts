@@ -116,7 +116,7 @@ export function view({ data: db, now, tz, settings: S, external = [], pace = 1, 
     const week = startOfWeek(D0, S.week_start), classes = db.events.filter(e => e.subject_id === id && e.kind === 'class')
     return { id, raw: s, name: s.name, code: s.code, target: s.target_percent, grade, marks, cats: grade.categories.map(c => ({ ...c, marks: marks.filter(m => m.category_id === c.id) })), loose: marks.filter(m => !cats.some(c => c.id === m.category_id)),
       work: work.filter(t => !t.done).sort((a, b) => (a.due ?? '9').localeCompare(b.due ?? '9')), handed: work.filter(t => t.done),
-      topics: db.study_topics.filter(t => t.subject_id === id).sort((a, b) => a.created_at.localeCompare(b.created_at)).map(t => ({ id: t.id, raw: t, title: t.title, due: isDue(t, D0), next: t.status === 'mastered' ? 'mastered' : t.next_review_on ? lower(t.next_review_on < D0 ? 'today' : day_(t.next_review_on)) : 'not started' })),
+      topics: db.study_topics.filter(t => t.subject_id === id).sort((a, b) => a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at)).map(t => ({ id: t.id, raw: t, title: t.title, due: isDue(t, D0), next: t.status === 'mastered' ? 'mastered' : t.next_review_on ? lower(t.next_review_on < D0 ? 'today' : day_(t.next_review_on)) : 'not started' })),
       classes, meets: items(week, addDays(week, 6)).filter(i => i.kind === 'class' && i.subjectId === id && !i.allDay).map(i => `${formatDate(i.date, { weekday: 'short' })} ${clock(i.startMin!)}`) }
   }
   const project = (id: string) => {

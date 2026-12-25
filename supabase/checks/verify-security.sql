@@ -5,7 +5,8 @@
 with t(name) as (values ('user_settings'), ('categories'), ('terms'), ('subjects'), ('grading_categories'), ('study_topics'),
   ('projects'), ('milestones'), ('tasks'), ('academic_requirements'), ('assessments'), ('events'), ('inbox_items'),
   ('goals'), ('habits'), ('habit_logs'), ('focus_sessions'), ('activity'),
-  ('notes'), ('money_entries'), ('money_budgets')),
+  ('notes'), ('money_entries'), ('money_budgets'),
+  ('syllabi'), ('source_items'), ('source_state'), ('briefings')),
 h(name) as (values ('app_owner'), ('oauth_client'), ('app_code'))
 select 'no table is missing from this list' as check, (select count(*) from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')) = (select count(*) from t) as ok
 union all

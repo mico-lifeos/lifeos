@@ -21,8 +21,8 @@ export function linkedBackend(call: CallTool, code: string, auth: Omit<Backend, 
     }
   }
   // Apart from the rest: these need the code, and a connector from before 0.3 does not know them. The other pages keep working then.
-  const own = new Set<TableName>(['notes', 'money_entries', 'money_budgets'])
-  const readOwn = (tables: TableName[]) => readAll(tables).catch((e: Error & { code?: string }) => { throw e.code || !/invalid/i.test(e.message) ? e : new Error('The LifeOS connector is older than this app. Update it to see notes and money.') })
+  const own = new Set<TableName>(['notes', 'money_entries', 'money_budgets', 'syllabi', 'source_items', 'source_state', 'briefings'])
+  const readOwn = (tables: TableName[]) => readAll(tables).catch((e: Error & { code?: string }) => { throw e.code || !/invalid/i.test(e.message) ? e : new Error('The LifeOS connector is older than this app. Update it to see notes, money, syllabi and briefings.') })
   return {
     ...auth,
     kind: 'linked',

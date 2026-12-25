@@ -7,7 +7,7 @@ import { FOREIGN_KEYS, KEY, TABLE_ORDER, type CalendarEvent, type TableName, typ
 import type { Backend, Damaged } from './backend'
 
 export const FORMAT = 'lifeos-export'
-export const VERSION = 3 // 2 adds goals, habits, habit_logs, focus_sessions and activity; 3 adds notes, money_entries and money_budgets. Older files still import
+export const VERSION = 4 // 2 adds goals, habits, habit_logs, focus_sessions and activity; 3 notes, money_entries and money_budgets; 4 syllabi, sources and briefings. Older files still import
 
 const uuid = z.uuid()
 const date = z.string().refine(isISODate, 'invalid date')
@@ -17,6 +17,8 @@ const text = (max: number) => z.string().max(max)
 const prio = z.number().int().min(0).max(4)
 /** Centavos at most, as the database column stores it: a longer fraction would come back changed. */
 const money = z.number().positive().max(9_999_999_999.99).refine(n => Math.abs(n * 100 - Math.round(n * 100)) < 1e-4, 'more than two decimals')
+const minute = z.number().int().min(0).max(1439)
+const source = z.enum(['google_calendar', 'google_classroom', 'classroom_list'])
 const color = z.enum(['gray', 'red', 'orange', 'yellow', 'green', 'teal', 'blue', 'indigo', 'purple', 'pink'])
 const link = z.object({ label: text(80).optional(), url: z.url({ protocol: /^(https?|mailto)$/ }) })
 const recurrence = z.object({
@@ -31,15 +33,16 @@ export const SCHEMAS = {
     review_ladder: z.array(z.number().int().min(1).max(3650)).min(1).max(12), reminders_enabled: z.boolean(),
     plan_start: z.number().int().min(0).max(1439).default(480), plan_end: z.number().int().min(1).max(1440).default(1320), default_estimate: z.number().int().min(5).max(600).default(45),
     today_layout: nul(z.object({ order: z.array(text(40)).max(40), hidden: z.array(text(40)).max(40) })), assistant_auto: z.array(text(40)).max(20).default([]),
-    currency: z.string().regex(/^[A-Z]{3}$/).default('PHP'), daily_limit: z.number().int().min(30).max(960).default(300), ...stamps }),
+    currency: z.string().regex(/^[A-Z]{3}$/).default('PHP'), daily_limit: z.number().int().min(30).max(960).default(300),
+    brief: z.object({ on: z.boolean(), at: minute, notify: z.boolean(), quiet: nul(z.tuple([minute, minute])) }).default({ on: true, at: 420, notify: false, quiet: null }), ...stamps }),
   categories: z.object({ id: uuid, name: text(60).min(1), color, sort_order: z.number(), ...stamps }),
   terms: z.object({ id: uuid, name: text(80).min(1), school_year: nul(text(20)), start_date: nul(date), end_date: nul(date), is_current: z.boolean(), ...stamps }),
   subjects: z.object({ id: uuid, term_id: nul(uuid), code: nul(text(30)), name: text(120).min(1), professor: nul(text(120)), units: nul(z.number().min(0).max(30)),
     color, grading_method: z.enum(['points', 'average']), target_percent: nul(z.number().min(0).max(100)), official_grade: nul(text(10)),
-    notes: nul(text(5000)), archived: z.boolean(), ...stamps }),
+    notes: nul(text(5000)), objectives: nul(text(5000)), archived: z.boolean(), ...stamps }),
   grading_categories: z.object({ id: uuid, subject_id: uuid, name: text(60).min(1), weight: z.number().min(0).max(100), sort_order: z.number(), ...stamps }),
   study_topics: z.object({ id: uuid, subject_id: uuid, title: text(200).min(1), status: z.enum(['not_started', 'learning', 'reviewing', 'mastered']),
-    step: z.number().int().min(0), last_reviewed_on: nul(date), next_review_on: nul(date), ...stamps }),
+    step: z.number().int().min(0), last_reviewed_on: nul(date), next_review_on: nul(date), sort_order: z.number().default(0), ...stamps }),
   projects: z.object({ id: uuid, name: text(120).min(1), description: nul(text(5000)), objective: nul(text(1000)), category_id: nul(uuid), subject_id: nul(uuid),
     status: z.enum(['planned', 'active', 'on_hold', 'completed', 'archived']), priority: prio, deadline: nul(date), links: z.array(link).max(50),
     notes: nul(text(20000)), completed_at: nul(ts), goal_id: nul(uuid), ...stamps }),
@@ -69,6 +72,20 @@ export const SCHEMAS = {
   notes: z.object({ id: uuid, title: text(200).min(1), body: nul(text(20000)), subject_id: nul(uuid), project_id: nul(uuid), pinned: z.boolean(), ...stamps }),
   money_entries: z.object({ id: uuid, entry_date: date, kind: z.enum(['expense', 'income']), amount: money, category: text(60).min(1), note: nul(text(300)), ...stamps }),
   money_budgets: z.object({ id: uuid, category: text(60).min(1), monthly_limit: money, ...stamps }),
+  syllabi: z.object({ id: uuid, subject_id: uuid, file_name: text(255).min(1), file_type: z.enum(['pdf', 'docx', 'text']), file_size: z.number().int().min(0),
+    file_hash: z.string().regex(/^[0-9a-f]{64}$/), pages: nul(z.number().int().min(1).max(5000)), content: nul(text(100000)),
+    facts: z.array(z.object({ kind: z.enum(['name', 'code', 'professor', 'units', 'term', 'class', 'weight', 'topic', 'objective', 'date']), text: text(500), page: nul(z.number().int()), line: z.number().int(),
+      ref: nul(z.object({ table: text(40), id: text(40) })) })).max(1000), ...stamps }),
+  source_items: z.object({ id: uuid, source, account: text(60).min(1), container_id: text(500).min(1), container_name: nul(text(200)), external_id: text(1100).min(1),
+    kind: z.enum(['event', 'work']), title: text(500).min(1), start_at: nul(ts), end_at: nul(ts), start_date: nul(date), end_date: nul(date), due_at: nul(ts), due_date: nul(date),
+    free: z.boolean(), status: z.enum(['confirmed', 'tentative', 'cancelled', 'assigned', 'missing', 'handed_in', 'returned', 'unknown']), location: nul(text(500)),
+    url: nul(z.url({ protocol: /^https$/ }).max(2000)), version: nul(text(500)), source_updated_at: nul(ts), seen_at: ts, baseline: z.boolean(), changed_at: nul(ts),
+    was: nul(z.record(z.string(), z.unknown())), gone_at: nul(ts), hidden: z.boolean(), task_id: nul(uuid), event_id: nul(uuid), subject_id: nul(uuid), ...stamps }),
+  source_state: z.object({ id: uuid, source, account: text(60).min(1), enabled: z.boolean(), status: z.enum(['never', 'ok', 'partial', 'failed', 'signed_out', 'refused']),
+    ok_at: nul(ts), tried_at: nul(ts), error: nul(text(300)), baseline_at: nul(ts), cursors: z.record(z.string(), z.string()),
+    containers: z.array(z.object({ id: text(500), name: text(200), on: z.boolean(), subject_id: nul(uuid) })).max(200), ...stamps }),
+  briefings: z.object({ id: uuid, day: date, state: z.enum(['making', 'ready', 'partial', 'failed']), made_by: z.enum(['schedule', 'open', 'you']), tries: z.number().int().min(1).max(100),
+    tried_at: ts, made_at: nul(ts), error: nul(text(300)), content: nul(z.record(z.string(), z.unknown())), seen_at: nul(ts), ...stamps }),
 } satisfies Record<TableName, z.ZodType>
 
 // Cross-field rules mirrored from the database CHECK constraints. A row that would be rejected by the database is
@@ -89,6 +106,15 @@ const CROSS: Partial<Record<TableName, (r: R) => string | null>> = {
   events: r => r.all_day
     ? (!r.start_date || !r.end_date || (r.end_date as string) < (r.start_date as string) || r.start_at || r.end_at ? 'all-day event needs valid start and end dates only' : null)
     : (!after(r.end_at, r.start_at) || r.start_date || r.end_date ? 'timed event needs a start and a later end time only' : null),
+  source_items: r => r.kind === 'work'
+    ? (r.start_at || r.end_at || r.start_date || r.end_date || (r.due_at && r.due_date) ? 'coursework has one deadline and no times of its own' : null)
+    : r.due_at || r.due_date || !!r.start_at === !!r.start_date || !!r.start_at !== !!r.end_at || !!r.start_date !== !!r.end_date || after(r.start_at, r.end_at) || (r.end_date as string) < (r.start_date as string) ? 'an event needs a start and an end, as times or as days' : null,
+  briefings: r => (r.state !== 'making' && (r.state === 'failed') === !!(r.made_at && r.content) ? 'state and content disagree' : null),
+}
+
+/** Columns that together may stand only once, as in the database. */
+export const UNIQUE: Partial<Record<TableName, string[]>> = {
+  syllabi: ['subject_id', 'file_hash'], source_items: ['source', 'account', 'container_id', 'external_id'], source_state: ['source', 'account'], briefings: ['day'],
 }
 
 /** Why the database would refuse this row, or null when it is fine. */
@@ -196,6 +222,11 @@ export function planImport(raw: string, existing: Partial<Record<TableName, Reco
     if (t === 'habit_logs') { // unique (habit_id, log_date)
       const seen = new Set(mode === 'merge' ? (existing.habit_logs ?? []).map(r => `${r.habit_id}|${r.log_date}`) : [])
       for (let k = 0; k < ok.length; k++) { const sig = `${ok[k].habit_id}|${ok[k].log_date}`; if (seen.has(sig)) { ok.splice(k--, 1); dup++ } seen.add(sig) }
+    }
+    const same = UNIQUE[t]
+    if (same) {
+      const sig = (r: Record<string, unknown>) => same.map(c => r[c]).join('|'), seen = new Set(mode === 'merge' ? (existing[t] ?? []).map(sig) : [])
+      for (let k = 0; k < ok.length; k++) { if (seen.has(sig(ok[k]))) { ok.splice(k--, 1); dup++ } else seen.add(sig(ok[k])) }
     }
     if (t === 'money_budgets') { // unique (category)
       const mine = new Map(mode === 'merge' ? (existing.money_budgets ?? []).map(r => [r.category, r.id]) : []), seen = new Set(mine.keys())

@@ -24,8 +24,8 @@ const row = z.record(z.string(), z.unknown())
 const code = z.string().max(200).describe('Held by the LifeOS app only. A chat does not have it and must not ask for it.')
 const APP_ONLY = 'For the LifeOS app itself. A chat cannot use this; use add_items or change_tasks.'
 const PAGE = 1000
-/** Read by the app only: a chat gets no notes and no money, whoever asks it to. */
-export const PRIVATE_TABLES: TableName[] = ['notes', 'money_entries', 'money_budgets']
+/** Read by the app only: a chat gets no notes, no money and no text that came from a file or an outside account, whoever asks it to. */
+export const PRIVATE_TABLES: TableName[] = ['notes', 'money_entries', 'money_budgets', 'syllabi', 'source_items', 'source_state', 'briefings']
 /** Answers stay well under the size a page or a chat accepts; the rest follows with the next cursor. */
 export const MAX_BYTES = 400_000
 
@@ -62,7 +62,7 @@ export function lifeosServer(sb: Db, now = () => new Date()): McpServer {
     const out: Partial<Record<TableName, unknown[]>> = {}
     let size = 0
     try {
-      if (tables.some(t => PRIVATE_TABLES.includes(t)) && !(c && await isApp(c))) return failed({ message: 'Notes and money can be read in the LifeOS app only, not in a chat.', code: 'app_only' })
+      if (tables.some(t => PRIVATE_TABLES.includes(t)) && !(c && await isApp(c))) return failed({ message: 'Notes, money, syllabi, outside accounts and briefings can be read in the LifeOS app only, not in a chat.', code: 'app_only' })
       for (const t of tables.slice(next ? tables.indexOf(next.table) : 0)) {
         out[t] = []
         for (let start = next?.table === t ? next.start : 0; ;) {

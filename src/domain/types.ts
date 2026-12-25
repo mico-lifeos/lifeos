@@ -136,6 +136,8 @@ export interface Subject extends Base {
   target_percent: number | null
   official_grade: string | null
   notes: string | null
+  /** What the course wants its students to be able to do, one per line. */
+  objectives: string | null
   archived: boolean
 }
 
@@ -159,6 +161,8 @@ export interface StudyTopic extends Base {
   step: number
   last_reviewed_on: ISODate | null
   next_review_on: ISODate | null
+  /** The order of the course; topics with the same number stand as they were added. */
+  sort_order: number
 }
 
 export const GOAL_AREAS = ['academics', 'career', 'health', 'finance', 'personal', 'skills'] as const
@@ -218,6 +222,34 @@ export interface Note extends Base { title: string; body: string | null; subject
 export interface MoneyEntry extends Base { entry_date: ISODate; kind: 'expense' | 'income'; amount: number; category: string; note: string | null }
 export interface MoneyBudget extends Base { category: string; monthly_limit: number }
 
+/** One thing a syllabus says, with the place where it says it. `ref`: the record it became after the owner approved it. */
+export interface SyllabusFact { kind: 'name' | 'code' | 'professor' | 'units' | 'term' | 'class' | 'weight' | 'topic' | 'objective' | 'date'; text: string; page: number | null; line: number; ref?: { table: string; id: string } | null }
+export interface Syllabus extends Base { subject_id: string; file_name: string; file_type: 'pdf' | 'docx' | 'text'; file_size: number; file_hash: string; pages: number | null; content: string | null; facts: SyllabusFact[] }
+
+export type SourceName = 'google_calendar' | 'google_classroom' | 'classroom_list'
+export type SourceStatus = 'confirmed' | 'tentative' | 'cancelled' | 'assigned' | 'missing' | 'handed_in' | 'returned' | 'unknown'
+/** An event or a piece of coursework as its source last showed it. Only its links (task, event, subject) and `hidden` belong to LifeOS. */
+export interface SourceItem extends Base {
+  source: SourceName; account: string; container_id: string; container_name: string | null; external_id: string; kind: 'event' | 'work'; title: string
+  start_at: ISOTime | null; end_at: ISOTime | null; start_date: ISODate | null; end_date: ISODate | null; due_at: ISOTime | null; due_date: ISODate | null
+  free: boolean; status: SourceStatus; location: string | null; url: string | null; version: string | null; source_updated_at: ISOTime | null; seen_at: ISOTime
+  /** There at the first reading, so it is not news. */ baseline: boolean
+  changed_at: ISOTime | null; /** The values before the last change. */ was: Partial<Record<string, unknown>> | null; gone_at: ISOTime | null
+  hidden: boolean; task_id: string | null; event_id: string | null; subject_id: string | null
+}
+export interface SourceContainer { id: string; name: string; on: boolean; subject_id: string | null }
+export interface SourceState extends Base {
+  source: SourceName; account: string; enabled: boolean; status: 'never' | 'ok' | 'partial' | 'failed' | 'signed_out' | 'refused'
+  ok_at: ISOTime | null; tried_at: ISOTime | null; error: string | null; baseline_at: ISOTime | null; containers: SourceContainer[]; cursors: Record<string, string>
+}
+/** One per day. The row is also the lock: whoever writes the day first makes it. */
+export interface Briefing extends Base {
+  day: ISODate; state: 'making' | 'ready' | 'partial' | 'failed'; made_by: 'schedule' | 'open' | 'you'; tries: number; tried_at: ISOTime
+  made_at: ISOTime | null; error: string | null; content: Record<string, unknown> | null; seen_at: ISOTime | null
+}
+/** `at`: minutes after midnight. `quiet`: LifeOS shows no notes on the device between these minutes. */
+export interface BriefSettings { on: boolean; at: number; notify: boolean; quiet: [number, number] | null }
+
 export interface TodayLayout { order: string[]; hidden: string[] }
 
 export interface UserSettings {
@@ -242,6 +274,7 @@ export interface UserSettings {
   currency: string
   /** Minutes of planned work that make a full day. Load above it is shown as over. */
   daily_limit: number
+  brief: BriefSettings
   created_at: ISOTime
   updated_at: ISOTime
 }
@@ -267,6 +300,10 @@ export interface Tables {
   notes: Note
   money_entries: MoneyEntry
   money_budgets: MoneyBudget
+  syllabi: Syllabus
+  source_items: SourceItem
+  source_state: SourceState
+  briefings: Briefing
   user_settings: UserSettings
 }
 export type TableName = keyof Tables
@@ -275,13 +312,15 @@ export type TableName = keyof Tables
 export const KEY: { [T in TableName]: keyof Tables[T] & string } = {
   tasks: 'id', academic_requirements: 'task_id', events: 'id', inbox_items: 'id', projects: 'id', milestones: 'id',
   categories: 'id', terms: 'id', subjects: 'id', grading_categories: 'id', assessments: 'id', study_topics: 'id',
-  goals: 'id', habits: 'id', habit_logs: 'id', focus_sessions: 'id', activity: 'id', notes: 'id', money_entries: 'id', money_budgets: 'id', user_settings: 'user_id',
+  goals: 'id', habits: 'id', habit_logs: 'id', focus_sessions: 'id', activity: 'id', notes: 'id', money_entries: 'id', money_budgets: 'id',
+  syllabi: 'id', source_items: 'id', source_state: 'id', briefings: 'id', user_settings: 'user_id',
 }
 
 /** Insert order that satisfies foreign keys (export/import, restore). */
 export const TABLE_ORDER: TableName[] = ['user_settings', 'categories', 'terms', 'subjects', 'grading_categories',
   'study_topics', 'goals', 'projects', 'milestones', 'tasks', 'academic_requirements', 'assessments', 'events', 'inbox_items',
-  'habits', 'habit_logs', 'focus_sessions', 'activity', 'notes', 'money_entries', 'money_budgets']
+  'habits', 'habit_logs', 'focus_sessions', 'activity', 'notes', 'money_entries', 'money_budgets',
+  'syllabi', 'source_items', 'source_state', 'briefings']
 
 /** Foreign keys: [child table, column, parent table, on delete]. Mirrors the migrations; used by document stores and import checks. */
 export const FOREIGN_KEYS: [TableName, string, TableName, 'cascade' | 'null'][] = [
@@ -296,6 +335,8 @@ export const FOREIGN_KEYS: [TableName, string, TableName, 'cascade' | 'null'][] 
   ['habits', 'goal_id', 'goals', 'null'], ['habit_logs', 'habit_id', 'habits', 'cascade'],
   ['focus_sessions', 'task_id', 'tasks', 'null'], ['focus_sessions', 'subject_id', 'subjects', 'null'],
   ['notes', 'subject_id', 'subjects', 'null'], ['notes', 'project_id', 'projects', 'null'],
+  ['syllabi', 'subject_id', 'subjects', 'cascade'], ['source_items', 'task_id', 'tasks', 'null'], ['source_items', 'event_id', 'events', 'null'],
+  ['source_items', 'subject_id', 'subjects', 'null'],
 ]
 
 export const PRIORITY_LABEL: Record<Priority, string> = { 4: 'Urgent', 3: 'High', 2: 'Medium', 1: 'Low', 0: 'No priority' }
