@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { Threshold } from './backdrop'
 import { pendingWrites, useBackend } from '../data/store'
 import type { Session } from '../data/backend'
 import { session } from '../platform'
@@ -62,18 +63,10 @@ export function AuthGate({ children }: { children: (session: Session) => ReactNo
     return off
   }, [backend, qc])
 
-  switch (state.s) {
-    case 'loading': case 'checking': return <div className="auth"><Loading label="Opening LifeOS" /></div>
-    case 'signedOut': return <SignIn />
-    case 'recovery': return <SetPassword onDone={() => backend.getSession().then(s => s && setState({ s: 'checking', session: s })).then(() => location.reload())} />
-    case 'denied': return <Denied />
-    case 'error': return <AuthError message={state.message} />
-    case 'owner': return <>{children(state.session)}</>
-  }
-}
-
-function Brand() {
-  return <div className="brand"><span className="brand-mark" aria-hidden="true" /><span>LifeOS</span></div>
+  if (state.s === 'owner') return <>{children(state.session)}</>
+  return <><Threshold />{state.s === 'signedOut' ? <SignIn /> : state.s === 'denied' ? <Denied /> : state.s === 'error' ? <AuthError message={state.message} />
+    : state.s === 'recovery' ? <SetPassword onDone={() => backend.getSession().then(s => s && setState({ s: 'checking', session: s })).then(() => location.reload())} />
+    : <div className="auth"><Loading label="Opening LifeOS" /></div>}</>
 }
 
 function SignIn() {
@@ -101,21 +94,20 @@ function SignIn() {
 
   return (
     <main className="auth">
-      <form className="card auth-card" onSubmit={submit} noValidate>
-        <Brand />
-        <h1 className="sr-only">{mode === 'signin' ? 'Sign in to LifeOS' : 'Reset password'}</h1>
-        {mode === 'reset' && <p className="small muted">Enter your account email. If it belongs to this LifeOS, a reset link is sent. Open the link in this same browser.</p>}
+      <form className="door" onSubmit={submit} noValidate>
+        <h1 className="mid">{mode === 'signin' ? <>Sign in to <b>LifeOS</b>.</> : 'Reset your password.'}</h1>
+        {mode === 'reset' && <p className="lead">Enter your account email. If it belongs to this LifeOS, a reset link is sent. Open the link in this same browser.</p>}
         {error && <p className="form-error" role="alert">{error}</p>}
         {sent && <p className="note" role="status">If that address has an account, a reset link is on its way. It can take a few minutes; check spam too.</p>}
         <Field label="Email"><input className="input" type="email" autoComplete="username" required value={email} onChange={e => setEmail(e.target.value)} /></Field>
         {mode === 'signin' && <Field label="Password"><input className="input" type="password" autoComplete="current-password" required value={password} onChange={e => setPassword(e.target.value)} /></Field>}
-        <button className="btn btn-primary" disabled={busy || !email || (mode === 'signin' && !password)}>
+        <button className="slab" disabled={busy || !email || (mode === 'signin' && !password)}>
           {busy ? 'Please wait…' : mode === 'signin' ? 'Sign in' : 'Send reset link'}
         </button>
-        <button type="button" className="btn btn-ghost" onClick={() => { setMode(mode === 'signin' ? 'reset' : 'signin'); setError(''); setSent(false) }}>
+        <button type="button" className="text" onClick={() => { setMode(mode === 'signin' ? 'reset' : 'signin'); setError(''); setSent(false) }}>
           {mode === 'signin' ? 'Forgot password?' : 'Back to sign in'}
         </button>
-        <p className="small muted">Private app. Registration is closed.</p>
+        <p className="hint">Private app. Registration is closed.</p>
       </form>
     </main>
   )
@@ -138,13 +130,12 @@ function SetPassword({ onDone }: { onDone: () => void }) {
   }
   return (
     <main className="auth">
-      <form className="card auth-card" onSubmit={submit}>
-        <Brand />
-        <h1 className="small" style={{ textAlign: 'center' }}>Choose a new password</h1>
+      <form className="door" onSubmit={submit}>
+        <h1 className="mid">Choose a new password.</h1>
         {error && <p className="form-error" role="alert">{error}</p>}
         <Field label="New password" hint="At least 12 characters."><input className="input" type="password" autoComplete="new-password" value={pw} onChange={e => setPw(e.target.value)} /></Field>
         <Field label="Repeat new password"><input className="input" type="password" autoComplete="new-password" value={pw2} onChange={e => setPw2(e.target.value)} /></Field>
-        <button className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save password'}</button>
+        <button className="slab" disabled={busy}>{busy ? 'Saving…' : 'Save password'}</button>
       </form>
     </main>
   )
@@ -154,11 +145,10 @@ function Denied() {
   const signOut = useSignOut()
   return (
     <main className="auth">
-      <div className="card auth-card" role="alert">
-        <Brand />
-        <h1 className="small" style={{ textAlign: 'center', fontWeight: 600 }}>This account is not authorized</h1>
-        <p className="small muted">LifeOS is a private, single-user app. This account has no access to any data.</p>
-        <button className="btn btn-primary" onClick={signOut}>Sign out</button>
+      <div className="door" role="alert">
+        <h1 className="mid">This account is not authorized.</h1>
+        <p className="lead">LifeOS is a private, single-user app. This account has no access to any data.</p>
+        <button className="slab" onClick={signOut}>Sign out</button>
       </div>
     </main>
   )
@@ -168,12 +158,12 @@ function AuthError({ message }: { message: string }) {
   const signOut = useSignOut()
   return (
     <main className="auth">
-      <div className="card auth-card" role="alert">
-        <Brand />
-        <p className="form-error">Could not verify your access: {message}</p>
-        <p className="small muted">If your internet works and this keeps happening, the free database may be asleep: Supabase pauses it after about a week without use. Open the Supabase dashboard and restore the project. Your records are kept.</p>
-        <button className="btn btn-primary" onClick={() => location.reload()}>Try again</button>
-        <button className="btn btn-ghost" onClick={signOut}>Sign out</button>
+      <div className="door" role="alert">
+        <h1 className="mid">Your access could not be checked.</h1>
+        <p className="form-error">{message}</p>
+        <p className="lead">If your internet works and this keeps happening, the free database may be asleep: Supabase pauses it after about a week without use. Open the Supabase dashboard and restore the project. Your records are kept.</p>
+        <button className="slab" onClick={() => location.reload()}>Try again</button>
+        <button className="text" onClick={signOut}>Sign out</button>
       </div>
     </main>
   )

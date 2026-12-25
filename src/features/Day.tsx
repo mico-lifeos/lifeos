@@ -5,19 +5,13 @@ import { withQuery } from '../app/router'
 import { useWorld } from '../app/world'
 import type { CalItem } from '../domain/calendar'
 import { clock, clockMark, clockRange, formatDate, hhmm, long, minutesLabel, zoned } from '../domain/dates'
-import type { DayView, ItemView } from '../domain/view'
+import { frame, type DayView, type ItemView } from '../domain/view'
 import { PHONE, useMedia } from '../ui/useMedia'
 import { usePop } from '../ui/usePop'
 import { useTaskActions } from './actions'
 import { openEvent, openItem, openTask } from './editors'
 
 export const css = (o: Record<string, number | string>) => o as CSSProperties
-/** The hours shown: the planning hours, wider when something starts earlier or ends later. */
-export function frame(days: DayView[]): [number, number] {
-  let a = Math.min(...days.map(d => d.start)), b = Math.max(...days.map(d => d.end))
-  for (const d of days) for (const i of d.items) { a = Math.min(a, Math.floor(i.start / 60) * 60); b = Math.max(b, Math.ceil(Math.min(i.end, 1440) / 60) * 60) }
-  return [Math.max(0, a), b]
-}
 export const every = (a: number, b: number, step: number) => { const out: number[] = []; for (let h = Math.ceil(a / step) * step; h <= b; h += step) out.push(h); return out }
 const height = (cb: () => void) => { addEventListener('resize', cb); return () => removeEventListener('resize', cb) }
 /** The height of a whole day on screen, to know how many lines a shutter holds. */

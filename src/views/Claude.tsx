@@ -1,6 +1,6 @@
 // Ask Claude about your own plans (Claude artifact only). Answers use facts computed by LifeOS; changes are suggestions until you approve them.
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { ArrowUp, Check, CircleStop, TriangleAlert } from 'lucide-react'
+import { href, setQuery, useRoute } from '../app/router'
 import { useSettings, useTables } from '../data/store'
 import { ACTION_LABEL, checkActions, mayApply, type Checked } from '../domain/assistant'
 import { addDays, today } from '../domain/dates'
@@ -9,7 +9,7 @@ import { Changes } from '../features/Changes'
 import { BLOCK_RULE, RULES, brief, problem, splitBlock, tools, type Facts } from '../features/claude'
 import { useExternal } from '../features/External'
 import { usePlatform } from '../platform'
-import { Empty, ErrorState, Loading, PageHead } from '../ui/ui'
+import { ErrorState, Loading } from '../ui/ui'
 
 interface Suggestion extends Checked { id: number; state: 'open' | 'saving' | 'done' | 'left'; error?: string }
 interface Turn { role: 'user' | 'assistant'; text: string; note?: string; suggestions: Suggestion[]; rejected: string[] }
@@ -34,9 +34,15 @@ export default function Claude() {
   const end = useRef<HTMLDivElement>(null)
   useEffect(() => () => ctl.current?.abort(), [])
   useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }) }, [live])
+  const q = useRoute().query.get('q'), sent = useRef('')
+  useEffect(() => { // a question from Add or find is asked at once, and only once
+    if (!q) { sent.current = ''; return }
+    if (!ready || !ask || sent.current === q) return
+    sent.current = q; setQuery({ q: null }); void send(q)
+  }, [q, ready]) // eslint-disable-line react-hooks/exhaustive-deps
   if (error) return <ErrorState error={error} onRetry={refetch} />
-  if (!ready) return <Loading label="Loading" />
-  if (!ask) return <><PageHead title="Ask Claude" /><div className="card"><Empty title="Claude is not available here">It works when LifeOS is open in Claude on the web or in Claude Desktop. Planning, search and insights work without it.</Empty></div></>
+  if (!ready) return <div className="page"><Loading label="Loading" /></div>
+  if (!ask) return <div className="page"><h1 className="mid">Ask Claude works inside Claude.</h1><p className="lead">Open LifeOS in Claude on the web or in Claude Desktop. Planning, search and the answers in Add or find work without it.</p></div>
   const redraw = () => draw(n => n + 1)
 
   async function send(question: string) {
@@ -77,45 +83,43 @@ export default function Claude() {
   async function runAll(list: Suggestion[]) { for (const s of list) if (s.state === 'open') await run(s) }
   const submit = (e: FormEvent) => { e.preventDefault(); void send(text) }
 
+  const field = <form className="ask-line" onSubmit={submit}>
+    <textarea className="textarea" data-grow rows={1} value={text} onChange={e => setText(e.target.value)} aria-label="Ask Claude" placeholder="Ask about your week, or describe something to plan"
+      onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(text) } }} />
+    {live !== null ? <button type="button" className="slab soft" onClick={() => ctl.current?.abort()}>Stop</button> : <button className="slab" disabled={!text.trim()}>Ask</button>}
+  </form>
   return (
-    <>
-      <PageHead title="Ask Claude" sub="Reads your open work and schedule when you ask. Uses your own Claude plan." />
-      <div className="today-grid">
-        <section className="card chat" aria-label="Conversation">
-          {!turns.length && live === null && <div className="starters">{STARTERS.map(s => <button key={s} type="button" className="btn" onClick={() => void send(s)}>{s}</button>)}</div>}
-          {turns.map((t, i) => (
-            <div key={i} className={`turn ${t.role}`}>
-              {t.text && <p className="turn-text">{t.text}</p>}
-              {t.note && <p className="small text-orange" role="status">{t.note}</p>}
-              {t.suggestions.length > 0 && <div className="suggestions" role="group" aria-label="Suggested changes">
-                {t.suggestions.map(s => (
-                  <div key={s.id} className={`suggestion is-${s.state}`}>
-                    <div><span className="small muted">{ACTION_LABEL[s.action.type]}</span><p>{s.summary}</p>
-                      {s.warnings.map(w => <p key={w} className="small text-orange"><TriangleAlert size={13} aria-hidden="true" /> {w}</p>)}{s.error && <p className="small text-red" role="alert">{s.error}</p>}</div>
-                    {s.state === 'done' ? <span className="badge tone-green"><Check size={13} aria-hidden="true" />Saved</span> : s.state === 'left' ? <span className="small muted">Left out</span> : <span className="row">
-                      <button type="button" className="btn btn-sm btn-ghost" disabled={s.state === 'saving'} onClick={() => { s.state = 'left'; redraw() }}>No</button>
-                      <button type="button" className="btn btn-sm btn-primary" disabled={s.state === 'saving'} onClick={() => void run(s)}>{s.state === 'saving' ? 'Saving…' : 'Do it'}</button></span>}
-                  </div>))}
-                {clear(t).length > 1 && <button type="button" className="btn btn-sm" onClick={() => void runAll(clear(t))}>{t.suggestions.some(s => s.state === 'open' && s.warnings.length) ? `Do the ${clear(t).length} without warnings` : `Do all ${clear(t).length}`}</button>}
-              </div>}
-              {t.rejected.length > 0 && <details className="how"><summary>{t.rejected.length} suggestion{t.rejected.length === 1 ? '' : 's'} not usable</summary><ul>{t.rejected.map((r, j) => <li key={j} className="small">{r}</li>)}</ul></details>}
-            </div>
-          ))}
-          {live !== null && <div className="turn assistant" aria-live="polite"><p className="turn-text">{live || <span className="muted">Thinking…</span>}</p></div>}
-          <div ref={end} />
-          <form className="ask" onSubmit={submit}>
-            <textarea className="textarea" rows={2} value={text} onChange={e => setText(e.target.value)} aria-label="Ask Claude" placeholder="Ask about your week, or describe something to plan"
-              onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(text) } }} />
-            {live !== null ? <button type="button" className="btn" onClick={() => ctl.current?.abort()}><CircleStop size={16} aria-hidden="true" />Stop</button>
-              : <button className="btn btn-primary" disabled={!text.trim()} aria-label="Send"><ArrowUp size={18} /></button>}
-          </form>
-        </section>
-        <div className="stack">
-          <Changes />
-          <p className="small muted">Claude can be wrong. It cannot delete anything, submit coursework, send messages or handle money. Choose what it may save without asking in <a href="#/settings">Settings</a>.</p>
-        </div>
+    <div className="page wide talk">
+      <section aria-label="Conversation">
+        {!turns.length && live === null ? <><h1 className="mid">Ask about <b>your own week</b>.</h1>
+          <p className="lead">Claude reads your open work and schedule when you ask, on your own Claude plan. What it suggests is saved only when you say so.</p>{field}
+          <ul className="asks">{STARTERS.map(s => <li key={s}><button type="button" className="text" onClick={() => void send(s)}>{s}</button></li>)}</ul></> : <h1 className="vh">Ask Claude</h1>}
+        {turns.map((t, i) => t.role === 'user' ? <h2 key={i}>{t.text}</h2> : (
+          <div key={i} className="turn">
+            {t.text && <p className="turn-text">{t.text}</p>}
+            {t.note && <p className="note warn" role="status">{t.note}</p>}
+            {t.suggestions.length > 0 && <div role="group" aria-label="Suggested changes"><ul className="offers">
+              {t.suggestions.map(s => (
+                <li key={s.id} className={`is-${s.state}`}>
+                  <div><span className="hint">{ACTION_LABEL[s.action.type]}</span><p>{s.summary}</p>
+                    {s.warnings.map(w => <p key={w} className="late">{w}</p>)}{s.error && <p className="late" role="alert">{s.error}</p>}</div>
+                  {s.state === 'done' ? <span className="hint" role="status">Saved</span> : s.state === 'left' ? <span className="hint">Left out</span> : <span className="do">
+                    <button type="button" className="slab" disabled={s.state === 'saving'} onClick={() => void run(s)}>{s.state === 'saving' ? 'Saving…' : 'Do it'}</button>
+                    <button type="button" className="text" disabled={s.state === 'saving'} onClick={() => { s.state = 'left'; redraw() }}>No<span className="vh">: {s.summary}</span></button></span>}
+                </li>))}</ul>
+              {clear(t).length > 1 && <button type="button" className="slab soft" onClick={() => void runAll(clear(t))}>{t.suggestions.some(s => s.state === 'open' && s.warnings.length) ? `Do the ${clear(t).length} without warnings` : `Do all ${clear(t).length}`}</button>}
+            </div>}
+            {t.rejected.length > 0 && <details className="how"><summary>{t.rejected.length} suggestion{t.rejected.length === 1 ? '' : 's'} not usable</summary><ul>{t.rejected.map((r, j) => <li key={j}>{r}</li>)}</ul></details>}
+          </div>))}
+        {live !== null && <div className="turn" aria-live="polite"><p className="turn-text">{live || <span className="hint">Reading your plans…</span>}</p></div>}
+        <div ref={end} />
+        {(turns.length > 0 || live !== null) && field}
+      </section>
+      <div className="stack">
+        <Changes />
+        <p className="hint">Claude can be wrong. It cannot delete anything, submit coursework, send messages or handle money. Choose what it may save without asking in <a href={href('/settings?part=connections')}>Settings</a>.</p>
       </div>
-    </>
+    </div>
   )
 }
 

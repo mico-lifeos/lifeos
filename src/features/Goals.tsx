@@ -8,7 +8,7 @@ import { cadence, goalProgress } from '../domain/habits'
 import { compareTasks, isOpen } from '../domain/tasks'
 import { COLORS, GOAL_AREAS, type Color, type Goal, type GoalArea, type GoalStatus, type Habit } from '../domain/types'
 import { words } from '../domain/words'
-import { Dialog, Field, Progress, Segmented, ask } from '../ui/ui'
+import { Dialog, Field, Progress, Segmented, ask, confirmDiscard } from '../ui/ui'
 import { toast } from '../ui/toast'
 import { openTask } from './editors'
 import { HabitRow } from './Habits'
@@ -99,7 +99,7 @@ function GoalForm({ goal, onClose }: { goal?: Goal; onClose: () => void }) {
   return (
     <Dialog open onClose={onClose} title={goal ? 'Edit goal' : 'New goal'} dirty={JSON.stringify(f) !== JSON.stringify(init)} footer={<>
       {goal && <div className="left"><button type="button" className="btn btn-danger" onClick={remove}>Delete</button></div>}
-      <button type="button" className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" form="goal-form" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></>}>
+      <button type="button" className="btn" onClick={async () => { if (JSON.stringify(f) === JSON.stringify(init) || await confirmDiscard()) onClose() }}>Cancel</button><button className="btn btn-primary" form="goal-form" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></>}>
       <form id="goal-form" className="form-grid" onSubmit={save} noValidate>
         {err && <p className="form-error full" role="alert">{err}</p>}
         <Field label="Goal" className="full"><input className="input" data-focus value={f.title} onChange={e => up({ title: e.target.value })} placeholder="Finish the term with a 1.75 average" /></Field>
@@ -107,7 +107,7 @@ function GoalForm({ goal, onClose }: { goal?: Goal; onClose: () => void }) {
         <Field label="Area"><select className="select" value={f.area} onChange={e => up({ area: e.target.value as GoalArea })}>{GOAL_AREAS.map(a => <option key={a} value={a}>{AREA[a]}</option>)}</select></Field>
         <Field label="Target date"><input className="input" type="date" value={f.target} onChange={e => up({ target: e.target.value })} /></Field>
         {goal && <Field label="Status"><select className="select" value={f.status} onChange={e => up({ status: e.target.value as GoalStatus })}>{STATUS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>}
-        <details className="more full" open={!!goal?.metric_target}><summary>Track a number</summary>
+        <details className="how fold full" open={!!goal?.metric_target}><summary>Track a number</summary>
           <div className="form-grid"><Field label="Target"><input className="input" inputMode="decimal" value={f.goalValue} onChange={e => up({ goalValue: e.target.value })} placeholder="12" /></Field>
             <Field label="Unit"><input className="input" value={f.unit} maxLength={30} onChange={e => up({ unit: e.target.value })} placeholder="books" /></Field>
             <Field label="Now"><input className="input" inputMode="decimal" value={f.now} onChange={e => up({ now: e.target.value })} placeholder="0" /></Field></div></details>
@@ -140,7 +140,7 @@ function HabitForm({ habit, count, today: d0, onClose }: { habit?: Habit; count:
   return (
     <Dialog open onClose={onClose} title={habit ? 'Edit habit' : 'New habit'} dirty={JSON.stringify(f) !== JSON.stringify(init)} footer={<>
       {habit && <div className="left"><button type="button" className="btn" onClick={archive}>Archive</button></div>}
-      <button type="button" className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" form="habit-form">Save</button></>}>
+      <button type="button" className="btn" onClick={async () => { if (JSON.stringify(f) === JSON.stringify(init) || await confirmDiscard()) onClose() }}>Cancel</button><button className="btn btn-primary" form="habit-form">Save</button></>}>
       <form id="habit-form" className="form-grid" onSubmit={save} noValidate>
         {err && <p className="form-error full" role="alert">{err}</p>}
         <Field label="Habit" className="full"><input className="input" data-focus value={f.name} onChange={e => up({ name: e.target.value })} placeholder="Strength training" /></Field>
@@ -148,7 +148,7 @@ function HabitForm({ habit, count, today: d0, onClose }: { habit?: Habit; count:
           <Segmented label="How often" value={f.mode} onChange={mode => up({ mode })} options={[['count', 'Any days'], ['days', 'Set weekdays']]} />
           {f.mode === 'days'
             ? <div className="segmented" role="group" aria-label="Weekdays">{order.map(d => <button key={d} type="button" aria-pressed={f.days.includes(d)} onClick={() => up({ days: f.days.includes(d) ? f.days.filter(x => x !== d) : [...f.days, d] })}>{DAYS[d]}</button>)}</div>
-            : <label className="check"><select className="select" style={{ width: 'auto' }} aria-label="Days a week" value={f.times} onChange={e => up({ times: Number(e.target.value) })}>{[1, 2, 3, 4, 5, 6, 7].map(n => <option key={n}>{n}</option>)}</select>days a week</label>}
+            : <label className="check"><select className="select short" aria-label="Days a week" value={f.times} onChange={e => up({ times: Number(e.target.value) })}>{[1, 2, 3, 4, 5, 6, 7].map(n => <option key={n}>{n}</option>)}</select>days a week</label>}
           <span className="hint">{cadence({ weekdays: f.mode === 'days' ? f.days : [], times_per_week: f.times })}</span></div>
         <Field label="Amount unit (optional)" hint="Record a number each time, like km or pages."><input className="input" value={f.unit} maxLength={30} onChange={e => up({ unit: e.target.value })} /></Field>
         <Field label="Color"><select className="select" value={f.color} onChange={e => up({ color: e.target.value as Color })}>{COLORS.map(c => <option key={c} value={c}>{c[0].toUpperCase() + c.slice(1)}</option>)}</select></Field>

@@ -105,7 +105,7 @@ export function TimeField({ value, onChange, label, id, required, className = 'i
   const [text, setText] = useState(() => said(value)), [bad, setBad] = useState(false), typing = useRef(false)
   useEffect(() => { if (!typing.current && value !== '?') setText(said(value)) }, [value])
   return <>
-    <input id={id} className={className} type="text" autoComplete="off" placeholder="9:30 AM" list={hints} aria-label={label} aria-required={required || undefined} aria-invalid={bad || undefined} aria-describedby={bad ? wrong : undefined} value={text}
+    <input id={id} className={className} type="text" autoComplete="off" placeholder="like 9:30 AM" list={hints} aria-label={label} aria-required={required || undefined} aria-invalid={bad || undefined} aria-describedby={bad ? wrong : undefined} value={text}
       onChange={e => { typing.current = true; setText(e.target.value); setBad(false); const m = parseClock(e.target.value); onChange(!e.target.value.trim() ? '' : m === null ? '?' : hhmm(m)) }}
       onBlur={() => { typing.current = false; const m = parseClock(text); if (m !== null) setText(clock(m)); setBad(!!text.trim() && m === null); onLeave?.() }} />
     <datalist id={hints}>{Array.from({ length: 34 }, (_, i) => <option key={i} value={clock(360 + i * 30)} />)}</datalist>

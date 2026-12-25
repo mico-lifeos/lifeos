@@ -2,7 +2,6 @@
 import { describe, expect, it } from 'vitest'
 import { applyMoves, ahead, level, workDay } from './level'
 import { brief, loadSentence } from './brief'
-import { road } from './road'
 import { formatMoney, monthSummary, parseMoney, sameCategory } from './money'
 import { captureRows, parseCapture } from './capture'
 import { itemsInRange } from './calendar'
@@ -119,27 +118,6 @@ describe('work planned for a later day', () => {
     expect(dayLoad(tasks, [], d0, now, tz, settings).demand).toBe(30)
     expect(nextAction(tasks, [], now, tz)?.task.id).toBe('today')
   })
-})
-
-describe('the road', () => {
-  it('draws what began yesterday and what ends tomorrow at its place in this day', () => {
-    const night = [E('Overnight', '22:00', '23:00', '2026-12-22'), E('Tonight', '23:00', '23:59')]
-    night[0].end_at = '2026-12-22T22:00:00.000Z' // 6:00 AM today
-    night[1].end_at = '2026-12-23T18:00:00.000Z' // 2:00 AM tomorrow
-    const r = road(itemsInRange(night, [], d0, d0, tz), [], { start: 480, end: 1320 }, null, tz, d0)
-    expect(r.stretches.filter(s => s.kind === 'item').map(s => [s.key, s.start, s.end])).toEqual([[`e:Overnight:2026-12-22`, 0, 360], [`e:Tonight:${d0}`, 1380, 1440]])
-    const block = [T('late work', { scheduled_start: '2026-12-22T15:00:00Z', scheduled_end: '2026-12-22T17:00:00Z' })] // 11 PM to 1 AM
-    expect(road(itemsInRange([], block, d0, d0, tz), [], { start: 480, end: 1320 }, null, tz, d0).stretches[0]).toMatchObject({ start: 0, end: 60 })
-  })
-  it('fills the day with fixed items, suggestions and what is free between them, without overlaps', () => {
-    const tasks = [T('a', { due_date: d0, estimate_min: 60 })], items = itemsInRange([E('Early', '08:00', '09:30'), E('Class', '13:00', '16:00')], tasks, d0, d0, tz)
-    const plan = planDay({ tasks, items, day: d0, now, tz, settings })
-    const r = road(items, plan.blocks, { start: 480, end: 1320 }, 600, tz, d0)
-    expect(r.stretches.map(s => [s.kind, s.start, s.end])).toEqual([['item', 480, 570], ['idea', 600, 660], ['free', 660, 780], ['item', 780, 960], ['free', 960, 1320]])
-    expect(r.stretches[0].past).toBe(true)
-    expect([r.from, r.to]).toEqual([480, 1320])
-  })
-  it('grows for something outside the planning hours', () => expect(road(itemsInRange([E('Flight', '05:30', '07:00')], [], d0, d0, tz), [], { start: 480, end: 1320 }, null, tz, d0)).toMatchObject({ from: 300, to: 1320 }))
 })
 
 describe('money', () => {

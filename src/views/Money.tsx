@@ -1,11 +1,10 @@
 // Money: what you typed in, against limits you set. No accounts, no bank data, no advice; every figure is a sum you can check below it.
-import { useMemo, useState, type FormEvent } from 'react'
-import { ChevronLeft, ChevronRight, Trash2 } from 'lucide-react'
+import { useMemo, useState, type CSSProperties, type FormEvent } from 'react'
 import { useSettings, useTables, useWrite } from '../data/store'
 import { addDays, addMonths, formatDate, isISODate, parts, relativeDay, startOfMonth, today } from '../domain/dates'
 import { categories, formatMoney, monthSummary, parseMoney, sameCategory } from '../domain/money'
 import type { MoneyBudget, MoneyEntry } from '../domain/types'
-import { Card, Empty, ErrorState, Loading, Progress } from '../ui/ui'
+import { ErrorState, Loading } from '../ui/ui'
 import { toast } from '../ui/toast'
 import { useNow } from './useNow'
 
@@ -18,10 +17,11 @@ export default function Money() {
   const [anchor, setAnchor] = useState(() => startOfMonth(d0))
   const [line, setLine] = useState(''), [day, setDay] = useState(''), [err, setErr] = useState('')
   const [cat, setCat] = useState(''), [limit, setLimit] = useState('')
+  const [over, setOver] = useState<string | null>(null)
   const month = anchor.slice(0, 7), current = d0.startsWith(month)
   const m = useMemo(() => monthSummary(data.money_entries, data.money_budgets, month, d0), [data.money_entries, data.money_budgets, month, d0])
   if (error) return <ErrorState error={error} onRetry={refetch} />
-  if (!ready) return <Loading label="Loading money" />
+  if (!ready) return <div className="page"><Loading label="Loading money" /></div>
 
   const f = (n: number) => formatMoney(n, currency), monthName = formatDate(anchor, { month: 'long', year: 'numeric' })
   const names = categories(data.money_entries, data.money_budgets)
@@ -30,6 +30,11 @@ export default function Money() {
   const entries = data.money_entries.filter(e => e.entry_date.startsWith(month)).sort((a, b) => b.entry_date.localeCompare(a.entry_date) || b.created_at.localeCompare(a.created_at))
   const days = [...new Set(entries.map(e => e.entry_date))]
   const last = addDays(addMonths(anchor, 1), -1)
+
+  const spentOn = (d: string) => Math.round(entries.filter(e => e.entry_date === d && e.kind === 'expense').reduce((n, e) => n + e.amount * 100, 0)) / 100
+  // The month as windows: what a day has cost is shut, what each day left can still cost is light.
+  const room = m.perDay !== null && m.perDay > 0 ? m.perDay : 0, strip = Array.from({ length: parts(last).day }, (_, i) => addDays(anchor, i)).map(d => ({ d, spent: spentOn(d), open: current && d >= d0 ? room : 0 })), top = Math.max(1, ...strip.map(x => x.spent + x.open))
+  const shown = strip.find(x => x.d === (over ?? (current ? d0 : '')))
 
   async function add(e: FormEvent) {
     e.preventDefault()
@@ -54,41 +59,44 @@ export default function Money() {
     if (await write.remove('money_budgets', [b.id])) toast({ message: `Removed the limit of ${f(b.monthly_limit)} for ${b.category}`, action: { label: 'Undo', run: () => void write.insert('money_budgets', [snap]) } })
   }
 
+  const inMonth = formatDate(anchor, { month: 'long' }), pct = (n: number, of: number) => ({ '--w': `${Math.min(100, Math.max(0, (n / of) * 100))}%` }) as CSSProperties
   return (
-    <div className="money">
-      <header className="say">
-        <h1>{!m.limit ? <><mark>{f(m.spent)}</mark> spent in {formatDate(anchor, { month: 'long' })}.</> : m.left < 0 ? <><mark>{f(-m.left)}</mark> over your limits in {formatDate(anchor, { month: 'long' })}.</>
-          : m.perDay !== null ? <><mark>{f(m.perDay)}</mark> a day until {formatDate(last)}.</> : <><mark>{f(m.left)}</mark> was left of your limits.</>}</h1>
-        <p className="say-line">{m.limit ? <>Limits add up to {f(m.limit)}. {f(m.limited)} of that is spent{m.perDay !== null && m.left > 0 && <>, which leaves {f(m.left)} for {m.daysLeft} day{m.daysLeft === 1 ? '' : 's'}</>}.{m.spent > m.limited && <> Another {f(Math.round((m.spent - m.limited) * 100) / 100)} went to categories without a limit.</>}</> : 'Set a monthly limit below to see what is left per day.'}{m.income > 0 && <> Received this month: {f(m.income)}.</>}</p>
-        <div className="row"><button type="button" className="icon-btn" aria-label="Previous month" onClick={() => setAnchor(a => addMonths(a, -1))}><ChevronLeft size={18} /></button><span className="fig" aria-live="polite">{monthName}</span>
-          <button type="button" className="icon-btn" aria-label="Next month" disabled={current} onClick={() => setAnchor(a => addMonths(a, 1))}><ChevronRight size={18} /></button></div>
-      </header>
-      <div className="now-grid">
-        <Card title="Entries" count={entries.length || undefined}>
-          <form className="quick-add" onSubmit={add}>
+    <div className="page wide money">
+      <section>
+        <h1 className="mid">{!m.limit ? <><b>{f(m.spent)}</b> spent in {inMonth}.</> : m.left < 0 ? <><b>{f(-m.left)}</b> over your limits in {inMonth}.</>
+          : m.perDay !== null ? <><b>{f(m.perDay)}</b> a day until {formatDate(last, { month: 'long', day: 'numeric' })}.</> : <><b>{f(m.left)}</b> was left of your limits.</>}</h1>
+        <p className="lead">{m.limit ? <>Limits add up to {f(m.limit)}. {f(m.limited)} of that is spent{m.perDay !== null && m.left > 0 && <>, which leaves {f(m.left)} for {m.daysLeft} day{m.daysLeft === 1 ? '' : 's'}</>}.{m.spent > m.limited && <> Another {f(Math.round((m.spent - m.limited) * 100) / 100)} went to categories without a limit.</>}</> : 'Set a monthly limit below to see what is left per day.'}{m.income > 0 && <> Received this month: {f(m.income)}.</>}</p>
+        <div className="spent" role="img" aria-label={`Spent on each day of ${monthName}. The same figures are in the list below.`} onPointerLeave={() => setOver(null)}>{strip.map(x => <i key={x.d} className={x.d === d0 ? 'now' : undefined} onPointerEnter={() => setOver(x.d)}>
+          {x.open > 0 && <u style={pct(x.open, top)} />}{x.spent > 0 && <s style={pct(x.spent, top)} />}<span>{parts(x.d).day}</span></i>)}</div>
+        <div className="under-chart"><p className="readout" aria-hidden="true">{shown ? `${formatDate(shown.d, { weekday: 'long', month: 'long', day: 'numeric' })}: ${f(shown.spent)} spent${shown.open ? `, ${f(shown.open)} still open` : ''}.` : `${f(m.spent)} spent in ${monthName}.`}</p>
+          <div className="pager"><button type="button" className="text" onClick={() => setAnchor(a => addMonths(a, -1))}>The month before</button><span aria-live="polite">{monthName}</span>
+            <button type="button" className="text" aria-disabled={current} onClick={() => !current && setAnchor(a => addMonths(a, 1))}>The month after</button></div></div>
+      </section>
+      <div className="cols">
+        <section aria-labelledby="entries">
+          <h2 id="entries">{entries.length ? 'What you wrote down' : `Nothing entered for ${monthName}.`}</h2>
+          <form className="add-line" onSubmit={add}>
             <input className="input" aria-label="Amount and what it was for" placeholder="150 lunch" inputMode="text" value={line} onChange={e => { setLine(e.target.value); setErr('') }} />
             <input className="input narrow" type="date" aria-label="Day" value={day || (current ? d0 : last)} max={d0} onChange={e => setDay(e.target.value)} />
             <button className="btn btn-primary" disabled={!line.trim()}>Add</button>
           </form>
-          {err ? <p className="form-error" role="alert">{err}</p> : <p className="small muted" aria-live="polite">{seen ? `${f(seen.amount)}, ${seen.category}${seen.note ? `, ${seen.note}` : ''}` : 'The first word can name the category: “150 food lunch”. It works in the add bar too, as “spent 150 lunch”.'}</p>}
-          {days.length ? days.map(d => <div key={d}><h3 className="group-title">{relativeDay(d, d0)}{entries.some(e => e.entry_date === d && e.kind === 'expense') && <span className="fig">{f(Math.round(entries.filter(e => e.entry_date === d && e.kind === 'expense').reduce((n, e) => n + e.amount * 100, 0)) / 100)}</span>}</h3>
-            <ul className="rows">{entries.filter(e => e.entry_date === d).map(e => <li key={e.id} className="entry"><span>{e.note ?? e.category}{e.note && <small className="muted">{e.category}</small>}</span><span className={`fig ${e.kind === 'income' ? 'text-green' : ''}`}>{e.kind === 'income' ? '+' : ''}{f(e.amount)}</span>
-              <button type="button" className="icon-btn sm" aria-label={`Delete ${f(e.amount)}, ${e.note ?? e.category}`} onClick={() => void remove(e)}><Trash2 size={15} /></button></li>)}</ul></div>)
-            : <Empty title={`Nothing entered for ${monthName}`} />}
-        </Card>
-        <Card title="Categories">
-          {m.rows.length ? <ul className="limits">{m.rows.map(r => <li key={r.category} className={r.left !== null && r.left < 0 ? 'is-over' : ''}>
-            <div className="row"><b>{r.category}</b><span className="spacer" /><span className="fig">{f(r.spent)}{r.limit !== null && <span className="muted"> of {f(r.limit)}</span>}</span>
-              {r.budget && <button type="button" className="icon-btn sm" aria-label={`Remove the limit for ${r.category}`} onClick={() => void removeLimit(r.budget!)}><Trash2 size={15} /></button>}</div>
-            {r.limit !== null ? <><Progress value={(r.spent / r.limit) * 100} label={`${r.category}: ${f(r.spent)} of ${f(r.limit)}`} /><span className={`small ${r.left! < 0 ? 'text-red' : 'muted'}`}>{r.left! < 0 ? `${f(-r.left!)} over` : `${f(r.left!)} left`}</span></> : <span className="small muted">No limit set</span>}</li>)}</ul>
-            : <p className="muted">Categories appear with your first entry or limit.</p>}
-          <form className="quick-add limit-form" onSubmit={addLimit}>
+          {err ? <p className="form-error" role="alert">{err}</p> : <p className="hint" aria-live="polite">{seen ? `${f(seen.amount)}, ${seen.category}${seen.note ? `, ${seen.note}` : ''}` : 'The first word can name the category: “150 food lunch”. Add or find takes it too, as “spent 150 lunch”.'}</p>}
+          {days.map(d => <div key={d} className="ledger"><h3>{relativeDay(d, d0)}{spentOn(d) > 0 && <span className="num">{f(spentOn(d))}</span>}</h3>
+            <ul>{entries.filter(e => e.entry_date === d).map(e => <li key={e.id}><b>{e.note ?? e.category}</b>{e.note && <span className="hint">{e.category}</span>}<button type="button" className="text" onClick={() => void remove(e)}>Delete<span className="vh"> {f(e.amount)}, {e.note ?? e.category}</span></button><span className="num">{e.kind === 'income' ? '+' : ''}{f(e.amount)}</span></li>)}</ul></div>)}
+        </section>
+        <section aria-labelledby="limits">
+          <h2 id="limits">{!m.rows.length ? 'No categories yet.' : m.rows.some(r => r.left !== null && r.left < 0) ? `${m.rows.filter(r => r.left !== null && r.left < 0).map(r => r.category).join(' and ')} went over.` : m.limit ? 'Every limit holds.' : 'No limits yet.'}</h2>
+          {m.rows.length > 0 && <ul className="limits">{m.rows.map(r => { const of = Math.max(r.limit ?? 0, r.spent) || 1, past = r.left !== null && r.left < 0; return <li key={r.category}>
+            <b>{r.category}</b><span className="num">{r.limit !== null ? past ? <span className="late">{f(-r.left!)} over</span> : `${f(r.left!)} left` : f(r.spent)}</span>
+            {r.limit !== null && <span className="track" role="img" aria-label={`${r.category}: ${f(r.spent)} of ${f(r.limit)}`}><i className="planned" style={pct(Math.min(r.spent, r.limit), of)} />{past ? <i className="past" style={pct(-r.left!, of)} /> : <i className="extra" style={pct(r.left!, of)} />}</span>}
+            <span className="hint">{r.limit !== null ? `${f(r.spent)} of ${f(r.limit)}` : 'No limit set'}</span>{r.budget && <button type="button" className="text" onClick={() => void removeLimit(r.budget!)}>Remove<span className="vh"> the limit for {r.category}</span></button>}</li> })}</ul>}
+          <form className="add-line" onSubmit={addLimit}>
             <input className="input" list="money-categories" aria-label="Category" placeholder="Category" value={cat} onChange={e => setCat(e.target.value)} /><datalist id="money-categories">{names.map(n => <option key={n} value={n} />)}</datalist>
             <input className="input narrow" inputMode="decimal" aria-label="Monthly limit" placeholder="Monthly limit" value={limit} onChange={e => setLimit(e.target.value)} />
             <button className="btn">Set limit</button>
           </form>
           <details className="how"><summary>How this is counted</summary><p>Left per day = limits minus what you spent in categories that have a limit, divided by the days left in the month including today ({current ? `${m.daysLeft}` : parts(last).day}). Spending without a limit is listed but not subtracted. Only what you type in is counted.</p></details>
-        </Card>
+        </section>
       </div>
     </div>
   )

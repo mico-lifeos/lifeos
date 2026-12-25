@@ -19,6 +19,7 @@ describe('theme registry', () => {
         ...grounds.flatMap(([g, c]) => (['ink', 'ink2', 'late'] as const).map((n): [string, string, string] => [`${n} on ${g}`, t[n], c])),
         ...(['paper', 'ground'] as const).flatMap(g => Object.entries(HUES[t.scheme]).map(([n, v]): [string, string, string] => [`${n} on ${g}`, v, t[g]])),
         ['button', t.ground, t.ink], ['words on the accent', t.scheme === 'dark' ? t.ground : t.paper2, t.accent],
+        ['words on a lit square', t.scheme === 'dark' ? t.ground : t.ink, t.sky],
       ], 4.5)).toEqual([])
     })
     it(`${id}: marks that carry meaning are at least 3:1 against what is behind them`, () => {

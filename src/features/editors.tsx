@@ -1,14 +1,13 @@
 // Task and event forms. openTask(id) shows a saved task in the sheet beside the page (TaskSheet); the full form is for new tasks and the rarer fields.
 import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from 'react'
-import { Play, Plus, Trash2 } from 'lucide-react'
 import { setQuery, stepBack, useRoute } from '../app/router'
 import type { CalItem } from '../domain/calendar'
 import { useSettings, useTables, useWrite } from '../data/store'
-import { addDays, localDate, localTime, today, zoned } from '../domain/dates'
+import { addDays, clock, clockRange, formatDate, localDate, localTime, long, minutesOf, today, zoned } from '../domain/dates'
 import { isOpen, safeUrl } from '../domain/tasks'
 import type { CalendarEvent, EventKind, Link, Priority, Recurrence, RequirementType, SubmissionState, Task, TaskKind, TaskStatus } from '../domain/types'
 import { PRIORITY_LABEL, STATUS_LABEL } from '../domain/types'
-import { CheckButton, Dialog, Field, TimeField, ask, confirmDiscard } from '../ui/ui'
+import { Dialog, Field, Segmented, TimeField, ask, confirmDiscard } from '../ui/ui'
 import { toast } from '../ui/toast'
 import { useTaskActions } from './actions'
 import { ExternalDialog } from './External'
@@ -50,6 +49,7 @@ export function EditorHost() {
     : <EventEditor key={(o.id ?? 'new-event') + (o.occurrence ?? '')} id={o.id} defaults={o.defaults} occurrence={o.occurrence} onClose={() => set(null)} />
 }
 
+const isTime = (t: string) => /^\d\d:\d\d$/.test(t), sayDay = (d: string) => formatDate(d, { weekday: 'long', month: 'long', day: 'numeric' })
 const lines = (links: Link[]) => links.map(l => (l.label ? `${l.label} | ${l.url}` : l.url)).join('\n')
 function parseLinks(text: string): { links: Link[]; bad: string[] } {
   const links: Link[] = [], bad: string[] = []
@@ -109,6 +109,7 @@ function TaskEditor({ id, defaults, onClose }: { id?: string; defaults?: Partial
   async function save(e: FormEvent) {
     e.preventDefault()
     if (!f.title.trim()) return setError('A title is required.')
+    if ([f.dueTime, f.schedTime].includes('?')) return setError('Write a time like 9:30 AM.')
     if (f.dueTime && !f.dueDate) return setError('Pick a due date for the due time.')
     if (f.schedTime && !f.schedDate) return setError('Pick a date for the scheduled block.')
     const mins = Number(f.schedMin)
@@ -165,35 +166,49 @@ function TaskEditor({ id, defaults, onClose }: { id?: string; defaults?: Partial
   const topics = data.study_topics.filter(t => !f.subject || t.subject_id === f.subject)
   const showMore = !!(task || f.kind !== 'task' || defaults?.subject_id || defaults?.project_id || defaults?.scheduled_start)
 
+  const mins = Number(f.schedMin), planned = f.schedDate && isTime(f.schedTime) && mins > 0
+  const told = [f.dueDate && `Due ${sayDay(f.dueDate)}${isTime(f.dueTime) ? `, ${clock(minutesOf(f.dueTime))}` : ''}.`, planned && `Planned for ${sayDay(f.schedDate)}, ${clockRange(minutesOf(f.schedTime), minutesOf(f.schedTime) + mins)}.`].filter(Boolean).join(' ')
+
   return (
     <Dialog open onClose={onClose} title={task ? (task.kind === 'requirement' ? 'Edit requirement' : 'Edit task') : f.kind === 'requirement' ? 'New academic requirement' : 'New task'} wide dirty={dirty}
       footer={<>
         {task && <div className="left">
-          <button type="button" className="btn btn-danger" onClick={async () => { if (await actions.remove([task])) onClose() }}><Trash2 size={16} aria-hidden="true" />Delete</button>
-          {isOpen(task) && !task.parent_id && focus.running?.task_id !== task.id && <button type="button" className="btn" disabled={dirty} title={dirty ? 'Save your changes first' : undefined} onClick={() => { void focus.start(task); onClose() }}><Play size={15} aria-hidden="true" />Focus</button>}
+          <button type="button" className="btn btn-danger" onClick={async () => { if (await actions.remove([task])) onClose() }}>Delete</button>
+          {isOpen(task) && !task.parent_id && focus.running?.task_id !== task.id && <button type="button" className="btn" disabled={dirty} title={dirty ? 'Save your changes first' : undefined} onClick={() => { void focus.start(task); onClose() }}>Start now</button>}
         </div>}
         <button type="button" className="btn" onClick={async () => { if (!dirty || await confirmDiscard()) onClose() }}>Cancel</button>
         <button type="submit" form="task-form" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
       </>}>
-      <form id="task-form" onSubmit={save} className="form-grid" noValidate>
-        {error && <p className="form-error full" role="alert">{error}</p>}
-        <Field label="Title" className="full"><input className="input" data-focus value={f.title} maxLength={300} onChange={e => up('title', e.target.value)} aria-required="true" /></Field>
-        <Field label="Due date"><input className="input" type="date" value={f.dueDate} onChange={e => up('dueDate', e.target.value)} /></Field>
-        <Field label="Due time" hint="Optional; leave empty for an all-day deadline."><input className="input" type="time" value={f.dueTime} onChange={e => up('dueTime', e.target.value)} /></Field>
-        <Field label="Priority">
-          <select className="select" value={f.priority} onChange={e => up('priority', Number(e.target.value) as Priority)}>
-            {([4, 3, 2, 1, 0] as Priority[]).map(p => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}
-          </select>
-        </Field>
-        <Field label="Status">
-          <select className="select" value={f.status} onChange={e => up('status', e.target.value as TaskStatus)}>
-            {(Object.keys(STATUS_LABEL) as TaskStatus[]).map(s => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
-          </select>
-        </Field>
-        <label className="check full"><input type="checkbox" checked={f.focus} onChange={e => up('focus', e.target.checked)} /> Make this one of today’s priorities</label>
+      <form id="task-form" onSubmit={save} className="long" noValidate>
+        {error && <p className="form-error" role="alert">{error}</p>}
+        <Name value={f.title} onChange={v => up('title', v)} hint="What needs doing?" told={told} />
+        <div className="form-grid">
+          <Field label="Due date"><input className="input" type="date" value={f.dueDate} onChange={e => up('dueDate', e.target.value)} /></Field>
+          <Field label="Due time" hint="Empty means the whole day."><TimeField className="input" value={f.dueTime} onChange={v => up('dueTime', v)} /></Field>
+          <Field label="Priority">
+            <select className="select" value={f.priority} onChange={e => up('priority', Number(e.target.value) as Priority)}>
+              {([4, 3, 2, 1, 0] as Priority[]).map(p => <option key={p} value={p}>{PRIORITY_LABEL[p]}</option>)}
+            </select>
+          </Field>
+          <Field label="Status">
+            <select className="select" value={f.status} onChange={e => up('status', e.target.value as TaskStatus)}>
+              {(Object.keys(STATUS_LABEL) as TaskStatus[]).map(s => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
+            </select>
+          </Field>
+          <label className="check full"><input type="checkbox" checked={f.focus} onChange={e => up('focus', e.target.checked)} /> Make this one of today’s priorities</label>
+        </div>
 
-        <details className="more full" open={showMore}>
+        <details className="how fold" open={showMore}>
           <summary>More details</summary>
+          <h3>When you will work on it</h3>
+          <div className="form-grid">
+            <Field label="Scheduled date" hint="A time block, not the deadline."><input className="input" type="date" value={f.schedDate} onChange={e => up('schedDate', e.target.value)} /></Field>
+            <Field label="Start time"><TimeField className="input" value={f.schedTime} onChange={v => up('schedTime', v)} /></Field>
+            <Field label="Block length (minutes)"><input className="input" type="number" min={5} step={5} value={f.schedMin} onChange={e => up('schedMin', e.target.value)} /></Field>
+            <Field label="Estimated effort (minutes)"><input className="input" type="number" min={1} step={5} value={f.estimate} onChange={e => up('estimate', e.target.value)} /></Field>
+          </div>
+          {!defaults?.parent_id && !task?.parent_id && <RecurrencePicker value={f.recurrence} onChange={r => up('recurrence', r)} anchor={f.dueDate || f.schedDate} />}
+          <h3>Where it belongs</h3>
           <div className="form-grid">
             <Field label="Type">
               <select className="select" value={f.kind} onChange={e => up('kind', e.target.value as TaskKind)}>
@@ -221,7 +236,7 @@ function TaskEditor({ id, defaults, onClose }: { id?: string; defaults?: Partial
             </>}
             <Field label="Subject">
               <select className="select" value={f.subject} onChange={e => up('subject', e.target.value)}>
-                <option value="">None</option>{data.subjects.filter(s => !s.archived || s.id === f.subject).map(s => <option key={s.id} value={s.id}>{s.code ? `${s.code} · ` : ''}{s.name}</option>)}
+                <option value="">None</option>{data.subjects.filter(s => !s.archived || s.id === f.subject).map(s => <option key={s.id} value={s.id}>{[s.code, s.name].filter(Boolean).join(', ')}</option>)}
               </select>
             </Field>
             <Field label="Project">
@@ -234,40 +249,41 @@ function TaskEditor({ id, defaults, onClose }: { id?: string; defaults?: Partial
                 <option value="">None</option>{topics.map(t => <option key={t.id} value={t.id}>{t.title}</option>)}
               </select>
             </Field>}
-            <Field label="Scheduled date" hint="When you plan to work on it (a time block, not the deadline)."><input className="input" type="date" value={f.schedDate} onChange={e => up('schedDate', e.target.value)} /></Field>
-            <Field label="Start time"><input className="input" type="time" value={f.schedTime} onChange={e => up('schedTime', e.target.value)} /></Field>
-            <Field label="Block length (minutes)"><input className="input" type="number" min={5} step={5} value={f.schedMin} onChange={e => up('schedMin', e.target.value)} /></Field>
-            <Field label="Estimated effort (minutes)"><input className="input" type="number" min={1} step={5} value={f.estimate} onChange={e => up('estimate', e.target.value)} /></Field>
-            {!defaults?.parent_id && !task?.parent_id && <div className="full"><RecurrencePicker value={f.recurrence} onChange={r => up('recurrence', r)} anchor={f.dueDate || f.schedDate} /></div>}
             <Field label="Notes" className="full"><textarea className="textarea" value={f.notes} onChange={e => up('notes', e.target.value)} /></Field>
-            <Field label="Links" hint="One per line. Optional label: Classroom | https://…" className="full">
-              <textarea className="textarea" style={{ minHeight: 60 }} value={f.links} onChange={e => up('links', e.target.value)} />
-            </Field>
+            <Field label="Links" hint="One per line. A name in front is optional: Classroom | https://…" className="full"><textarea className="textarea" value={f.links} onChange={e => up('links', e.target.value)} /></Field>
           </div>
         </details>
       </form>
 
       {task && !task.parent_id && (
-        <section aria-label="Subtasks">
-          <h3 className="small" style={{ fontWeight: 600, marginBottom: 8 }}>Subtasks</h3>
-          <ul className="list">
+        <section aria-labelledby="steps-of">
+          <h3 id="steps-of">Steps</h3>
+          <ul className="subs">
             {subtasks.map(s => (
-              <li key={s.id} className={`task ${s.status === 'completed' ? 'done' : ''}`}>
-                <CheckButton checked={s.status === 'completed'} label={`${s.status === 'completed' ? 'Reopen' : 'Complete'} subtask ${s.title}`} onChange={() => actions.toggle(s)} />
-                <span className="task-title">{s.title}</span>
-                <button type="button" className="icon-btn sm" aria-label={`Delete subtask ${s.title}`} onClick={() => actions.remove([s])}><Trash2 size={15} /></button>
+              <li key={s.id}>
+                <label className="check"><input type="checkbox" checked={s.status === 'completed'} onChange={() => void actions.toggle(s)} /><span className={s.status === 'completed' ? 'struck quiet' : undefined}>{s.title}</span></label>
+                <button type="button" className="text" onClick={() => actions.remove([s])}>Delete<span className="vh"> step {s.title}</span></button>
               </li>
             ))}
           </ul>
-          <div className="quick-add" style={{ marginTop: 8 }}>
-            <input className="input" placeholder="Add a subtask" aria-label="New subtask" value={newSub} onChange={e => setNewSub(e.target.value)}
+          <div className="add-line">
+            <input className="input" placeholder="Next step" aria-label="New step" value={newSub} onChange={e => setNewSub(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void addSub() } }} />
-            <button type="button" className="btn" onClick={addSub} disabled={!newSub.trim()}><Plus size={16} aria-hidden="true" />Add</button>
+            <button type="button" className="btn" onClick={addSub} disabled={!newSub.trim()}>Add</button>
           </div>
         </section>
       )}
     </Dialog>
   )
+}
+
+/** The name of a thing, written large, and under it the days and times you gave in one sentence. */
+function Name({ value, onChange, hint, told }: { value: string; onChange: (v: string) => void; hint: string; told: string }) {
+  return <div>
+    <textarea className="t-title" data-grow data-focus rows={1} aria-label="Title" aria-required="true" maxLength={300} placeholder={hint} value={value} onChange={e => onChange(e.target.value.replace(/\n/g, ' '))}
+      onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form?.requestSubmit() } }} />
+    {told && <p className="told" aria-live="polite">{told}</p>}
+  </div>
 }
 
 // ---------------------------------------------------------------- event editor
@@ -362,51 +378,50 @@ function EventEditor({ id, defaults, occurrence, onClose }: { id?: string; defau
     }
   }
 
+  const from = minutesOf(f.startTime), len = isTime(f.startTime) && isTime(f.endTime) ? (minutesOf(f.endTime) - from + 1440) % 1440 || 1440 : 0
+  const told = !f.date ? '' : f.allDay ? `${sayDay(f.date)}${f.endDate > f.date ? ` to ${sayDay(f.endDate)}` : ''}, all day.` : len ? `${sayDay(f.date)}, ${clockRange(from, from + len)}, ${long(len)}.` : ''
+
   return (
     <Dialog open onClose={onClose} title={ev ? 'Edit event' : 'New event'} wide dirty={dirty}
       footer={<>
-        {ev && <div className="left"><button type="button" className="btn btn-danger" onClick={remove}><Trash2 size={16} aria-hidden="true" />Delete</button></div>}
+        {ev && <div className="left"><button type="button" className="btn btn-danger" onClick={remove}>Delete</button></div>}
         <button type="button" className="btn" onClick={async () => { if (!dirty || await confirmDiscard()) onClose() }}>Cancel</button>
         <button type="submit" form="event-form" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
       </>}>
-      <form id="event-form" onSubmit={save} className="form-grid" noValidate>
-        {error && <p className="form-error full" role="alert">{error}</p>}
-        {recurringInstance && (
-          <fieldset className="full field" style={{ border: 0, padding: 0, margin: 0 }}>
-            <legend>This is a repeating event. Apply changes to</legend>
-            <div className="segmented" role="group" aria-label="Apply changes to">
-              <button type="button" aria-pressed={scope === 'this'} onClick={() => setScope('this')}>This event only</button>
-              <button type="button" aria-pressed={scope === 'all'} onClick={() => setScope('all')}>All events</button>
-            </div>
-          </fieldset>
-        )}
-        <Field label="Title" className="full"><input className="input" data-focus value={f.title} maxLength={300} onChange={e => up('title', e.target.value)} /></Field>
-        <Field label="Type">
-          <select className="select" value={f.kind} onChange={e => up('kind', e.target.value as EventKind)}>
-            <option value="event">Event</option><option value="class">Class</option><option value="exam">Exam</option>
-          </select>
-        </Field>
-        <label className="check" style={{ alignSelf: 'end', minHeight: 36 }}><input type="checkbox" checked={f.allDay} onChange={e => up('allDay', e.target.checked)} /> All-day</label>
-        <Field label={f.allDay ? 'Start date' : 'Date'}><input className="input" type="date" value={f.date} onChange={e => setF(s => ({ ...s, date: e.target.value, endDate: s.endDate < e.target.value ? e.target.value : s.endDate }))} /></Field>
-        {f.allDay
-          ? <Field label="End date"><input className="input" type="date" value={f.endDate} min={f.date} onChange={e => up('endDate', e.target.value)} /></Field>
-          : <div className="row" style={{ gap: 8, flexWrap: 'nowrap' }}>
-              <Field label="Starts"><TimeField className="input" value={f.startTime} onChange={v => up('startTime', v)} /></Field>
-              <Field label="Ends"><TimeField className="input" value={f.endTime} onChange={v => up('endTime', v)} /></Field>
-            </div>}
-        {!(recurringInstance && scope === 'this') && <div className="full"><RecurrencePicker value={f.recurrence} onChange={r => up('recurrence', r)} anchor={f.date} /></div>}
-        <Field label="Subject">
-          <select className="select" value={f.subject} onChange={e => up('subject', e.target.value)}>
-            <option value="">None</option>{data.subjects.map(s => <option key={s.id} value={s.id}>{s.code ? `${s.code} · ` : ''}{s.name}</option>)}
-          </select>
-        </Field>
-        <Field label="Category">
-          <select className="select" value={f.category} onChange={e => up('category', e.target.value)}>
-            <option value="">None</option>{data.categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-        </Field>
-        <Field label="Location" className="full"><input className="input" value={f.location} onChange={e => up('location', e.target.value)} /></Field>
-        <Field label="Notes" className="full"><textarea className="textarea" value={f.notes} onChange={e => up('notes', e.target.value)} /></Field>
+      <form id="event-form" onSubmit={save} className="long" noValidate>
+        {error && <p className="form-error" role="alert">{error}</p>}
+        {recurringInstance && <div className="field"><span>This event repeats. Change</span><Segmented label="Apply changes to" value={scope} onChange={setScope} options={[['this', 'This event only'], ['all', 'All events']]} /></div>}
+        <Name value={f.title} onChange={v => up('title', v)} hint="What is happening?" told={told} />
+        <div className="form-grid">
+          <Field label={f.allDay ? 'Start date' : 'Date'}><input className="input" type="date" value={f.date} onChange={e => setF(s => ({ ...s, date: e.target.value, endDate: s.endDate < e.target.value ? e.target.value : s.endDate }))} /></Field>
+          {f.allDay
+            ? <Field label="End date"><input className="input" type="date" value={f.endDate} min={f.date} onChange={e => up('endDate', e.target.value)} /></Field>
+            : <div className="pair">
+                <Field label="Starts"><TimeField className="input" value={f.startTime} onChange={v => up('startTime', v)} /></Field>
+                <Field label="Ends"><TimeField className="input" value={f.endTime} onChange={v => up('endTime', v)} /></Field>
+              </div>}
+          <Field label="Type">
+            <select className="select" value={f.kind} onChange={e => up('kind', e.target.value as EventKind)}>
+              <option value="event">Event</option><option value="class">Class</option><option value="exam">Exam</option>
+            </select>
+          </Field>
+          <label className="check low"><input type="checkbox" checked={f.allDay} onChange={e => up('allDay', e.target.checked)} /> All-day</label>
+        </div>
+        {!(recurringInstance && scope === 'this') && <RecurrencePicker value={f.recurrence} onChange={r => up('recurrence', r)} anchor={f.date} />}
+        <div className="form-grid">
+          <Field label="Location" className="full"><input className="input" value={f.location} onChange={e => up('location', e.target.value)} /></Field>
+          <Field label="Subject">
+            <select className="select" value={f.subject} onChange={e => up('subject', e.target.value)}>
+              <option value="">None</option>{data.subjects.filter(s => !s.archived || s.id === f.subject).map(s => <option key={s.id} value={s.id}>{[s.code, s.name].filter(Boolean).join(', ')}</option>)}
+            </select>
+          </Field>
+          <Field label="Category">
+            <select className="select" value={f.category} onChange={e => up('category', e.target.value)}>
+              <option value="">None</option>{data.categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Notes" className="full"><textarea className="textarea" value={f.notes} onChange={e => up('notes', e.target.value)} /></Field>
+        </div>
       </form>
     </Dialog>
   )

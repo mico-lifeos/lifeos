@@ -98,7 +98,7 @@ function Shell() {
 
   const views: Partial<Record<PageId, ReactNode>> = {
     today: <Today />, tasks: <Tasks />, calendar: <Calendar />, study: <Study id={route.params.id} />, review: <Review />, focus: <Focus />, settings: <Settings />, money: <Money />, notes: <Notes id={route.params.id} />,
-    claude: ask ? <Claude /> : <div className="page"><h1 className="mid">Ask Claude works inside Claude.</h1><p className="lead">Open the LifeOS artifact there to ask about your records. This page has no connection to it.</p></div>,
+    claude: <Claude />,
   }
   const view = to ? null : error ? <div className="page"><h1 className="mid">Your records could not be read.</h1><ErrorState error={error} onRetry={refetch} /></div>
     : !ready && page !== 'settings' ? <Opening />

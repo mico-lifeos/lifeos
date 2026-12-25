@@ -1,6 +1,5 @@
 // Read-only events from a connected calendar (Claude artifact only). Shown and counted as busy time; never copied into LifeOS.
 import { useEffect, useState } from 'react'
-import { ExternalLink } from 'lucide-react'
 import { useSettings } from '../data/store'
 import { formatDateTime } from '../domain/dates'
 import type { CalItem } from '../domain/calendar'
@@ -33,8 +32,8 @@ export function ExternalDialog({ item, onClose }: { item: CalItem; onClose: () =
   return (
     <Dialog open small onClose={onClose} title={item.title} footer={<button type="button" className="btn" onClick={onClose}>Close</button>}>
       <p>{item.allDay ? 'All day' : `${formatDateTime(item.start!, tz)}${item.end ? ` to ${formatDateTime(item.end, tz)}` : ''}`}</p>
-      <p className="small muted">From Google Calendar, read-only. Change it there and LifeOS follows.</p>
-      {item.url && <a className="btn" href={item.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={15} aria-hidden="true" />Open in Google Calendar</a>}
+      <p className="hint">From Google Calendar, read-only. Change it there and LifeOS follows.</p>
+      {item.url && <a className="text" href={item.url} target="_blank" rel="noopener noreferrer">Open in Google Calendar</a>}
     </Dialog>
   )
 }

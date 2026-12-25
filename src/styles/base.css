@@ -43,7 +43,7 @@ dialog { border: 0; background: none; color: inherit; max-width: none; max-heigh
 #wall canvas[data-on] { opacity: 1 }
 /* The more there is to read, the quieter the material: only Today, Calendar and Focus show it in full. */
 #wall::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, var(--ground) 40%, color-mix(in srgb, var(--ground) 72%, transparent)); opacity: .62; transition: opacity .5s }
-html:is([data-page=today], [data-page=focus]) #wall::after, html[data-page=calendar]:has(.week) #wall::after { opacity: 0 }
+#wall.bare::after, html:is([data-page=today], [data-page=focus]) #wall::after, html[data-page=calendar]:has(.week) #wall::after { opacity: 0 }
 [data-flat] #wall { background: linear-gradient(250deg, var(--veil), var(--veil-far) 46%, var(--ground) 82%) }
 
 /* words */
@@ -137,7 +137,7 @@ table.data { border-collapse: collapse; width: 100% } .data th { text-align: lef
 .dialog-foot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 14px 32px calc(18px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); flex-wrap: wrap } .dialog-foot .left { margin-right: auto; display: flex; gap: 10px }
 @keyframes pane { from { clip-path: inset(0 0 0 100%) } }
 @keyframes grow { from { opacity: 0; transform: scale(.97) translateY(-6px) } }
-@media (max-width: 699px) { .dialog-head { padding: calc(12px + env(safe-area-inset-top)) 12px 8px 20px } .dialog-body { padding: 8px 20px 24px } .dialog-foot { padding-inline: 20px } .form-grid { grid-template-columns: minmax(0, 1fr) } .dialog.ask-box .dialog-head { padding-top: 14px } }
+@media (max-width: 699px) { .dialog-head { padding: calc(12px + env(safe-area-inset-top)) 12px 8px 20px } .dialog-body { padding: 8px 20px 24px } .dialog-foot { padding-inline: 20px } .dialog-foot .left ~ .btn:not(.btn-primary) { display: none } .form-grid { grid-template-columns: minmax(0, 1fr) } .dialog.ask-box .dialog-head { padding-top: 14px } }
 
 /* messages: in the empty part of the top row, so they cover neither the pages nor the work */
 .toasts { position: fixed; left: 50%; top: 24px; z-index: 80; translate: -50% 0; display: grid; gap: 8px; width: max-content; max-width: min(620px, calc(100vw - 32px)) }

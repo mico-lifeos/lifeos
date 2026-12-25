@@ -151,3 +151,10 @@ export type TaskView = ReturnType<View['taskView']>
 export type DayView = ReturnType<View['day']>
 export type ItemView = DayView['items'][number]
 export type SubjectView = NonNullable<ReturnType<View['subject']>>
+
+/** The hours shown: the planning hours, wider when something starts earlier or ends later. */
+export function frame(days: DayView[]): [number, number] {
+  let a = Math.min(...days.map(d => d.start)), b = Math.max(...days.map(d => d.end))
+  for (const d of days) for (const i of d.items) { a = Math.min(a, Math.floor(i.start / 60) * 60); b = Math.max(b, Math.ceil(Math.min(i.end, 1440) / 60) * 60) }
+  return [Math.max(0, a), b]
+}

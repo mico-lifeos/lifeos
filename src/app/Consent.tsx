@@ -2,8 +2,8 @@
 // Approving gives Claude the same access as this account, so only Claude's own address may receive it, and the database
 // additionally accepts only the client listed in private.oauth_client.
 import { useEffect, useState } from 'react'
-import { ShieldCheck } from 'lucide-react'
 import { useBackend } from '../data/store'
+import { Threshold } from './backdrop'
 import type { ConsentRequest } from '../data/backend'
 import { Loading } from '../ui/ui'
 
@@ -24,20 +24,19 @@ export function Consent({ id }: { id: string }) {
     setState(s => ({ ...s, busy: true }))
     try { location.replace(await consent!.decide(id, yes)) } catch (e) { setState(s => ({ ...s, busy: false, error: e instanceof Error ? e.message : 'That did not work.' })) }
   }
-  if (!state.req && !state.error) return <div className="auth"><Loading label="Reading the request" /></div>
+  if (!state.req && !state.error) return <><Threshold /><div className="auth"><Loading label="Reading the request" /></div></>
   const trusted = !!state.req && isClaude(state.req.redirectUri)
-  return (
-    <main className="auth"><div className="card auth-card">
-      <div className="brand"><span className="brand-mark" aria-hidden="true" /><span>LifeOS</span></div>
+  return (<><Threshold />
+    <main className="auth"><div className="door">
+      <h1 className="mid">{!state.req ? 'This request could not be read.' : trusted ? <>Let Claude use <b>your LifeOS</b>?</> : <>This is not Claude.</>}</h1>
       {state.error && <p className="form-error" role="alert">{state.error}</p>}
       {state.req && (trusted ? <>
-        <h1 className="small" style={{ textAlign: 'center', fontWeight: 600 }}><ShieldCheck size={16} aria-hidden="true" /> Let Claude use your LifeOS?</h1>
-        <p className="small">Claude will be able to read your LifeOS records when you use it. In a chat it can add and change tasks, events and notes; each change is recorded and can be undone. The LifeOS artifact can change everything once you enter a code there. Claude never sees your password.</p>
-        <p className="small muted">Requested by “{state.req.client}”. Only approve if you just added the LifeOS connector in Claude. You can disconnect it there at any time.</p>
-        <button className="btn btn-primary" disabled={state.busy} onClick={() => void decide(true)}>{state.busy ? 'Connecting…' : 'Allow Claude'}</button>
-      </> : <p className="form-error" role="alert">“{state.req.client}” is not Claude, so it cannot be connected. Nothing was shared.</p>)}
-      {state.req && <button className="btn" disabled={state.busy} onClick={() => void decide(false)}>Do not allow</button>}
-      <a className="btn btn-ghost" href={import.meta.env.BASE_URL}>Back to LifeOS</a>
-    </div></main>
+        <p className="lead">Claude will be able to read your LifeOS records when you use it. In a chat it can add and change tasks, events and notes; each change is recorded and can be undone. The LifeOS artifact can change everything once you enter a code there. Claude never sees your password.</p>
+        <p className="hint">Requested by “{state.req.client}”. Only approve if you just added the LifeOS connector in Claude. You can disconnect it there at any time.</p>
+        <button className="slab" disabled={state.busy} onClick={() => void decide(true)}>{state.busy ? 'Connecting…' : 'Allow Claude'}</button>
+      </> : <p className="lead" role="alert">“{state.req.client}” is not Claude, so it cannot be connected. Nothing was shared.</p>)}
+      {state.req && <button className="slab soft" disabled={state.busy} onClick={() => void decide(false)}>Do not allow</button>}
+      <a className="text" href={import.meta.env.BASE_URL}>Back to LifeOS</a>
+    </div></main></>
   )
 }

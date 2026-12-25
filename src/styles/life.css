@@ -108,7 +108,7 @@ div.now::after { content: ''; position: absolute; left: 100%; width: var(--rail)
 html[data-open]:not([data-page=study]) :is(.p-today .page, .p-calendar .page, .aside) { visibility: hidden }
 .sheet > * { flex: none }
 .sheet-top { display: flex; justify-content: space-between; align-items: center; min-height: 44px } .sheet-top p { color: var(--ink-2) }
-.t-title { width: 100%; background: none; border: 0; padding: 0; font-size: clamp(2rem, 3vw, 2.875rem); line-height: 1.06; font-weight: 540; letter-spacing: -.032em; margin-top: -14px; border-radius: 2px }
+.t-title { display: block; width: 100%; background: none; border: 0; padding: 0 0 .16em; margin-bottom: -.16em; font-size: clamp(2rem, 3vw, 2.875rem); line-height: 1.06; font-weight: 540; letter-spacing: -.032em; margin-top: -14px; border-radius: 2px }
 .sheet-line { margin-top: -12px; font-size: 1.0625rem }
 .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(158px, 1fr)); gap: 14px }
 .steps { margin: -2px 0 0 } .steps .check { margin-left: -11px }

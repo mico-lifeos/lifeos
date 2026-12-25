@@ -60,3 +60,14 @@ export function Backdrop() {
   useEffect(() => { dispatchEvent(new Event('lifeos:light')) }, [v])
   return <div id="wall" ref={host} aria-hidden="true" />
 }
+
+/** Before LifeOS opens there is no day to show: one high opening at the right, and its light on the wall. */
+export function Threshold() {
+  const host = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const off = light.mount(host.current!), set = () => { const W = innerWidth, H = innerHeight; light.set({ windows: [[W + 30, H * .1, H * .92, 1]], sweep: true, slats: [], open: [['words', [-200, -100, Math.max(W * .42, 620), H + 100, -1, 180]]], tan: .12, reach: W * .8, soft: 14, hour: .5 }); light.open() }
+    set(); addEventListener('resize', set)
+    return () => { removeEventListener('resize', set); off() }
+  }, [])
+  return <div id="wall" className="bare" ref={host} aria-hidden="true" />
+}
