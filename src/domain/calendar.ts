@@ -27,12 +27,15 @@ export interface CalItem {
   end?: string
   startMin?: number          // minutes from local midnight on `date`
   endMin?: number            // may exceed 1440 for items running past midnight
-  /** external = read-only from a connected calendar; never saved in LifeOS. */
+  /** external = read-only, from a connected calendar or Google Classroom. */
   source: 'event' | 'task' | 'external'
   sourceId: string
   url?: string
   /** Marked "free" in the connected calendar: shown, but not counted as busy. */
   free?: boolean
+  /** Outside items only: where it takes place, and the source by its name. */
+  place?: string
+  from?: string
   occurrence?: ISODate       // recurring event instance date
   recurring: boolean
   subjectId: string | null
