@@ -1,6 +1,7 @@
 // What the screens show, worked out from the records, the clock and the settings. Pure: no React, no saving, nothing from a network.
 // Every rule (next action, planning, levelling, grades, repeats) stays in its own module; this file only joins them into flat views.
 import { STAGE_LABEL, stageOf } from './academics'
+import { loadSentence } from './brief'
 import { itemsInRange, layoutDay, markConflicts, nameOf, timedOn, type CalItem, type CalendarView } from './calendar'
 import { addDays, clock, diffDays, formatDate, hhmm, localDate, localMinutes, minutesLabel, relativeDay, startOfWeek, zoned } from './dates'
 import { computeGrades } from './grades'
@@ -102,10 +103,10 @@ export function view({ data: db, now, tz, settings: S, external = [], pace = 1, 
   }
 
   const lines = (days = 14, from = D0) => ahead({ tasks: db.tasks, items: items(from, addDays(from, days)), reqs: db.academic_requirements, from, days, now, tz, settings: S })
-  /** Work against room, day by day. `moves` = the levelling that would help; nothing is saved until it is kept. */
-  function outlook(days = 14, preview = false) {
-    const before = lines(days), moves = level(before, D0, tz), after = preview ? applyMoves(before, moves) : before
-    return { days: after.map(l => ({ iso: l.day, total: l.total, capacity: l.capacity, committed: l.committed, over: l.over, work: l.work.map(w => ({ id: w.task.id, title: w.task.title, minutes: w.minutes, assumed: w.assumed, placed: w.placed })), exams: l.moments.map(t => ({ id: t.id, title: t.title })) })), moves }
+  /** Work against room, day by day, with the headline for it. `moves` = the levelling that would help; nothing is saved until it is kept. */
+  function outlook(days = 14, preview = false, from = D0) {
+    const before = lines(days, from), moves = level(before, D0, tz), after = preview ? applyMoves(before, moves) : before
+    return { say: loadSentence(after, D0, preview ? moves.length : null), days: after.map(l => ({ iso: l.day, total: l.total, capacity: l.capacity, committed: l.committed, over: l.over, work: l.work.map(w => ({ id: w.task.id, title: w.task.title, minutes: w.minutes, assumed: w.assumed, placed: w.placed })), exams: l.moments.map(t => ({ id: t.id, title: t.title })) })), moves }
   }
 
   const subject = (id: string) => {

@@ -34,7 +34,7 @@ export function HabitRow({ habit: h, logs, today, pick, trend, side }: { habit: 
       {pick ? (
         <div className="habit-week" role="group" aria-label={`${h.name}, this week`}>
           {w.days.map(d => (
-            <button key={d.day} type="button" role="checkbox" aria-checked={!!d.log} disabled={d.day > today || d.day < h.start_date} className={d.planned ? '' : 'extra'}
+            <button key={d.day} type="button" role="checkbox" aria-checked={!!d.log} disabled={d.day > today || d.day < h.start_date} className={`${d.planned ? '' : 'extra'}${d.day === today ? ' now' : ''}`}
               aria-label={formatDate(d.day, { weekday: 'long', month: 'short', day: 'numeric' })} onClick={() => void log(h, d.day)}><span aria-hidden="true">{formatDate(d.day, { weekday: 'narrow' })}</span></button>
           ))}
         </div>

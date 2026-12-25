@@ -11,7 +11,8 @@ import { toast } from '../ui/toast'
 export const moveDue = (t: Pick<Task, 'due_at'>, day: ISODate | null, tz: string): Pick<Task, 'due_date' | 'due_at'> =>
   t.due_at && day ? { due_date: null, due_at: zoned(day, localTime(t.due_at, tz), tz) } : { due_date: day, due_at: null }
 
-export function Reschedule({ tasks, label }: { tasks: Task[]; label: string }) {
+/** `short`: what the button shows when its full name would repeat the line it stands on. */
+export function Reschedule({ tasks, label, short }: { tasks: Task[]; label: string; short?: string }) {
   const write = useWrite()
   const { timezone: tz } = useSettings()
   const [open, setOpen] = useState(false)
@@ -28,7 +29,7 @@ export function Reschedule({ tasks, label }: { tasks: Task[]; label: string }) {
       action: { label: 'Undo', run: () => { for (const t of done) void write.update('tasks', t.id, { due_date: t.due_date, due_at: t.due_at }, { force: true }) } } })
   }
   return <>
-    <button type="button" className="text" aria-haspopup="dialog" onClick={() => { setOther(''); setOpen(true) }}>{label}</button>
+    <button type="button" className="text" aria-haspopup="dialog" aria-label={label} onClick={() => { setOther(''); setOpen(true) }}>{short ?? label}</button>
     {open && <Dialog open small onClose={() => setOpen(false)} title={label}>
       <div className="choices">
         {days.map(([l, d], i) => <button key={l} type="button" className="btn" data-focus={i === 1 || undefined} onClick={() => void move(d)}><span>{l}</span><span className="small muted">{formatDate(d, { weekday: 'short', month: 'short', day: 'numeric' })}</span></button>)}

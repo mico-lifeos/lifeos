@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { NAMES, type PageId } from './App'
+import { goTo } from './motion'
 import { href, setQuery, useRoute } from './router'
 import { useWorld } from './world'
 import { useOnline, useSyncStatus } from '../data/store'
@@ -41,7 +42,7 @@ function useOptions(page: PageId): Item[][] {
         [['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['agenda', 'Agenda']].map(([key, name]) => ({ name, on: view === key, run: () => setQuery({ view: key }) })), [{ name: 'New event', run: () => openEvent() }]]
     }
     if (page === 'study') return [v.subjects.map(s => { const g = v.subject(s.id)!.grade.current; return { name: s.name, count: g === null ? undefined : `${pc(g)}%`, to: `/study/${s.id}`, on: route.params.id === s.id } }), [{ name: 'Add a subject', run: () => setQuery({ add: 'subject' }) }, { name: 'Paste a class schedule', run: () => setQuery({ add: 'schedule' }) }, { name: 'Semesters', run: () => setQuery({ add: 'terms' }) }]].filter(g => g.length)
-    if (page === 'review') return [[['weeks', 'Two weeks'], ['estimates', 'Estimates'], ['habits', 'Habits'], ['goals', 'Goals'], ['week', 'This week in writing']].map(([part, name]) => ({ name, run: () => { setQuery({ part }); document.getElementById(part)?.scrollIntoView({ behavior: 'smooth' }) } }))]
+    if (page === 'review') return [[['weeks', 'Two weeks'], ['estimates', 'Estimates'], ['measures', 'Measures'], ['habits', 'Habits'], ['goals', 'Goals'], ['areas', 'All areas'], ['week', 'This week in writing']].map(([part, name]) => ({ name, run: () => (q.get('part') === part ? goTo(part) : setQuery({ part })) }))]
     if (page === 'money' || page === 'notes' || page === 'claude') return [more.map(i => ({ ...i, on: i.to === `/${page}` }))]
     return []
   }, [page, route, v, actions, ask])

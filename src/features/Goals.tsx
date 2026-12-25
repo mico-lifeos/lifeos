@@ -1,74 +1,60 @@
+// What the work is for, and the regular work that gets there. Two sections of the Review page, each with its forms.
 import { useState, type FormEvent } from 'react'
-import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { href } from '../app/router'
+import { useWorld } from '../app/world'
 import { useSettings, useTables, useWrite } from '../data/store'
-import { diffDays, formatDate, today } from '../domain/dates'
+import { diffDays, formatDate, yearIf } from '../domain/dates'
 import { cadence, goalProgress } from '../domain/habits'
 import { compareTasks, isOpen } from '../domain/tasks'
 import { COLORS, GOAL_AREAS, type Color, type Goal, type GoalArea, type GoalStatus, type Habit } from '../domain/types'
-import { HabitRow } from '../features/Habits'
-import { Card, Dialog, Empty, ErrorState, Field, Loading, PageHead, Progress, Segmented, ask } from '../ui/ui'
+import { words } from '../domain/words'
+import { Dialog, Field, Progress, Segmented, ask } from '../ui/ui'
 import { toast } from '../ui/toast'
-import { useNow } from './useNow'
+import { openTask } from './editors'
+import { HabitRow } from './Habits'
 
 const AREA: Record<GoalArea, string> = { academics: 'Academics', career: 'Career', health: 'Health', finance: 'Finance', personal: 'Personal', skills: 'Skills' }
 const STATUS: [GoalStatus, string][] = [['active', 'Active'], ['paused', 'Paused'], ['achieved', 'Achieved'], ['dropped', 'Dropped']]
 
 const countdown = (n: number) => (n < 0 ? `${-n} day${n === -1 ? '' : 's'} ago` : n === 0 ? 'today' : n < 60 ? `${n} day${n === 1 ? '' : 's'} left` : `${Math.round(n / 30.4)} months left`)
 
-export default function Goals() {
-  const { data, ready, error, refetch } = useTables('goals', 'habits', 'habit_logs', 'projects', 'milestones', 'tasks')
-  const { timezone: tz } = useSettings()
-  const now = useNow()
-  const [status, setStatus] = useState<GoalStatus>('active')
-  const [goal, setGoal] = useState<Goal | 'new' | null>(null)
-  const [habit, setHabit] = useState<Habit | 'new' | null>(null)
-  if (error) return <ErrorState error={error} onRetry={refetch} />
-  if (!ready) return <Loading label="Loading goals" />
-  const d0 = today(tz, now)
-  const list = data.goals.filter(g => g.status === status).sort((a, b) => (a.target_date ?? '9').localeCompare(b.target_date ?? '9') || a.sort_order - b.sort_order)
-  const habits = data.habits.filter(h => !h.archived).sort((a, b) => a.sort_order - b.sort_order)
-  const cmp = compareTasks(now, tz)
-
+export function Habits() {
+  const { v } = useWorld(), habits = v.habits(), left = habits.filter(h => h.due && !h.today), [edit, setEdit] = useState<Habit | 'new' | null>(null)
   return (
-    <>
-      <PageHead title="Goals and habits" sub="What you are working toward, and the regular work that gets you there.">
-        <button className="btn" onClick={() => setHabit('new')}><Plus size={16} aria-hidden="true" />Habit</button>
-        <button className="btn btn-primary" onClick={() => setGoal('new')}><Plus size={16} aria-hidden="true" />Goal</button>
-      </PageHead>
-      <div className="today-grid">
-        <div className="stack">
-          {data.goals.length > 0 && <Segmented label="Goal status" value={status} onChange={setStatus} options={STATUS.map(([v, l]) => [v, `${l} (${data.goals.filter(g => g.status === v).length})`])} />}
-          {list.length === 0 && <div className="card"><Empty title={data.goals.length ? `No ${status} goals` : 'No goals yet'} action={data.goals.length ? undefined : <button className="btn btn-primary" onClick={() => setGoal('new')}>Add a goal</button>}>
-            {data.goals.length ? undefined : 'Name an outcome, then link the projects that move it. Two or three at a time is plenty.'}</Empty></div>}
-          {list.map(g => {
-            const p = goalProgress(g, data.projects, data.milestones, data.tasks)
-            const projects = data.projects.filter(x => x.goal_id === g.id && x.status !== 'archived')
-            const next = data.tasks.filter(t => isOpen(t) && !t.parent_id && projects.some(x => x.id === t.project_id)).sort(cmp)[0]
-            return (
-              <article key={g.id} className="card goal" aria-label={g.title}>
-                <div className="row"><span className="badge">{AREA[g.area]}</span>{g.target_date && <span className="small muted">by {formatDate(g.target_date, { month: 'short', day: 'numeric', year: 'numeric' })}{g.status === 'active' && `, ${countdown(diffDays(d0, g.target_date))}`}</span>}
-                  <button className="icon-btn sm" style={{ marginLeft: 'auto' }} aria-label={`Edit ${g.title}`} onClick={() => setGoal(g)}><Pencil size={15} /></button></div>
-                <h2>{g.title}</h2>
-                {g.why && <p className="small muted">{g.why}</p>}
-                {p ? <div className="goal-progress"><Progress value={p.pct} label={`${g.title} progress`} /><span className="small num">{p.label}</span></div>
-                  : <p className="small muted">No measure yet. Link a project or set a number to track.</p>}
-                {g.metric_target !== null && <Measure goal={g} />}
-                {projects.length > 0 && <ul className="goal-projects">{projects.map(x => <li key={x.id}><a href={href(`/projects/${x.id}`)}>{x.name}</a></li>)}</ul>}
-                {g.status === 'active' && projects.length > 0 && <p className={`small ${next ? '' : 'text-orange'}`}><strong>Next:</strong> {next ? next.title : 'No open task in the linked projects'}</p>}
-              </article>
-            )
-          })}
-        </div>
-        <Card title="Habits" count={habits.length || undefined}>
-          {habits.length ? <ul className="habits">{habits.map(h => <HabitRow key={h.id} habit={h} logs={data.habit_logs} today={d0} pick
-            trend side={<button className="icon-btn sm" aria-label={`Edit ${h.name}`} onClick={() => setHabit(h)}><Pencil size={15} /></button>} />)}</ul>
-            : <Empty title="No habits yet" action={<button className="btn" onClick={() => setHabit('new')}>Add a habit</button>}>Training, reading, review. Set how many days a week is enough.</Empty>}
-        </Card>
-      </div>
-      {goal && <GoalForm goal={goal === 'new' ? undefined : goal} onClose={() => setGoal(null)} />}
-      {habit && <HabitForm habit={habit === 'new' ? undefined : habit} count={data.habits.length} today={d0} onClose={() => setHabit(null)} />}
-    </>
+    <section id="habits" aria-labelledby="habits-say">
+      <h2 id="habits-say">{!habits.length ? 'No habit yet.' : !habits.some(h => h.due) ? 'No habit is planned for today.' : !left.length ? 'Every habit is logged for today.' : left.length < 3 ? <><b>{left.map(h => h.name).join(' and ')}</b> {left.length > 1 ? 'are' : 'is'} still open today.</> : `${words(left.length)} habits are still open today.`}</h2>
+      {habits.length ? <ul className="habits">{habits.map(h => <HabitRow key={h.id} habit={h.raw} logs={v.db.habit_logs} today={v.D0} pick trend side={<button type="button" className="text" aria-label={`Edit ${h.name}`} onClick={() => setEdit(h.raw)}>Edit</button>} />)}</ul>
+        : <p className="hint">Training, reading, review. Set how many days a week is enough.</p>}
+      <button type="button" className="text add" onClick={() => setEdit('new')}>Add a habit</button>
+      {edit && <HabitForm habit={edit === 'new' ? undefined : edit} count={v.db.habits.length} today={v.D0} onClose={() => setEdit(null)} />}
+    </section>
+  )
+}
+
+export function Goals() {
+  const { v } = useWorld(), { db, D0: d0 } = v, [status, setStatus] = useState<GoalStatus>('active'), [edit, setEdit] = useState<Goal | 'new' | null>(null)
+  const first = compareTasks(v.now, v.tz), active = db.goals.filter(g => g.status === 'active').length
+  const list = db.goals.filter(g => g.status === status).sort((a, b) => (a.target_date ?? '9').localeCompare(b.target_date ?? '9') || a.sort_order - b.sort_order).map(g => {
+    const projects = db.projects.filter(p => p.goal_id === g.id && p.status !== 'archived')
+    return { g, projects, progress: goalProgress(g, db.projects, db.milestones, db.tasks), next: db.tasks.filter(t => isOpen(t) && !t.parent_id && projects.some(p => p.id === t.project_id)).sort(first)[0] }
+  })
+  const stuck = status === 'active' ? list.filter(x => x.projects.length && !x.next) : []
+  return (
+    <section id="goals" aria-labelledby="goals-say">
+      <h2 id="goals-say">{!db.goals.length ? 'No goal yet.' : stuck.length === 1 ? <><b>{stuck[0].g.title}</b> has no next step.</> : stuck.length ? `${words(stuck.length)} goals have no next step.` : active ? `${words(active)} active goal${active === 1 ? '' : 's'}.` : 'No active goal.'}</h2>
+      {db.goals.length > active && <Segmented label="Goal status" value={status} onChange={setStatus} options={STATUS.map(([k, l]) => [k, `${l} (${db.goals.filter(g => g.status === k).length})`])} />}
+      {list.length ? <ul className="lines goals">{list.map(({ g, projects, progress: p, next }) => (
+        <li key={g.id}><b>{g.title}</b><span className="num">{p?.label}</span>
+          {p ? <Progress value={p.pct} label={`${g.title} progress`} /> : <p>No measure yet. Link a project or set a number to track.</p>}
+          {g.why && <p>{g.why}</p>}
+          <p>{AREA[g.area]}{g.target_date && <>, by {formatDate(g.target_date, { month: 'long', day: 'numeric', ...yearIf(g.target_date, d0) })}{g.status === 'active' && `, ${countdown(diffDays(d0, g.target_date))}`}</>}{projects.map(x => <span key={x.id}>, <a href={href(`/tasks?view=project&id=${x.id}`)}>{x.name}</a></span>)}</p>
+          {g.status === 'active' && projects.length > 0 && <p>{next ? <>Next: <button type="button" className="linkish" onClick={() => openTask(next.id)}>{next.title}</button></> : <span className="late">No open task in the linked projects</span>}</p>}
+          {g.metric_target !== null && <Measure goal={g} />}
+          <button type="button" className="text" aria-label={`Edit ${g.title}`} onClick={() => setEdit(g)}>Edit</button></li>))}</ul>
+        : <p className="hint">{db.goals.length ? `No ${status} goals.` : 'Name an outcome, then link the projects that move it. Two or three at a time is plenty.'}</p>}
+      <button type="button" className="text add" onClick={() => setEdit('new')}>Add a goal</button>
+      {edit && <GoalForm goal={edit === 'new' ? undefined : edit} onClose={() => setEdit(null)} />}
+    </section>
   )
 }
 
@@ -80,7 +66,7 @@ function Measure({ goal: g }: { goal: Goal }) {
     const n = Number(v)
     if (v.trim() && Number.isFinite(n) && await write.update('goals', g.id, { metric_current: n })) setV('')
   }
-  return <form className="quick-add" style={{ margin: 0 }} onSubmit={save}>
+  return <form className="add-line" onSubmit={save}>
     <input className="input num" inputMode="decimal" placeholder={`Now ${g.metric_current ?? 0}`} aria-label={`Current ${g.metric_unit ?? 'value'} for ${g.title}`} value={v} onChange={e => setV(e.target.value)} />
     <button className="btn" disabled={!v.trim()}>Update</button></form>
 }
@@ -112,7 +98,7 @@ function GoalForm({ goal, onClose }: { goal?: Goal; onClose: () => void }) {
   }
   return (
     <Dialog open onClose={onClose} title={goal ? 'Edit goal' : 'New goal'} dirty={JSON.stringify(f) !== JSON.stringify(init)} footer={<>
-      {goal && <div className="left"><button type="button" className="btn btn-danger" onClick={remove}><Trash2 size={16} aria-hidden="true" />Delete</button></div>}
+      {goal && <div className="left"><button type="button" className="btn btn-danger" onClick={remove}>Delete</button></div>}
       <button type="button" className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" form="goal-form" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></>}>
       <form id="goal-form" className="form-grid" onSubmit={save} noValidate>
         {err && <p className="form-error full" role="alert">{err}</p>}

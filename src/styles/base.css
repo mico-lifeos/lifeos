@@ -8,7 +8,7 @@
   --lift: 0 26px 60px -28px rgb(0 0 0 / .5);
 }
 [data-density=compact] { --row: 6px }
-[data-scheme=dark] { color-scheme: dark } [data-scheme=light] { color-scheme: light }
+[data-scheme=dark] { color-scheme: dark; --on-sky: var(--ground) } [data-scheme=light] { color-scheme: light; --on-sky: var(--ink) }
 *, *::before, *::after { box-sizing: border-box }
 html { background: var(--ground, #0d0a09); height: 100%; -webkit-text-size-adjust: 100%; scroll-padding: calc(var(--head) + 12px) 0 100px; scrollbar-color: color-mix(in srgb, var(--ink) 35%, transparent) transparent }
 @media (prefers-color-scheme: light) { html:not([data-scheme]) { background: #c9ccd0 } }

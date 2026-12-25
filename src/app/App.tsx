@@ -33,7 +33,7 @@ const PAGE: Record<string, PageId> = { today: 'today', tasks: 'tasks', calendar:
 export const NAMES: Record<PageId, string> = { today: 'Today', tasks: 'Tasks', calendar: 'Calendar', study: 'Study', review: 'Review', focus: 'Focus', settings: 'Settings', money: 'Money', notes: 'Notes', claude: 'Ask Claude', none: 'Not found' }
 const ORDER: PageId[] = ['today', 'tasks', 'calendar', 'study', 'review']
 /** Addresses of earlier versions still lead to the place that took over their work. */
-const moved = (r: Route): string | null => ({ ahead: '/review', areas: '/tasks', projects: '/tasks', inbox: '/tasks?view=inbox', project: `/tasks?view=project&id=${r.params.id}`, goals: '/review?part=goals', insights: '/review?part=estimates' })[r.name] ?? null
+const moved = (r: Route): string | null => ({ ahead: '/review', areas: '/review?part=areas', projects: '/tasks?view=projects', inbox: '/tasks?view=inbox', project: `/tasks?view=project&id=${r.params.id}`, goals: '/review?part=goals', insights: '/review?part=estimates' })[r.name] ?? null
 
 /** A page comes in from the side it lies on; on the first load nothing moves here. */
 let last: PageId | null = null

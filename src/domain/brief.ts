@@ -1,5 +1,5 @@
 // The sentence at the top of Now, built only from facts on the page. Every clause has a rule and a test; nothing is generated text.
-import { formatDate, formatTime, localDate, localMinutes, minutesLabel, relativeDay } from './dates'
+import { diffDays, formatDate, formatTime, localDate, localMinutes, minutesLabel, relativeDay } from './dates'
 import type { CalItem } from './calendar'
 import { needed, nextAction, reasons, type DayLoad, type PlanSettings } from './plan'
 import type { ISODate, Task } from './types'
@@ -67,18 +67,12 @@ export function brief({ tasks, items, now, tz, settings, load, tomorrow, pace = 
   return { ...head, task, why, line }
 }
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
-const dayName = (d: ISODate, today: ISODate) => (relativeDay(d, today) === 'Today' || relativeDay(d, today) === 'Tomorrow' ? relativeDay(d, today) : formatDate(d, { weekday: 'long', month: 'short', day: 'numeric' }))
+const dayName = (d: ISODate, today: ISODate) => { const n = diffDays(today, d); return n >= 0 && n < 7 ? relativeDay(d, today) : formatDate(d, { weekday: 'long', month: 'long', day: 'numeric' }) }
 
-/** The sentence at the top of Ahead. `moved` = moves being previewed. */
-export function loadSentence(lines: { day: ISODate; total: number; capacity: number; over: number }[], today: ISODate, moved: number | null): { mark: string; rest: string } {
-  const full = lines.filter(l => l.over > 0), worst = [...full].sort((a, b) => b.over - a.over || a.day.localeCompare(b.day))[0]
-  if (moved !== null) {
-    if (!moved) return { mark: 'No move', rest: ' would help: the days around it are full, or the work is due.' }
-    return worst ? { mark: plural(moved, 'task'), rest: ` would move. ${dayName(worst.day, today)} would still be ${minutesLabel(worst.over)} over.` }
-      : { mark: plural(moved, 'task'), rest: ` would move, and every day would fit.` }
-  }
-  if (!worst) return { mark: 'Every day fits', rest: lines.some(l => l.total) ? ` in these ${lines.length} days.` : ': no work has a day yet.' }
-  const has = worst.capacity ? `room for ${minutesLabel(worst.capacity)}` : 'no room left'
-  return { mark: dayName(worst.day, today), rest: ` has ${minutesLabel(worst.total)} of work and ${has}.${full.length > 1 ? ` ${plural(full.length - 1, 'other day')} ${full.length === 2 ? 'is' : 'are'} over too.` : ''}` }
+/** The headline over the two weeks: before, marked, after. `moved` = how many moves are being previewed; null = none asked for. */
+export function loadSentence(lines: { day: ISODate; total: number; over: number }[], today: ISODate, moved: number | null): [string, string, string] {
+  const worst = [...lines].sort((a, b) => b.over - a.over || a.day.localeCompare(b.day))[0], weeks = lines[0]?.day === today ? 'the next two weeks' : 'these two weeks'
+  if (worst?.over) return [`${dayName(worst.day, today)} ${moved ? 'would still be' : 'is'} `, minutesLabel(worst.over), ' too full.']
+  if (moved) return ['', 'Every day', ' fits now.']
+  return lines.some(l => l.total) ? ['', 'Every day', ` in ${weeks} fits.`] : [`${weeks[0].toUpperCase()}${weeks.slice(1)} are `, 'open', '.']
 }

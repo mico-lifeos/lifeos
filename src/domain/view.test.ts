@@ -79,6 +79,19 @@ describe('one reading of all records', () => {
     expect(see(data, { now: at('22:30') }).moment().kind).toBe('over')
     expect(see({}).moment().kind).toBe('empty')
   })
+  it('looks two weeks ahead, and the evened preview says and shows the same thing without changing a record', () => {
+    const due = (id: string, minutes: number) => T(id, { due_date: '2026-12-28', estimate_min: minutes }), v = see({ tasks: [due('a', 180), due('b', 120), due('c', 90)] })
+    const day = (o: ReturnType<typeof v.outlook>, iso: string) => o.days.find(d => d.iso === iso)!
+    const now = v.outlook(), even = v.outlook(14, true)
+    expect(now.say.join('')).toBe('Monday is 1 h 30 min too full.')
+    expect([now.days.length, day(now, '2026-12-28').total, day(now, '2026-12-28').over]).toEqual([14, 390, 90])
+    expect(even.say.join('')).toBe('Every day fits now.')
+    expect(even.moves.every(m => m.from === '2026-12-28' && m.to < m.from)).toBe(true)
+    expect(even.days.reduce((n, d) => n + d.total, 0)).toBe(390)
+    expect(v.db.tasks.map(t => [t.due_date, t.scheduled_start, t.focus_date])).toEqual(Array(3).fill(['2026-12-28', null, null]))
+    const later = v.outlook(14, false, '2027-01-08')
+    expect([later.days[0].iso, later.days[13].iso, later.say.join('')]).toEqual(['2027-01-08', '2027-01-21', 'These two weeks are open.'])
+  })
   it('does not suggest what was put aside, but still lists it', () => {
     const v = see({ tasks: [T('first', { due_date: D0 }), T('second', { due_date: '2026-12-26' })] }, { skip: new Set(['first']) })
     expect(v.moment().task?.id).toBe('second')

@@ -22,12 +22,12 @@ export function Row({ t, when, select, side, soon = true }: {
   t: TaskView
   /** What stands on the right; by default the deadline. */ when?: ReactNode
   /** Choosing several: the box chooses instead of finishing. */ select?: { on: boolean; set: (on: boolean) => void }
-  side?: ReactNode; /** Offers Tomorrow and Start. */ soon?: boolean
+  /** One action of the list itself, always in view. */ side?: ReactNode; /** Offers Tomorrow and Start. */ soon?: boolean
 }) {
   const actions = useTaskActions(), focus = useFocus(), { v } = useWorld(), open = usePanel()
   const link = t.raw.links.map(l => safeUrl(l.url)).find(Boolean), said = facts(t)
   return (
-    <li className={`trow${t.done ? ' done' : ''}${select?.on ? ' chosen' : ''}`} data-id={t.id}>
+    <li className={`trow${t.done ? ' done' : ''}${select?.on ? ' chosen' : ''}${side ? ' acts' : ''}`} data-id={t.id}>
       <label className="check">{select ? <input type="checkbox" className="pick" checked={select.on} aria-label={`Select ${t.title}`} onChange={e => select.set(e.target.checked)} />
         : <input type="checkbox" checked={t.done} data-p={t.priority} aria-label={`${t.done ? 'Reopen' : 'Complete'} ${t.title}`} onChange={() => void actions.toggle(t.raw)} />}</label>
       <a data-main data-row={t.id} data-drag={t.done ? undefined : t.id} draggable={false} href={withQuery({ task: t.id })} aria-current={open === t.id || undefined} onClick={plain(() => openTask(t.id))}>
@@ -42,5 +42,5 @@ export function Row({ t, when, select, side, soon = true }: {
 /** The same line for a plain record. */
 export function TaskRow({ task, selectable, selected, onSelect, side, hideDue }: { task: Task; selectable?: boolean; selected?: boolean; onSelect?: (on: boolean) => void; side?: ReactNode; hideDue?: boolean }) {
   const { v } = useWorld()
-  return <Row t={v.taskView(task)} side={side} when={hideDue ? '' : undefined} select={selectable ? { on: !!selected, set: on => onSelect?.(on) } : undefined} />
+  return <Row t={v.taskView(task)} side={side} soon={!side} when={hideDue ? '' : undefined} select={selectable ? { on: !!selected, set: on => onSelect?.(on) } : undefined} />
 }

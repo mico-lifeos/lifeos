@@ -1,5 +1,5 @@
 // The open task. Every field saves on its own, and the day beside it stays usable.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react'
 import { useWorld } from '../app/world'
 import { EASE, anim } from '../app/motion'
 import { href } from '../app/router'
@@ -53,7 +53,7 @@ function Body({ t }: { t: TaskView }) {
   const save = (p: Partial<Task>) => write.update('tasks', t.id, p, { quiet: true })
   const req = data.academic_requirements.find(r => r.task_id === t.id), steps = data.tasks.filter(x => x.parent_id === t.id).sort((a, b) => a.sort_order - b.sort_order)
   const placed = t.placed && t.placed >= d0 && t.start !== null, day = placed ? t.placed : t.day, on = day ?? d0, at = placed ? t.start : null
-  const week = useMemo(() => v.outlook(7).days, [v]), peak = Math.max(settings.daily_limit, ...week.map(l => l.total))
+  const week = useMemo(() => v.outlook(7).days, [v])
   const times = useMemo(() => {
     const items = itemsOn(v.items(on, on), on).filter(i => i.sourceId !== t.id), win = windowFor(on, now, tz, settings), busy = busySlots(items, on, win), all = freeSlots(busy, win)
     const whole = all.filter(s => s.end - s.start >= t.minutes), free = whole.length ? whole : all.filter(s => s.end - s.start >= Math.min(t.minutes, 25)) // shorter stretches only when nothing holds all of it
@@ -86,7 +86,7 @@ function Body({ t }: { t: TaskView }) {
     {work && <Part title="Day">
       <div className="daypick" role="group" aria-label="Day to work on it">{week.map(l => { const mine = l.iso === day, total = l.total + (mine ? 0 : t.minutes), over = total > l.capacity
         return <button key={l.iso} type="button" aria-pressed={mine} className={over ? 'over' : undefined} onClick={() => void (mine ? null : actions.moveTo(raw, l.iso))}>
-          <span>{l.iso === d0 ? 'Today' : formatDate(l.iso, { weekday: 'short' })}</span> <b className="num">{Number(l.iso.slice(8))}</b><i aria-hidden="true" style={{ height: `${Math.min(1, total / peak) * 26}px` }} />
+          <span>{l.iso === d0 ? 'Today' : formatDate(l.iso, { weekday: 'short' })}</span> <b className="num">{Number(l.iso.slice(8))}</b><i aria-hidden="true" style={{ '--full': l.capacity ? Math.min(1, total / l.capacity) : Math.min(1, total) } as CSSProperties} />
           <span className="vh">, {minutesLabel(l.total)} of work, room for {minutesLabel(l.capacity)}{over && ', would be over'}</span></button> })}</div>
       <div className="row"><label className="date"><span className="vh">Another day</span><DateField label="Another day" value={day && diffDays(d0, day) > 6 ? day : ''} onSave={d => d && void actions.moveTo(raw, d)} /></label>
         {(raw.focus_date || placed) && <button type="button" className="text" onClick={() => void actions.moveTo(raw, null)}>{t.due ? 'Back to its deadline' : 'No day'}</button>}</div>
