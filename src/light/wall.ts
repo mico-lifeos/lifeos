@@ -39,13 +39,13 @@ function tick(t: number) {
   const b = rest ? 1 : 1 - Math.exp(-dt / 700); for (const k of [0, 1] as const) near(cur.hand, k, rest ? 0 : handGoal[k], b)
   slow = busy ? 1 : 0; if (!rest && !g.still) cur.time += dt / 1000
   drawn = t; pictures++
-  // The chip is asked now and then how long a picture takes. Too long: draw less finely, and in the end stand still.
-  if (pictures === 4 || (pictures > 4 && t - checked > 20000)) {
+  // The chip is asked now and then how long a picture takes. Too long: draw less finely, and in the end stand still, so that the page stays quick.
+  if (!tired && (pictures === 4 || (pictures > 4 && t - checked > 20000))) {
     checked = t; const ms = wall.time(paint)
-    if (ms > 14 && wall.level < LEVELS.length - 1) { wall.level++; pictures = 1 } else if (ms > 40) tired = true
+    if (ms > 14) { if (wall.level < LEVELS.length - 1) { wall.level++; pictures = 1 } else tired = true }
   } else paint()
   if (shown !== look.theme) { shown = look.theme; wall.forget(shown); canvas.dataset.on = ''; root().dataset.wall = shown }
-  if (busy || (!rest && !g.still) || pictures < 5) asked()
+  if (busy || (!rest && !g.still) || pictures < (wall?.soft ? 2 : 5)) asked()
 }
 
 /** Follows the chosen theme and background. The canvas goes dark, the material changes behind it, and it comes back. */
@@ -53,7 +53,7 @@ function change() {
   const l = storedLook(), id = themeOf(l)
   if (l.backdrop === 'plain') { if (wall) { wall.free(); wall = null; canvas!.remove(); canvas = sheet() } delete root().dataset.wall; root().dataset.flat = ''; shown = null; return }
   if (!canvas) return
-  if (!wall) { wall = Wall.on(canvas); if (!wall) { root().dataset.flat = ''; return } delete root().dataset.flat; pictures = 0; tired = false; watch(canvas) }
+  if (!wall) { wall = Wall.on(canvas); if (!wall) { root().dataset.flat = ''; return } delete root().dataset.flat; pictures = 0; tired = wall.soft; watch(canvas) }
   if (look?.theme === id && shown === id) { asked(); return }
   const next = lookOf(id); try { wall.ready(id) } catch (e) { fail(e); return }
   if (shown && !calm()) { delete canvas.dataset.on; setTimeout(() => { look = next; instant = true; asked() }, 180) } else { look = next; instant = true; asked() }

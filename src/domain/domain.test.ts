@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { addDays, addMonths, diffDays, isISODate, localDate, localTime, startOfWeek, weekday, zoned } from './dates'
 import { between, describe as describeRule, matches, nextAfter, nextTaskOccurrence, toRRule } from './recurrence'
 import { compareTasks, filterTasks, isOverdue, safeUrl, sortTasks } from './tasks'
-import { aim, computeGrades, shares, weightedAverage } from './grades'
+import { aim, computeGrades, shares, tenths, weightedAverage } from './grades'
 import { review, isDue } from './study'
 import { itemsInRange, layoutDay, markConflicts, type CalItem } from './calendar'
 import type { CalendarEvent, Recurrence, Task } from './types'
@@ -221,6 +221,11 @@ describe('grades', () => {
       if (r.kind === 'unreachable') { expect(s.got + s.open).toBeCloseTo(r.best, 1); expect(a.beyond).toBeGreaterThan(0) }
       if (r.kind === 'final') { expect(s.got).toBeCloseTo(r.final, 1); expect(s.open).toBeCloseTo(0, 6) }
     }
+  })
+  it('rounds the parts to tenths that still add up to the whole', () => {
+    expect(tenths([42.5, 42.5, 2.5, 12.5])).toEqual([42.5, 42.5, 2.5, 12.5])
+    expect(tenths([100 / 3, 100 / 3, 100 / 3])).toEqual([33.4, 33.3, 33.3])
+    for (let n = 1; n < 200; n++) { const parts = [n * 7.77 % 40, n * 3.33 % 30, n * 1.11 % 20], all = [...parts, 100 - parts.reduce((a, b) => a + b, 0)], got = tenths(all); expect(Math.round(got.reduce((a, b) => a + b, 0) * 10)).toBe(1000); got.forEach((v, i) => expect(Math.abs(v - all[i])).toBeLessThan(.1)) }
   })
   it('keeps bonus marks and calls nothing lost for them', () => {
     const s = shares([{ id: 'a', name: 'A', weight: 100 }], [{ category_id: 'a', score: 55, max_score: 50 }, { category_id: 'a', score: null, max_score: 50 }], 'points')

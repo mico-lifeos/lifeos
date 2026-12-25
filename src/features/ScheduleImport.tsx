@@ -66,7 +66,7 @@ export function ScheduleImport({ term, onClose }: { term: Term; onClose: () => v
       <button type="button" className="btn btn-primary" disabled={!!busy || !subjects.length} onClick={save}>{busy === 'saving' ? 'Adding' : subjects.length ? `Add ${many(subjects.length, 'subject')}` : 'Add'}</button></>}>
       {error && <p className="form-error" role="alert">{error}</p>}
       <Field label="Your registration form or portal table" hint="One subject per line with its code, title, units, days, time and room. Day codes like MWF, TTH and MTH are understood.">
-        <textarea className="textarea" data-focus rows={6} value={text} onChange={e => { setText(e.target.value); setFromClaude(null) }} placeholder={'CE 411   Structural Theory   3   MWF 7:00AM-8:00AM   RM 301'} spellCheck={false} /></Field>
+        <textarea className="textarea" data-focus rows={6} value={text} onChange={e => { setText(e.target.value); setFromClaude(null) }} placeholder={'Example: CE 411   Structural Theory   3   MWF 7:00AM-8:00AM   RM 301'} spellCheck={false} /></Field>
       <div className="form-grid"><Field label="First day of classes"><input className="input" type="date" value={start} onChange={e => setStart(e.target.value)} /></Field>
         <Field label="Last day of classes"><input className="input" type="date" value={end} min={start} onChange={e => setEnd(e.target.value)} /></Field></div>
       {subjects.length > 0 && <div className="table-wrap"><table className="data"><thead><tr><th>Subject</th><th className="num">Units</th><th>Meetings</th></tr></thead><tbody>

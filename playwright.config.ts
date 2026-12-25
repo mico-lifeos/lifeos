@@ -22,6 +22,9 @@ export default defineConfig({
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1366, height: 860 } } },
     { name: 'mobile', use: { ...devices['Pixel 7'] } },
+    // Safari's engine on the computer and on the phone. This is an emulation, not a real iPhone.
+    { name: 'safari', use: { ...devices['Desktop Safari'], viewport: { width: 1366, height: 860 } } },
+    { name: 'iphone', use: { ...devices['iPhone 15'] } },
   ],
   webServer: {
     command: 'npx vite build --mode e2e --outDir dist-e2e && npx vite preview --outDir dist-e2e --port 4176 --strictPort',

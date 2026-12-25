@@ -21,21 +21,21 @@ export function meter(host: HTMLElement, stage: HTMLElement) {
 
   function tick(t: number) {
     frame = 0; if (!goal) return
-    const dt = Math.min(64, t - last), a = calm() ? 1 : 1 - Math.exp(-dt / pace), quick = calm() ? 1 : 1 - Math.exp(-dt / 70); last = t
+    const dt = Math.min(64, t - last), jump = calm() || tired, a = jump ? 1 : 1 - Math.exp(-dt / pace), quick = jump ? 1 : 1 - Math.exp(-dt / 70); last = t
     let busy = false
     to().forEach((v, i) => { const d = v - cur[i]; if (Math.abs(d) < .0004) cur[i] = v; else { cur[i] += d * (i < 4 ? a : quick); busy = true } })
     write()
     if (wall && !wall.lost) {
       try {
         if (!wall.ready(id)) { asked(); return } // still being built: the plain blocks stand in
-        if (busy || pictures < 5 || t - drawn > 38) { // 24 pictures a second are enough when nothing travels
+        if (busy || pictures < (wall.soft ? 2 : 5) || t - drawn > 38) { // 24 pictures a second are enough when nothing travels
           run += resting() ? 0 : Math.min(.1, (t - drawn) / 1000); drawn = t; pictures++
-          if (pictures === 4) { const ms = wall.time(paint); if (ms > 14 && wall.level < LEVELS.length - 1) { wall.level++; pictures = 1 } else if (ms > 40) tired = true } else paint()
+          if (pictures === 4 && !tired) { const ms = wall.time(paint); if (ms > 14) { if (wall.level < LEVELS.length - 1) { wall.level++; pictures = 1 } else tired = true } } else paint()
           if (pictures === 2) { wall.forget(id); host.dataset.on = '' }
         }
       } catch (e) { console.warn('Plain blocks in use:', e instanceof Error ? e.message : e); stop() }
     }
-    if (busy || (wall && !wall.lost && (pictures < 5 || !resting()))) asked()
+    if (busy || (wall && !wall.lost && (pictures < (wall.soft ? 2 : 5) || !resting()))) asked()
   }
   function stop() { delete host.dataset.on; wall?.free(); canvas?.remove(); wall = canvas = null }
   function start() {
@@ -45,7 +45,7 @@ export function meter(host: HTMLElement, stage: HTMLElement) {
     id = next; pictures = 0
     if (!wall) {
       const c = stage.appendChild(document.createElement('canvas')); canvas = c
-      wall = Wall.on(c, picture); if (!wall) { c.remove(); canvas = null; return }
+      wall = Wall.on(c, picture); if (!wall) { c.remove(); canvas = null; return } tired = wall.soft
       c.addEventListener('webglcontextlost', e => { if (c !== canvas || !wall) return; e.preventDefault(); wall.lost = true; delete host.dataset.on })
       c.addEventListener('webglcontextrestored', () => { if (c !== canvas || !wall) return; try { wall.build(); pictures = 0; asked() } catch { stop() } })
     }

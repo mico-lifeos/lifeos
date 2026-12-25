@@ -4,7 +4,7 @@ import { Plus } from 'lucide-react'
 import { href, navigate, setQuery, useRoute } from '../app/router'
 import { useWorld } from '../app/world'
 import { useSettings, useWrite } from '../data/store'
-import { addDays, clock, localDate, localMinutes, relativeDay } from '../domain/dates'
+import { addDays, clock, localDate, relativeDay } from '../domain/dates'
 import { aim, shares, weightedAverage } from '../domain/grades'
 import { DEFAULT_LADDER } from '../domain/study'
 import type { Subject, Term } from '../domain/types'
@@ -59,7 +59,7 @@ export default function Study({ id }: { id?: string }) {
         {(list.length > 0 || terms.length > 1) && <nav className="subjects" aria-label="Subjects" ref={el => { const on = el?.querySelector<HTMLElement>('[aria-current]'); if (on) el!.scrollLeft = on.offsetLeft - 60 }}>
           {list.map(x => <a key={x.id} href={href(`/study/${x.id}`)} aria-current={x.id === s?.id ? 'page' : undefined}>{x.name}</a>)}
           {list.length > 1 && <a href={href('/study/all')} aria-current={all ? 'page' : undefined}>All subjects</a>}</nav>}
-        {list.length > 0 && <button type="button" className="text add" onClick={() => setQuery({ add: 'subject' })}><Plus size={17} aria-hidden="true" /><span>Add<span> subject</span></span></button>}
+        {list.length > 0 && <button type="button" className="text add" aria-label="Add subject" onClick={() => setQuery({ add: 'subject' })}><Plus size={17} aria-hidden="true" /><span>Add<span> subject</span></span></button>}
         {terms.length > 1 && <select className="select narrow" aria-label="Semester" value={term?.id ?? ''} onChange={e => navigate(`/study?term=${e.target.value}`)}>{terms.map(t => <option key={t.id} value={t.id}>{t.name}{t.school_year ? `, ${t.school_year}` : ''}</option>)}</select>}
       </div>
       {s ? <>
@@ -126,10 +126,12 @@ function Classes({ s, v, term }: { s: SubjectView; v: View; term?: Term }) {
     <button type="button" className="text" onClick={() => setQuery({ edit: 'classes' })}>{s.classes.length ? 'Change class times' : 'Add class times'}</button>
   </section>
 }
+/** Sessions that were held. The planned ones stand under “Coming up”. */
 function Sessions({ s, v }: { s: SubjectView; v: View }) {
-  const list = v.db.tasks.filter(t => t.kind === 'study' && t.subject_id === s.id && t.status !== 'archived').sort((a, b) => (b.scheduled_start ?? b.created_at).localeCompare(a.scheduled_start ?? a.created_at)).map(v.taskView)
+  const at = (t: TaskView) => t.raw.completed_at ?? t.raw.scheduled_start ?? t.raw.created_at
+  const list = v.db.tasks.filter(t => t.kind === 'study' && t.subject_id === s.id && t.status === 'completed').map(v.taskView).sort((a, b) => at(b).localeCompare(at(a)))
   if (!list.length) return null
-  return <section aria-labelledby="st-s"><Head id="st-s">Study sessions</Head><ul className="lines">{list.slice(0, 5).map(t => <li key={t.id}><button type="button" className="line-main" onClick={() => openTask(t.id)}><b className={t.done ? 'struck' : undefined}>{t.title}</b></button><span>{t.raw.scheduled_start ? `${relativeDay(localDate(t.raw.scheduled_start, v.tz), v.D0)}, ${clock(localMinutes(t.raw.scheduled_start, v.tz))}` : t.done ? 'Done' : 'No time yet'}</span></li>)}</ul></section>
+  return <section aria-labelledby="st-s"><Head id="st-s">Sessions so far</Head><ul className="lines">{list.slice(0, 5).map(t => <li key={t.id}><button type="button" className="line-main" onClick={() => openTask(t.id)}><b>{t.title}</b></button><span>{relativeDay(localDate(at(t), v.tz), v.D0)}</span></li>)}</ul></section>
 }
 
 // ------------------------------------------------------------------ all subjects
@@ -150,7 +152,7 @@ function Overview({ list, v }: { list: Subject[]; v: View }) {
         {s.cats.length > 0 && <span className="mini" aria-hidden="true">{parts.map((n, k) => n > .005 && <i key={k} className={['got', 'need', 'spare', 'lost'][k]} style={{ left: `${parts.slice(0, k).reduce((a, b) => a + b, 0)}%`, width: `${n}%` }} />)}{s.target !== null && <em style={{ left: `${s.target}%` }} />}</span>}
         <span className="num">{s.target !== null && s.cats.length > 0 ? c.open < .005 ? `Ends at ${pc(c.got)}%` : a.need < .005 ? `${s.target}% is safe` : a.beyond > 1e-9 ? `${s.target}% is out of reach` : `${pc(a.percent!)}% needed for ${s.target}%` : ''}</span></a></li> })}</ul>
     <div className="cols pairs">
-      <section aria-labelledby="sa-r"><h2 id="sa-r">{open.length ? `${many(open.length, 'requirement')} to hand in` : 'Nothing left to hand in'}</h2>
+      <section aria-labelledby="sa-r" className="whole"><h2 id="sa-r">{open.length ? `${many(open.length, 'requirement')} to hand in` : 'Nothing left to hand in'}</h2>
         {open.length > 0 && <ul className="tlist">{open.map(line)}</ul>}
         {rest.length > 0 && <><button type="button" className="text" aria-expanded={handed} onClick={() => setHanded(!handed)}>{handed ? 'Hide' : 'Show'} the {rest.length} already handed in or waiting</button>{handed && <ul className="tlist">{rest.map(line)}</ul>}</>}</section>
       <section aria-labelledby="sa-t"><h2 id="sa-t">{recall.length ? `${many(recall.length, 'topic')} to look at again` : 'No topic is due for review'}</h2>

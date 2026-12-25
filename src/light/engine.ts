@@ -83,11 +83,14 @@ export class Wall {
   private picture: (id: ThemeId) => string
   lost = false
   level = 0
+  /** Drawn by the processor, not by a graphics chip: one good picture, and no motion. */
+  soft = false
 
   private constructor(canvas: HTMLCanvasElement, g: GL, picture: (id: ThemeId) => string) {
     this.canvas = canvas; this.g = g; this.picture = picture
     this.half = !!(g.getExtension('EXT_color_buffer_float') || g.getExtension('EXT_color_buffer_half_float'))
     this.par = g.getExtension('KHR_parallel_shader_compile')
+    const e = g.getExtension('WEBGL_debug_renderer_info'); this.soft = /swiftshader|llvmpipe|softpipe|software|basic render/i.test(String(g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER))); if (this.soft) this.level = 2
     this.build()
   }
   /** Null where the browser cannot draw it; the page then keeps its plain ground. `picture` replaces the wall by something else made of the same material, on a clear ground. */
@@ -171,7 +174,10 @@ export class Wall {
   /** Gives the memory back at once instead of whenever the browser gets to it. */
   free() { this.lost = true; this.g.getExtension('WEBGL_lose_context')?.loseContext() }
   /** Milliseconds one picture really takes: reading a pixel back waits for the graphics chip. */
-  time(run: () => void): number { const t = performance.now(); run(); this.g.readPixels(0, 0, 1, 1, this.g.RGBA, this.g.UNSIGNED_BYTE, new Uint8Array(4)); return performance.now() - t }
+  time(run: () => void): number {
+    const once = () => { const t = performance.now(); run(); this.g.readPixels(0, 0, 1, 1, this.g.RGBA, this.g.UNSIGNED_BYTE, new Uint8Array(4)); return performance.now() - t }, ms = once()
+    return ms > 14 ? Math.min(ms, once()) : ms // one slow picture may be the fault of another program
+  }
   /** Darkest and brightest relative luminance in a part of the page, straight after drawing. Used by the readability test. */
   range(run: () => void, [x0, y0, x1, y1]: [number, number, number, number], cssWidth: number): [number, number] {
     run(); const k = this.canvas.width / cssWidth, w = Math.max(1, Math.round((x1 - x0) * k)), h = Math.max(1, Math.round((y1 - y0) * k)), d = new Uint8Array(w * h * 4)

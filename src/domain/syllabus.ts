@@ -40,7 +40,7 @@ const LABEL: ['name' | 'code' | 'units' | 'professor' | 'term' | 'class' | 'room
   ['units', /^(?:(?:course |subject )?credits?(?: units?)?|(?:no\.?|number) of units|units?|(?:course |credit )units?|credit hours?)$/i],
   ['professor', /^(?:(?:course |subject |class )?(?:instructor|professor|lecturer|teacher|facilitator|faculty)(?:s|\(s\)|\/s)?(?: in[- ]charge)?(?:['’]s name| name)?|name of (?:the )?(?:instructor|professor|faculty)|faculty[- ]in[- ]charge|taught by)$/i],
   ['term', /^(?:(?:academic )?(?:semester|term|trimester)(?:\s*(?:\/|,|and|&)\s*(?:school|academic) year)?|(?:school|academic) year|a\.?y\.?|s\.?y\.?|period|term offered|semester offered)$/i],
-  ['class', /^(?:(?:class|lecture|laboratory|lab|course|meeting) )(?:schedules?|times?|hours|days?)(?: (?:and|&) (?:times?|room|venue))?$|^(?:schedule|days?\s*(?:\/|and|&)\s*times?|meeting times?)$/i],
+  ['class', /^(?:(?:class|lecture|laboratory|lab|course|meeting) )(?:schedules?|times?|hours|days?)(?: (?:and|&) (?:times?|room|venue))?$|^(?:schedule|days?\s*(?:\/|and|&)\s*times?|meeting times?|lectures?|lec|laborator(?:y|ies)|lab|recitation)$/i],
   ['room', /^(?:(?:class)?rooms?|venue|class location)$/i],
 ]
 const labelOf = (s: string) => { const t = tidy(s.replace(/\(.*?\)\s*$/, '')); return LABEL.find(([, re]) => re.test(t))?.[0] ?? null }
@@ -51,7 +51,7 @@ const HEADS: [Part, RegExp][] = [
   ['objectives', /^(?:at|by|upon) (?:the end|the completion|completion|successful completion) of (?:the|this) (?:course|subject|semester)\b/i],
   ['grading', /^(?:(?:course|student|final|class|basis|method|components?|criteria|computation|system|requirements?)\s+(?:of |for |and |& )?(?:the )?)*(?:grading|grades?|evaluation|assessment|course requirements)(?:\s+(?:system|criteria|policy|policies|scheme|breakdown|components?|distribution|computation|requirements|and (?:evaluation|grading|assessment|requirements)|plan|method|tasks|tools|of (?:students?|performance)))*$/i],
   ['topics', /^(?:(?:course|subject|weekly|tentative|detailed|learning|lesson|class|teaching|semester)\s+)*(?:outline|contents?|topics?|coverage|calendar|plan|schedule of (?:topics|activities|classes|lessons)|(?:topic|content|lecture)s? (?:outline|schedule|plan)|plan and schedule|schedule and (?:topics|coverage))(?: (?:and|&) (?:timeframe|schedule|time ?table|activities|coverage))?$/i],
-  ['other', /^(?:course |class |general |required |suggested )*(?:description|references?|readings?|textbooks?|materials?|bibliography|polic(?:y|ies)|rules|attendance|consultation(?: hours)?|academic (?:integrity|honesty)|prerequisites?|co-?requisites?|vision|mission|core values|contact (?:information|details)|requirements? and policies|house rules|grading scale|grade (?:equivalents?|scale|point)|rating scale|rubrics?|prepared by|noted by|approved by|reviewed by|signatories)$/i],
+  ['other', /^(?:course |class |general |required |suggested )*(?:description|references?|readings?|textbooks?|materials?|bibliography|polic(?:y|ies)|rules|attendance|consultation(?: hours)?|academic (?:integrity|honesty)|prerequisites?|co-?requisites?|vision|mission|core values|contact (?:information|details)|requirements? and policies|house rules|(?:(?:important|key|critical|exam(?:ination)?|significant) )?(?:dates?|deadlines?)(?: (?:and|&) (?:dates?|deadlines?|exams?))?|(?:schedule of )?(?:exam(?:ination)?s?|requirements?) (?:schedule|dates?)|grading scale|grade (?:equivalents?|scale|point)|rating scale|rubrics?|prepared by|noted by|approved by|reviewed by|signatories)$/i],
 ]
 const headOf = (s: string): Part | null => { const t = tidy(s.replace(BULLET, '').replace(/^\s*(?:part|section)\s+[\divx]+\b[.:]?/i, '')); return t && t.length < 70 ? HEADS.find(([, re]) => re.test(t))?.[0] ?? null : null }
 
@@ -107,8 +107,18 @@ const spread = (l: Line): Line[] => {
   return under ? [{ ...l, text: row[0] }, ...under.map(text => ({ ...l, text }))] : [l]
 }
 
+/** The running head and foot of the pages: the same words, numbers aside, at the edge of several pages, or a page number alone. */
+function edges(lines: Line[]): Set<Line> {
+  const out = new Set(lines.filter(l => /^\W*(?:page\s*)?\d{1,3}(?:\s*(?:of|\/)\s*\d{1,3})?\W*$/i.test(l.text) || cells(l.text).some(c => /^page\s*\d{1,3}\s*(?:of|\/)\s*\d{1,3}$/i.test(c)))), pages = new Map<number, Line[]>()
+  for (const l of lines) if (l.page && l.text.trim()) pages.set(l.page, [...pages.get(l.page) ?? [], l])
+  const seen = new Map<string, Line[]>()
+  if (pages.size > 1) for (const own of pages.values()) for (const l of new Set([...own.slice(0, 3), ...own.slice(-3)])) { const key = l.text.toLowerCase().replace(/\d+|\s+/g, ' ').trim(); if (key.length > 3) seen.set(key, [...seen.get(key) ?? [], l]) }
+  for (const same of seen.values()) if (new Set(same.map(l => l.page)).size >= Math.max(2, pages.size / 2) && !cells(same[0].text).some(c => headOf(c) || /^(?:weeks?|topics?)$/i.test(c))) same.forEach(l => out.add(l))
+  return out
+}
+
 export function readSyllabus(given: Line[], term?: Pick<Term, 'start_date' | 'end_date'> | null): Found[] {
-  const lines = given.flatMap(spread)
+  const edge = edges(given), lines = given.filter(l => !edge.has(l)).flatMap(spread)
   const out: Found[] = [], once = (kind: FactKind) => out.some(f => f.kind === kind)
   const put = (f: Omit<Found, 'key'>) => { out.push({ ...f, key: `${f.kind}-${out.length}` }) }
   heads(lines, put, once)
@@ -123,7 +133,7 @@ export function readSyllabus(given: Line[], term?: Pick<Term, 'start_date' | 'en
     const raw = source.text; if (!raw.trim()) { objective = null; continue }
     const row = cells(raw), said = headOf(row.filter(Boolean).length === 1 ? raw : row[0].endsWith(':') ? row[0] : raw), colon = raw.match(/^([^:\t]{4,60}):\s*(\S.*)$/), lead = said ? null : colon && !labelOf(colon[1]) ? headOf(colon[1]) : null
     if (said || lead) { part = said ?? lead; column = -1; objective = null; if (said && !/able to/i.test(raw)) continue }
-    dates(raw, row, source)
+    const dated = dates(raw, row, source)
     if (part === 'grading') weigh(raw, source)
     else if (part === 'topics' && !labelOf(row[0]) && !labelOf(raw.split(':')[0])) {
       if (row.length > 1) {
@@ -131,7 +141,7 @@ export function readSyllabus(given: Line[], term?: Pick<Term, 'start_date' | 'en
         if (head >= 0 && row.some((c, k) => k !== head && /week|date|hours|meeting|outcome|activit|assessment|session|time|reference/i.test(c))) { column = head; continue }
         const cell = column >= 0 && row[column] && !WHEN.test(row[column]) ? row[column] : row.find(c => c && !WHEN.test(c) && !/^(?:week|wk)/i.test(c) && ![...c.matchAll(DATE)].some(m => m[0].length >= tidy(c).length - 2))
         if (cell) { const items = cell.split('\v'); if (items.length > 1 && items.every(x => /^\s*(?:\d{1,2}|[IVX]+)[.)]\s/.test(x))) items.forEach(x => isTopic(x, source)); else isTopic(cell, source) }
-      } else if (MARK.test(raw) || BULLET.test(raw)) isTopic(raw, source)
+      } else if (!dated && (MARK.test(raw) || BULLET.test(raw))) isTopic(raw, source)
     } else if (part === 'objectives') {
       const cell = row.find(c => c.split(/\s+/).length >= 4) ?? '', text = tidy(cell.replace(BULLET, '')), fresh = BULLET.test(raw) || row.length > 1
       if (/able to:?\s*$/i.test(raw) || /^(?:at|by|upon) (?:the end|completion)/i.test(text)) { objective = null; continue }
@@ -146,7 +156,7 @@ export function readSyllabus(given: Line[], term?: Pick<Term, 'start_date' | 'en
     if (weights.length && (weights.length < 2 || Math.abs(weights.reduce((s, w) => s + w.percent!, 0) - 100) > .01)) { weights.length = 0; out.length = from }
   }
   settle(weights)
-  return out
+  return out.filter(f => f.kind !== 'date' || f.date || !out.some(o => o.kind === 'date' && o.date && plain(o.text) === plain(f.text))) // named for a week in the outline, and with its day further down
 
   /** Names and percentages of one line, whichever comes first. A scale (“97–100%”) or a rule (“at least 75%”) is not a weight. */
   function weigh(raw: string, source: Line) {
@@ -163,21 +173,21 @@ export function readSyllabus(given: Line[], term?: Pick<Term, 'start_date' | 'en
     })
   }
 
-  /** Exams and deadlines: a word that names one, and the day beside it. */
-  function dates(raw: string, row: string[], source: Line) {
-    const flat = raw.replace(/\v/g, ' '), word = EXAM.test(flat) || WORK.test(flat); if (!word) return
+  /** Exams and deadlines: a word that names one, and the day beside it. True when the line gave one. */
+  function dates(raw: string, row: string[], source: Line): boolean {
+    const flat = raw.replace(/\v/g, ' '), word = EXAM.test(flat) || WORK.test(flat); if (!word) return false
     const day = dayOf(flat, term), has = row.find(c => (EXAM.test(c) || WORK.test(c)) && !/^[^A-Za-z]*$/.test(c)) ?? flat
     if (!day) { // “Week 9, Midterm Examination”: named, but no day
       const text = tidy(has.replace(MARK, '').replace(BULLET, '')), week = flat.match(/\b(?:weeks?|wks?)\.?\s*(\d{1,2}(?:\s*[-–]\s*\d{1,2})?)/i)?.[1] ?? (part === 'topics' ? row.find(c => /^\d{1,2}(?:\s*[-–]\s*\d{1,2})?$/.test(c)) : undefined)
-      if (!week || !NOT_TOPIC.test(text) || !EXAM.test(text) || seen.date.has(plain(text))) return
-      seen.date.add(plain(text)); return put({ kind: 'date', text, date: null, what: 'exam', source, note: `Week ${week}, no day in the document`, on: false })
+      if (!week || !NOT_TOPIC.test(text) || !EXAM.test(text) || seen.date.has(plain(text))) return false
+      seen.date.add(plain(text)); put({ kind: 'date', text, date: null, what: 'exam', source, note: `Week ${week}, no day in the document`, on: false }); return true
     }
     const own = has === flat ? null : tidy(has.replace(DATE, ' ')), around = tidy(flat.slice(0, day.at).replace(MARK, '').replace(BULLET, '').replace(/\b(?:on|due(?: on)?|is|by|date|before)\s*[:–-]?\s*$/i, '')) || tidy(flat.slice(day.end))
     const text = tidy((own && /[A-Za-z]{3}/.test(own) ? own : around).replace(MARK, '').replace(BULLET, '').replace(/\s*\(\s*\)|\s*,\s*$/g, '')).slice(0, 120)
-    if (!/[A-Za-z]{3}/.test(text) || text.split(' ').length > 12) return
+    if (!/[A-Za-z]{3}/.test(text) || text.split(' ').length > 12) return false
     const exam = EXAM.test(text) && !/\b(?:deadline|due|submi)/i.test(text) || (EXAM.test(flat) && !WORK.test(flat)), rest = flat.slice(day.end), hours = /:|[ap]\.?m/i.test(rest) ? parseTimes(rest) : null
-    const key = `${plain(text)}${day.date ?? ''}`; if (seen.date.has(key)) return; seen.date.add(key)
-    put({ kind: 'date', text, date: day.date, what: exam ? 'exam' : 'deadline', ...(exam ? hours ? { start: hours.start, end: hours.end } : {} : { type: typeOf(text) }), source, ...(day.note && { note: day.note }), on: !!day.date })
+    const key = `${plain(text)}${day.date ?? ''}`; if (seen.date.has(key)) return true; seen.date.add(key)
+    put({ kind: 'date', text, date: day.date, what: exam ? 'exam' : 'deadline', ...(exam ? hours ? { start: hours.start, end: hours.end } : {} : { type: typeOf(text) }), source, ...(day.note && { note: day.note }), on: !!day.date }); return true
   }
 }
 
@@ -214,10 +224,12 @@ function heads(lines: Line[], put: (f: Omit<Found, 'key'>) => void, once: (k: Fa
     if (i < 12 && !once('code')) { const m = l.text.match(/^\s*([A-Z]{2,8}[ -]?\d{2,4}[A-Z]{0,2})\s*[:–—-]\s*([A-Z][^\t:]{4,100})$/); if (m) take('name', l.text, l) }
   })
   const seen = new Set<string>()
+  /** “F 8:00 AM - 11:00 AM, Soils Lab”: what stands behind the times, when it sounds like a place. */
+  const place = (bit: string) => { const t = tidy((bit.split(/\d{1,2}(?::\d{2})?\s*(?:[ap]\.?m\.?|nn)?\s*(?:[-–—]|to)\s*\d{1,2}(?::\d{2})?\s*(?:[ap]\.?m\.?|nn)?/i)[1] ?? '').replace(/[()]/g, ' ')); return t.length <= 40 && /\b(?:rooms?|rm|lab(?:oratory)?|hall|b(?:ui)?ld(?:in)?g|gym(?:nasium)?|online|auditorium|cent(?:er|re)|studio|annex|floor)\b/i.test(t) ? t : null }
   for (const { value, source } of meets) for (const bit of value.split(/;|\s\/\s|\band\b(?=\s*(?:[MTWFS]|mon|tue|wed|thu|fri|sat)[a-z]*\s*,?\s*\d)/i)) for (const m of parseSchedule(`ZZ 100\t${bit.trim()}`).subjects[0]?.meetings ?? []) {
     const key = `${m.days}${m.start}`; if (seen.has(key)) continue; seen.add(key)
     const guessed = /\d/.test(bit) && parseTimes(bit)?.guessed
-    put({ kind: 'class', text: '', days: m.days, start: m.start, end: m.end, room: m.room ?? room, source, on: true, ...(guessed && { note: `No AM or PM in the document. It was read as ${clock(minutesOf(m.start))} to ${clock(minutesOf(m.end))}` }) })
+    put({ kind: 'class', text: '', days: m.days, start: m.start, end: m.end, room: m.room ?? place(bit) ?? room, source, on: true, ...(guessed && { note: `No AM or PM in the document. It was read as ${clock(minutesOf(m.start))} to ${clock(minutesOf(m.end))}` }) })
   }
 }
 

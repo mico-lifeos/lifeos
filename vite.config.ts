@@ -63,7 +63,9 @@ export default defineConfig(({ mode, command }) => {
     plugins: artifact ? [react()] : [react(), csp(env.VITE_SUPABASE_URL ?? ''), stampServiceWorker()],
     define: { __APP_VERSION__: JSON.stringify(pkg.version) },
     build: {
-    ...(artifact && { outDir: 'dist-artifact', rollupOptions: { input: 'artifact.html' } }),
+    ...(artifact && { outDir: 'dist-artifact' }),
+    // The PDF reader's worker is a .mjs file. As .js every server gives it the type that browsers ask of a module.
+    rollupOptions: { ...(artifact && { input: 'artifact.html' }), output: { assetFileNames: a => (a.names[0]?.endsWith('.mjs') ? 'assets/[name]-[hash].js' : 'assets/[name]-[hash][extname]') } },
     // Shell = React + supabase-js (~570 kB raw); every page except Today/Tasks is lazy-loaded.
     chunkSizeWarningLimit: 650, target: 'es2022', sourcemap: false },
     test: {

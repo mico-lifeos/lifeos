@@ -48,16 +48,19 @@ void main(){
     float line=1.-smoothstep(.0,.16,abs(fract((p.y-uBar.y)/8.)-.5));
     c=dark?tone*.70:tone; c=mix(c,uTone[0],line*(dark?.055:.30)); c*=1.-(dark?.8:.20)*up; c+=uTone[0]*down*(dark?.06:0.); al=.92;
   }
-  c+=uLamp*shine*(k==0?(dark?.12:.18):k==1?(dark?.66:.0):k==2?(dark?.72:.22):(dark?.22:.12)); if(k==2)al=clamp(al+shine*.55,0.,1.);
+  c+=uLamp*shine*(k==0?(dark?.12:.18):k==1?(dark?.66:.0):k==2?(dark?.5:.22):(dark?.07:.12)); if(k==2)al=clamp(al+shine*.55,0.,1.);
   float any=max(max(uLit.x,uLit.y),max(uLit.z,uLit.w)); c*=1.+(dark?.20:.08)*lit-(any-lit)*(dark?.34:0.); if(!dark)c=mix(c,vec3(1.),(any-lit)*(k==0?.05:.20));
   if(dark&&k==1){float l=lum(c); c*=clamp(.215/max(l,1e-3),1.,1.9);}
   vec4 px=vec4(shown(held(c)),1.)*al*mask*mirror;
-  // Light and shadow that leave the blocks.
-  float under=py-uBar.w,over=uBar.y-py,off=max(max(under,over),max(uBar.x-p.x,p.x-uBar.z)),air=smoothstep(uSize.x*.5,uSize.x*.5-20.,abs(p.x-uSize.x*.5))*smoothstep(0.,14.,uSize.y-py)*smoothstep(0.,10.,py),out_=smoothstep(-.5,.5,off);
-  if(dark){vec3 glow=mix(tone,sky,.6)*exp(-max(off,0.)/13.)*(k==0?.07:k==1?.30:k==2?.07:0.)*air; px.rgb+=shown(glow)*out_*.8;}
-  else {float fall=exp(-max(off,0.)/10.)*(under>0.?.22:.06)*(k==2?.6:k==3?.35:1.)*air; px+=vec4(shown(mix(vec3(.02),tone,.35))*fall,fall)*(1.-px.a)*out_;}
+  // Light and shadow that leave the blocks: each block has its own, they run into each other, and all are gone before the picture ends.
+  float under=py-uBar.w,over=uBar.y-py,out_=smoothstep(-.5,.5,max(max(under,over),max(uBar.x-p.x,p.x-uBar.z))),near=0.,sum_=1e-4; vec3 cast_=vec3(0.);
+  for(int i=0;i<4;i++){float f=max(1.-length(max(vec2(max(e[i]-p.x,p.x-e[i+1]),max(under,over)),0.))/27.,0.)*min((e[i+1]-e[i])/12.,1.); f*=f*f; near=max(near,f); sum_+=f;
+    cast_+=f*(dark?mix(uTone[i],sky,.6)*(i==1?.30:i==3?0.:.07):mix(vec3(.02),uTone[i],.35)*(i==2?.6:i==3?.35:1.));}
+  cast_*=near/sum_;
+  if(dark)px.rgb+=shown(cast_)*out_*.8;
+  else {float fall=near*mix(.07,.26,smoothstep(-14.,8.,under)); px+=vec4(shown(cast_/max(near,1e-4))*fall,fall)*(1.-px.a)*out_;}
   // The target: a blade of light through all blocks, with an index above and below as on a gauge.
-  float ends=smoothstep(uBar.y-24.,uBar.y-9.,py)*smoothstep(uBar.w+20.,uBar.w+8.,py),core=(1.-smoothstep(.75,1.7,abs(dx)))*ends,halo=(exp(-abs(dx)/4.5)*.62+exp(-abs(dx)/24.)*.30)*exp(-max(max(under,over),0.)/11.)*(.86+.14*sin(uRun*.9));
+  float ends=smoothstep(uBar.y-24.,uBar.y-9.,py)*smoothstep(uBar.w+20.,uBar.w+8.,py),core=(1.-smoothstep(.75,1.7,abs(dx)))*ends,halo=(exp(-abs(dx)/4.5)*.62+exp(-abs(dx)/24.)*.30)*pow(max(1.-max(max(under,over),0.)/28.,0.),3.)*smoothstep(uSize.x*.5,uSize.x*.5-20.,abs(p.x-uSize.x*.5))*(.86+.14*sin(uRun*.9));
   float mark=max(index(dx,uBar.y-3.-py),index(dx,py-uBar.w-3.));
   if(dark){px.rgb=1.-(1.-px.rgb)*(1.-shown(uLamp*halo)); px=mix(px,vec4(mix(shown(uLamp),vec3(1.),.82),1.),core); px=mix(px,vec4(shown(uLamp),1.),mark);}
   else {vec3 deep=shown(uLamp); px=mix(px,vec4(mix(deep,shown(sky),.35),1.),halo*.62); px=mix(px,vec4(deep*.80,1.),max(core,mark));}

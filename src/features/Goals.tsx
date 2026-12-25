@@ -102,15 +102,15 @@ function GoalForm({ goal, onClose }: { goal?: Goal; onClose: () => void }) {
       <button type="button" className="btn" onClick={async () => { if (JSON.stringify(f) === JSON.stringify(init) || await confirmDiscard()) onClose() }}>Cancel</button><button className="btn btn-primary" form="goal-form" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></>}>
       <form id="goal-form" className="form-grid" onSubmit={save} noValidate>
         {err && <p className="form-error full" role="alert">{err}</p>}
-        <Field label="Goal" className="full"><input className="input" data-focus value={f.title} onChange={e => up({ title: e.target.value })} placeholder="Finish the term with a 1.75 average" /></Field>
+        <Field label="Goal" className="full"><input className="input" data-focus value={f.title} onChange={e => up({ title: e.target.value })} placeholder="like Finish the term with a 1.75 average" /></Field>
         <Field label="Why it matters" className="full"><input className="input" value={f.why} onChange={e => up({ why: e.target.value })} /></Field>
         <Field label="Area"><select className="select" value={f.area} onChange={e => up({ area: e.target.value as GoalArea })}>{GOAL_AREAS.map(a => <option key={a} value={a}>{AREA[a]}</option>)}</select></Field>
         <Field label="Target date"><input className="input" type="date" value={f.target} onChange={e => up({ target: e.target.value })} /></Field>
         {goal && <Field label="Status"><select className="select" value={f.status} onChange={e => up({ status: e.target.value as GoalStatus })}>{STATUS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></Field>}
         <details className="how fold full" open={!!goal?.metric_target}><summary>Track a number</summary>
-          <div className="form-grid"><Field label="Target"><input className="input" inputMode="decimal" value={f.goalValue} onChange={e => up({ goalValue: e.target.value })} placeholder="12" /></Field>
-            <Field label="Unit"><input className="input" value={f.unit} maxLength={30} onChange={e => up({ unit: e.target.value })} placeholder="books" /></Field>
-            <Field label="Now"><input className="input" inputMode="decimal" value={f.now} onChange={e => up({ now: e.target.value })} placeholder="0" /></Field></div></details>
+          <div className="form-grid"><Field label="Target"><input className="input" inputMode="decimal" value={f.goalValue} onChange={e => up({ goalValue: e.target.value })} placeholder="like 12" /></Field>
+            <Field label="Unit"><input className="input" value={f.unit} maxLength={30} onChange={e => up({ unit: e.target.value })} placeholder="like books" /></Field>
+            <Field label="Now"><input className="input" inputMode="decimal" value={f.now} onChange={e => up({ now: e.target.value })} /></Field></div></details>
       </form>
     </Dialog>
   )
@@ -143,7 +143,7 @@ function HabitForm({ habit, count, today: d0, onClose }: { habit?: Habit; count:
       <button type="button" className="btn" onClick={async () => { if (JSON.stringify(f) === JSON.stringify(init) || await confirmDiscard()) onClose() }}>Cancel</button><button className="btn btn-primary" form="habit-form">Save</button></>}>
       <form id="habit-form" className="form-grid" onSubmit={save} noValidate>
         {err && <p className="form-error full" role="alert">{err}</p>}
-        <Field label="Habit" className="full"><input className="input" data-focus value={f.name} onChange={e => up({ name: e.target.value })} placeholder="Strength training" /></Field>
+        <Field label="Habit" className="full"><input className="input" data-focus value={f.name} onChange={e => up({ name: e.target.value })} placeholder="like Strength training" /></Field>
         <div className="full field"><span>How often</span>
           <Segmented label="How often" value={f.mode} onChange={mode => up({ mode })} options={[['count', 'Any days'], ['days', 'Set weekdays']]} />
           {f.mode === 'days'

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { already, missing, readSyllabus, standsIn, type Found, type Have, type Line } from './syllabus'
+import { linesOf, type Bit } from './pages'
+import { already, missing, pack, readSyllabus, standsIn, termOf, unpack, type Found, type Have, type Line } from './syllabus'
+import type { Term } from './types'
 
 const doc = (text: string, page: number | null = 1): Line[] => text.split('\n').map((t, i) => ({ text: t, page, line: i + 1 }))
 const term = { start_date: '2027-01-11', end_date: '2027-05-28' }
@@ -78,7 +80,6 @@ describe('reading a syllabus', () => {
     expect(said(f, 'objective')).toEqual(['Analyze statically determinate structures using equilibrium equations', 'Draw influence lines for beams and trusses', 'Apply the moment distribution method to frames'])
     expect(of(f, 'date').map(({ text, date, what, start, end, type, on }) => ({ text, date, what, start, end, type, on }))).toEqual([
       { text: 'Quiz 1', date: null, what: 'exam', start: undefined, end: undefined, type: undefined, on: false }, // named for a week, without a day
-      { text: 'Midterm Examination', date: null, what: 'exam', start: undefined, end: undefined, type: undefined, on: false },
       { text: 'Midterm Examination', date: '2027-03-08', what: 'exam', start: '09:00', end: '11:00', type: undefined, on: true },
       { text: 'Submission of Design Project', date: '2027-05-14', what: 'deadline', start: undefined, end: undefined, type: 'project', on: true }])
     expect(f.every(x => x.source.line >= 1 && x.source.page === 1)).toBe(true)
@@ -130,5 +131,49 @@ describe('reading a syllabus', () => {
     expect(standsIn(lines, 'FINAL  examinations')?.line).toBe(1)
     expect(standsIn(lines, 'held in the last week')?.line).toBe(1)
     expect(standsIn(lines, 'Final exam on May 24')).toBeNull()
+  })
+})
+
+describe('what a document looks like', () => {
+  const pages = (...texts: string[]) => texts.flatMap((t, i) => doc(t, i + 1))
+  const FOOT = (n: number) => `Example State College, Department of Civil Engineering\tPage ${n} of 2`
+
+  it('leaves out the head and foot of the pages and keeps the days of the exams out of the topics', () => {
+    const f = readSyllabus(pages(`Course Title\tSoil Mechanics\nLaboratory\tF 8:00 AM - 11:00 AM, Soils Lab\nCourse Outline\n1. Origin of soils\n${FOOT(1)}`, `2. Shear strength of soils\n3. Midterm examination\nImportant Dates\n• Midterm examination: March 4, 2027, 1:00 PM - 2:30 PM\n• Laboratory report 1 due: February 12, 2027\n${FOOT(2)}`), term)
+    expect(said(f, 'topic')).toEqual(['Origin of soils', 'Shear strength of soils'])
+    expect(of(f, 'class').map(({ days, start, end, room }) => ({ days, start, end, room }))).toEqual([{ days: [5], start: '08:00', end: '11:00', room: 'Soils Lab' }])
+    expect(of(f, 'date').map(x => [x.text, x.date, x.what])).toEqual([['Midterm examination', '2027-03-04', 'exam'], ['Laboratory report 1', '2027-02-12', 'deadline']])
+  })
+
+  it('names an exam once when the outline gives its week and a later list its day', () => {
+    const f = readSyllabus(doc('Course Outline\nWeek\tTopics\tRequirements\n7\tMidterm Examination\t\n8\tConsolidation\tQuiz 2\nImportant Dates\nMidterm examination: March 4, 2027'), term)
+    expect(of(f, 'date').map(x => [x.text, x.date])).toEqual([['Quiz 2', null], ['Midterm examination', '2027-03-04']])
+  })
+
+  it('reads a heading and its weights out of one row of a table', () => {
+    const f = readSyllabus(doc('Course Title\tSoil Mechanics\nGrading System\tQuizzes 30%\vMajor exams 50%\vPlates 20%'), term)
+    expect(of(f, 'weight').map(x => [x.text, x.percent])).toEqual([['Quizzes', 30], ['Major exams', 50], ['Plates', 20]])
+  })
+
+  it('gives a day without a year only when the semester is known', () => {
+    expect(of(readSyllabus(doc('Final Exam: May 24')), 'date')).toMatchObject([{ date: null, on: false, note: '“May 24” has no year' }])
+    expect(of(readSyllabus(doc('Final Exam: May 24'), term), 'date')).toMatchObject([{ date: '2027-05-24', on: true }])
+  })
+
+  it('knows a semester by its number and its years, and does not guess', () => {
+    const terms = [{ id: 'a', name: '1st Semester', school_year: '2026–2027' }, { id: 'b', name: 'Second Semester', school_year: '2026-2027' }, { id: 'c', name: '2nd Semester', school_year: '2025-2026' }] as Term[]
+    expect(['Second Semester, AY 2026-2027', '2nd Sem', 'First Semester AY 2027-2028', 'Midyear 2027', 'AY 2026-2027'].map(t => termOf(t, terms)?.id ?? null)).toEqual(['b', 'b', null, null, null])
+  })
+
+  it('keeps the text with its pages and gives it back unchanged', () => {
+    const lines = [...doc('one\ttwo\nthree', 1), ...doc('four', 2), ...doc('five\nsix', 4)]
+    expect(unpack(pack(lines), true)).toEqual(lines)
+    expect(unpack(pack(doc('a\n\nb', null)), false)).toEqual(doc('a\n\nb', null))
+  })
+
+  it('puts the pieces of a PDF page back into lines, cells and wrapped cells', () => {
+    const bit = (text: string, x: number, y: number, w = text.length * 5): Bit => ({ text, x, y, w, h: 10 })
+    const page = linesOf([bit('Topics', 100, 700), bit('Week', 50, 700), bit('Index properties and classification of soils', 100, 680, 215), bit('2-3', 50, 680), bit('Report 1', 340, 680), bit('according to the unified system', 100, 667, 155), bit('Shear', 100, 640, 24), bit('strength', 127, 640, 40), bit('8', 50, 640)], 3)
+    expect(page).toEqual([{ text: 'Week\tTopics', page: 3, line: 1 }, { text: '2-3\tIndex properties and classification of soils according to the unified system\tReport 1', page: 3, line: 2 }, { text: '8\tShear strength', page: 3, line: 3 }])
   })
 })

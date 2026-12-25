@@ -55,7 +55,7 @@ function MarkForm({ s, a, onClose }: { s: SubjectView; a: Assessment | null; onC
     <button type="button" className="btn" onClick={onClose}>Cancel</button><button type="submit" form="mark" className="btn btn-primary" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></>}>
     <form id="mark" className="form-grid" onSubmit={save} noValidate>
       {error && <p className="form-error full" role="alert">{error}</p>}
-      <Field label="What was graded" className="full"><input className="input" data-focus={a ? undefined : true} value={f.title} maxLength={200} placeholder="Quiz 3" onChange={e => up({ title: e.target.value })} /></Field>
+      <Field label="What was graded" className="full"><input className="input" data-focus={a ? undefined : true} value={f.title} maxLength={200} placeholder="like Quiz 3" onChange={e => up({ title: e.target.value })} /></Field>
       <Field label="Points" hint="Empty while it is still to come"><input className="input" data-focus={a ? true : undefined} inputMode="decimal" value={f.score} onChange={e => up({ score: e.target.value })} /></Field>
       <Field label="Out of"><input className="input" inputMode="decimal" value={f.max} onChange={e => up({ max: e.target.value })} /></Field>
       <Field label="Counts for"><select className="select" value={f.cat} onChange={e => up({ cat: e.target.value })}>{s.cats.map(c => <option key={c.id} value={c.id}>{c.name}, {pc(Number(c.weight))}%</option>)}<option value="">Nothing yet</option></select></Field>

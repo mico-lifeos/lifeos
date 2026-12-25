@@ -6,7 +6,7 @@ import { dropFile, keepFile, keptFile } from '../data/files'
 import { useTables, useWrite } from '../data/store'
 import { addDays, clockRange, dayIn, formatDate, isISODate, localDate, localTime, minutesOf, weekday, zoned } from '../domain/dates'
 import { SUBJECT_COLORS } from '../domain/schedule'
-import { already, missing, pack, plain, readSyllabus, termOf, unpack, type FactKind, type Found, type Have } from '../domain/syllabus'
+import { already, dayOf, missing, pack, plain, readSyllabus, termOf, unpack, type FactKind, type Found, type Have } from '../domain/syllabus'
 import type { CalendarEvent, Subject, Syllabus as Kept, SyllabusFact, TableName, Term } from '../domain/types'
 import type { SubjectView } from '../domain/view'
 import { many, pc } from '../domain/words'
@@ -21,10 +21,13 @@ const LABEL: Record<FactKind, string> = { name: 'Name', code: 'Course code', uni
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const termName = (t: Term) => `${t.name}${t.school_year ? `, ${t.school_year}` : ''}`, quote = (s: string) => s.replace(/[\t\v]+/g, '   ').trim().slice(0, 260)
 const dayList = (days: number[]) => { const n = [...days].sort((a, b) => (a + 6) % 7 - (b + 6) % 7).map(d => DAYS[d]); return n.length > 1 ? `${n.slice(0, -1).join(', ')} and ${n.at(-1)}` : n[0] ?? '' }
+/** “2nd Semester, AY 2026-2027” as a semester of its own. */
+const newTerm = (text: string) => { const y = text.match(/(20\d{2})\s*(?:[-–—/]|to)\s*(?:20)?(\d{2})\b/); return { name: (y ? text.replace(y[0], '').replace(/[\s,(]*\b(?:a\.?y\.?|s\.?y\.?|(?:academic|school) year)\s*[:.]?/i, '').replace(/[\s,()–-]+$/, '') : text).trim().slice(0, 80) || text.slice(0, 80), school_year: y ? `${y[1]}–${y[1].slice(0, 2)}${y[2]}` : null } }
 /** A fact in one line, as it is kept with the document. */
 const said = (f: Found) => (f.kind === 'weight' ? `${f.text} ${pc(f.percent!)}%` : f.kind === 'units' ? many(f.units!, 'unit') : f.kind === 'class' ? `${dayList(f.days!)}, ${clockRange(minutesOf(f.start!), minutesOf(f.end!))}${f.room ? `, ${f.room}` : ''}` : f.kind === 'date' && f.date ? `${f.text}, ${formatDate(f.date, { month: 'long', day: 'numeric', year: 'numeric' })}` : f.text).slice(0, 500)
 /** Why a ticked fact cannot be saved yet. */
 const flaw = (f: Found) => (!f.on ? '' : f.kind === 'class' ? !f.days!.length ? 'Choose at least one day.' : !/^\d\d:\d\d$/.test(f.start!) || !/^\d\d:\d\d$/.test(f.end!) ? 'Write both times, like 9:00 AM.' : f.end! <= f.start! ? 'The class must end after it starts.' : ''
+  : f.kind === 'term' ? f.room === 'new' && f.start && f.end && f.end < f.start ? 'The semester must end after it starts.' : ''
   : f.kind === 'units' ? f.units! >= 0 && f.units! <= 30 ? '' : 'Write a number of units, like 3.' : !f.text.trim() ? 'Write something here, or untick it.' : f.kind === 'weight' ? f.percent! >= 0 && f.percent! <= 100 ? '' : 'Write a number from 0 to 100.'
     : f.kind === 'date' ? !isISODate(f.date ?? '') ? 'Choose the day, or untick it.' : f.what === 'exam' && f.start && (!/^\d\d:\d\d$/.test(f.start) || !/^\d\d:\d\d$/.test(f.end ?? '') || f.end! <= f.start) ? 'Write a start and a later end, or leave both empty.' : '' : '')
 
@@ -70,18 +73,28 @@ function Earlier({ s, onOpen }: { s: SubjectView; onOpen: (d: Opened) => void })
 
 function Check({ doc, s, term, onDone }: { doc: Opened; s: SubjectView | null; term?: Term; onDone: () => void }) {
   const { v } = useWorld(), { data } = useTables('syllabi'), write = useWrite(), { ask, surface } = usePlatform(), tz = v.tz
-  const made = useRef<string | null>(null), id = s?.id ?? made.current, raw = v.db.subjects.find(x => x.id === id) ?? null, semester = v.db.terms.find(t => t.id === raw?.term_id) ?? term
+  const made = useRef<string | null>(null), termId = useRef(crypto.randomUUID()), id = s?.id ?? made.current, raw = v.db.subjects.find(x => x.id === id) ?? null, semester = v.db.terms.find(t => t.id === raw?.term_id) ?? term
   const have: Have = { subject: raw, categories: v.db.grading_categories.filter(c => c.subject_id === id), topics: v.db.study_topics.filter(t => t.subject_id === id), events: v.db.events.filter(e => e.subject_id === id), tasks: v.db.tasks.filter(t => t.subject_id === id), day: iso => localDate(iso, tz), time: iso => localTime(iso, tz) }
   /** What stands there now, where the document says something else. */
   const now = (f: Found): string => { if (!raw && f.kind !== 'weight') return ''; const c = f.kind === 'weight' ? have.categories.find(c => plain(c.name) === plain(f.text)) : null
     return c ? `${pc(Number(c.weight))}%` : f.kind === 'name' ? raw!.name : f.kind === 'code' ? raw!.code ?? '' : f.kind === 'units' ? (raw!.units == null ? '' : many(raw!.units, 'unit')) : f.kind === 'professor' ? raw!.professor ?? '' : f.kind === 'term' ? (semester && raw!.term_id ? termName(semester) : '') : '' }
   const [facts, setFacts] = useState<Found[]>(() => {
-    const read = readSyllabus(doc.lines, semester).map(f => { const t = f.kind === 'term' ? termOf(f.text, v.db.terms) : null, g = f.kind === 'term' ? { ...f, room: t?.id ?? '', on: !!t, note: t ? undefined : 'No semester of yours has this name' } : f; return now(g) ? { ...g, on: false } : g })
+    // A document that names a semester belongs to that one, not to the current one: its classes and its days without a year wait until the semester is known.
+    const first = readSyllabus(doc.lines), named = first.find(f => f.kind === 'term'), match = named ? termOf(named.text, v.db.terms) ?? (raw?.term_id ? semester : null) : semester
+    const read = (match ? readSyllabus(doc.lines, match) : first).map(f => { const t = f.kind === 'term' ? termOf(f.text, v.db.terms) : null, g = f.kind === 'term' ? { ...f, room: t?.id ?? '', on: !!t, note: t ? undefined : 'No semester of yours has this name. Add it here, or choose the one it belongs to' } : f.kind === 'class' && named && !match ? { ...f, on: false } : f; return now(g) ? { ...g, on: false } : g })
     return s || read.some(f => f.kind === 'name') ? read : [{ key: 'name-own', kind: 'name' as const, text: '', on: true, source: { text: '', page: null, line: 0 }, note: 'The document does not name the subject. Write it yourself.' }, ...read]
   })
   const [busy, setBusy] = useState<'' | 'saving' | 'asking'>(''), [error, setError] = useState(''), [told, setTold] = useState(false), before = data.syllabi.find(x => x.file_hash === doc.hash && x.subject_id === id)
   const known = useMemo(() => new Map(facts.map(f => [f.key, f.kind === 'term' ? (raw?.term_id && raw.term_id === f.room ? { table: 'subjects', id: raw.id } : null) : already(f, have)])), [facts, v.db]) // eslint-disable-line react-hooks/exhaustive-deps
   const up = (key: string, p: Partial<Found>) => { setFacts(all => all.map(f => (f.key === key ? { ...f, ...p } : f))); setError('') }
+  const picked = facts.find(f => f.kind === 'term' && f.on && f.room), named = facts.some(f => f.kind === 'term')
+  /** The semester whose days the classes take. */
+  const zone = picked?.room === 'new' ? { start_date: picked.start || null, end_date: picked.end || null } : v.db.terms.find(t => t.id === (picked?.room || raw?.term_id)) ?? (named ? null : semester)
+  function settleTerm(f: Found, room: string, days: Pick<Found, 'start' | 'end'> = {}) {
+    const next = { ...f, ...days, room, on: !!room }, t = room === 'new' ? { start_date: next.start || null, end_date: next.end || null } : v.db.terms.find(t => t.id === room)
+    setFacts(all => all.map(x => { if (x.key === f.key) return next; if (x.kind === 'class' && room !== f.room) return { ...x, on: !!room }
+      const d = x.kind === 'date' && t && (!x.date || /comes from the semester/.test(x.note ?? '')) ? dayOf(x.source.text.replace(/\v/g, ' '), t) : null; return d?.date ? { ...x, date: d.date, note: d.note, on: true } : x })); setError('')
+  }
   const chosen = facts.filter(f => f.on && !known.get(f.key)), sum = facts.filter(f => f.kind === 'weight' && (f.on || known.get(f.key))).reduce((n, f) => n + (f.percent || 0), 0), gaps = missing(facts.filter(f => f.key !== 'name-own'))
 
   async function save() {
@@ -91,19 +104,20 @@ function Check({ doc, s, term, onDone }: { doc: Opened; s: SubjectView | null; t
     const one = (k: FactKind) => chosen.find(f => f.kind === k), of = (k: FactKind) => chosen.filter(f => f.kind === k), added: [TableName, string[]][] = [], back: (() => Promise<unknown>)[] = [], refs = new Map<string, { table: string; id: string }>()
     /** One step after the other: what is saved shows as “Already here”, so a second try adds only the rest. */
     const insert = async (table: TableName, rows: { id: string }[]) => { if (!rows.length) return true; if (!await write.insert(table, rows as never)) return false; added.unshift([table, rows.map(r => r.id)]); return true }
-    const goals = of('objective').map(f => f.text.trim()), patch: Partial<Subject> = { ...(one('name') && { name: one('name')!.text.trim().slice(0, 120) }), ...(one('code') && { code: one('code')!.text.trim().slice(0, 30) }), ...(one('units') && { units: one('units')!.units }), ...(one('professor') && { professor: one('professor')!.text.trim().slice(0, 120) }), ...(one('term')?.room && { term_id: one('term')!.room }),
+    const goals = of('objective').map(f => f.text.trim()), patch: Partial<Subject> = { ...(one('name') && { name: one('name')!.text.trim().slice(0, 120) }), ...(one('code') && { code: one('code')!.text.trim().slice(0, 30) }), ...(one('units') && { units: one('units')!.units }), ...(one('professor') && { professor: one('professor')!.text.trim().slice(0, 120) }), ...(picked && { term_id: picked.room === 'new' ? termId.current : picked.room }),
       ...(goals.length && { objectives: [raw?.objectives, ...goals].filter(Boolean).join('\n').slice(0, 5000) }) }
-    const sid = id ?? crypto.randomUUID(), fresh = !raw, zone = v.db.terms.find(t => t.id === (patch.term_id ?? raw?.term_id)) ?? semester
+    const sid = id ?? crypto.randomUUID(), fresh = !raw
     const steps: (() => Promise<unknown>)[] = [
+      () => insert('terms', picked?.room === 'new' && !v.db.terms.some(t => t.id === termId.current) ? [{ id: termId.current, ...newTerm(picked.text), ...zone, is_current: !v.db.terms.some(t => t.is_current) } as Term] : []),
       async () => {
-        if (fresh) { if (!await insert('subjects', [{ id: sid, term_id: term?.id ?? null, color: SUBJECT_COLORS[v.db.subjects.length % SUBJECT_COLORS.length], ...patch } as { id: string }])) return false; made.current = sid; return true }
+        if (fresh) { if (!await insert('subjects', [{ id: sid, term_id: named ? null : term?.id ?? null, color: SUBJECT_COLORS[v.db.subjects.length % SUBJECT_COLORS.length], ...patch } as { id: string }])) return false; made.current = sid; return true }
         if (!Object.keys(patch).length) return true
         const old = Object.fromEntries(Object.keys(patch).map(k => [k, raw![k as keyof Subject]])); back.push(() => write.update('subjects', sid, old as Partial<Subject>, { force: true })); return write.update('subjects', sid, patch)
       },
       async () => { for (const f of of('weight')) { const c = have.categories.find(c => plain(c.name) === plain(f.text)); if (!c) continue; if (!await write.update('grading_categories', c.id, { weight: f.percent })) return false; back.push(() => write.update('grading_categories', c.id, { weight: c.weight }, { force: true })); refs.set(f.key, { table: 'grading_categories', id: c.id }) }
         return insert('grading_categories', of('weight').filter(f => !refs.has(f.key)).map((f, i) => mark(f, 'grading_categories', { subject_id: sid, name: f.text.trim().slice(0, 60), weight: f.percent, sort_order: have.categories.length + i + 1 }))) },
       () => { const last = Math.max(0, ...have.topics.map(t => t.sort_order)); return insert('study_topics', of('topic').map((f, i) => mark(f, 'study_topics', { subject_id: sid, title: f.text.trim().slice(0, 200), sort_order: last + i + 1 }))) },
-      () => insert('events', [...of('class').map(f => { const from = zone?.start_date && zone.start_date > v.D0 ? zone.start_date : zone?.start_date && (!zone.end_date || zone.end_date >= v.D0) ? zone.start_date : v.D0, day = Array.from({ length: 7 }, (_, n) => addDays(from, n)).find(d => f.days!.includes(weekday(d)))!
+      () => insert('events', [...of('class').map(f => { const from = zone?.start_date ?? v.D0, day = Array.from({ length: 7 }, (_, n) => addDays(from, n)).find(d => f.days!.includes(weekday(d)))!
         return mark(f, 'events', { kind: 'class', title: `${patch.code ?? raw?.code ?? patch.name ?? raw?.name} class`, subject_id: sid, location: f.room?.trim() || null, start_at: zoned(day, f.start!, tz), end_at: zoned(day, f.end!, tz), recurrence: { freq: 'weekly', interval: 1, byWeekday: [...f.days!].sort(), until: zone?.end_date ?? undefined, anchor: day } as CalendarEvent['recurrence'] }) }),
         ...of('date').filter(f => f.what === 'exam').map(f => { const code = patch.code ?? raw?.code ?? '', title = code && !plain(f.text).includes(plain(code)) ? `${code} ${f.text.trim()}` : f.text.trim()
           return mark(f, 'events', { kind: 'exam', title: title.slice(0, 200), subject_id: sid, ...(f.start && f.end ? { start_at: zoned(f.date!, f.start, tz), end_at: zoned(f.date!, f.end, tz) } : { all_day: true, start_date: f.date, end_date: f.date }) }) })]),
@@ -127,7 +141,8 @@ function Check({ doc, s, term, onDone }: { doc: Opened; s: SubjectView | null; t
   const line = (f: Found) => { const here = known.get(f.key), was = here ? '' : now(f), why = told || f.kind !== 'date' ? flaw(f) : f.on ? flaw(f) : '', name = `${LABEL[f.kind]}: ${said(f) || 'empty'}`, field = (v: string, set: (t: string) => void, label: string, props = {}) => <input className="input" aria-label={label} value={v} onChange={e => set(e.target.value)} {...props} />
     let value: ReactNode
     if (here) value = <b>{f.kind === 'term' && semester ? termName(semester) : said(f)}</b>
-    else if (f.kind === 'term') value = <select className="select" aria-label="Semester" value={f.room ?? ''} onChange={e => up(f.key, { room: e.target.value, on: !!e.target.value })}><option value="">Not one of these</option>{v.db.terms.map(t => <option key={t.id} value={t.id}>{termName(t)}</option>)}</select>
+    else if (f.kind === 'term') value = <><select className="select" aria-label="Semester" value={f.room ?? ''} onChange={e => settleTerm(f, e.target.value)}><option value="">Not one of these</option>{v.db.terms.map(t => <option key={t.id} value={t.id}>{termName(t)}</option>)}{!termOf(f.text, v.db.terms) && <option value="new">Add “{termName(newTerm(f.text) as Term)}”</option>}</select>
+      {f.room === 'new' && <span className="times"><input className="input" type="date" aria-label="First day of the semester" value={f.start ?? ''} onChange={e => settleTerm(f, 'new', { start: e.target.value })} /> to <input className="input" type="date" aria-label="Last day of the semester" min={f.start} value={f.end ?? ''} onChange={e => settleTerm(f, 'new', { end: e.target.value })} /></span>}</>
     else if (f.kind === 'units') value = field(Number.isNaN(f.units!) ? '' : String(f.units), t => up(f.key, { units: t.trim() ? Number(t) : NaN }), 'Units', { inputMode: 'decimal' })
     else if (f.kind === 'weight') value = <span className="two-fields">{field(f.text, text => up(f.key, { text }), 'Category', { maxLength: 60 })}<span className="of">{field(Number.isNaN(f.percent!) ? '' : String(f.percent), t => up(f.key, { percent: t.trim() ? Number(t.replace(',', '.')) : NaN }), `Weight of ${f.text} in percent`, { inputMode: 'decimal' })}%</span></span>
     else if (f.kind === 'class') value = <><span className="pills" role="group" aria-label="Days">{[1, 2, 3, 4, 5, 6, 0].map(d => <button type="button" key={d} className="tick" aria-pressed={f.days!.includes(d)} onClick={() => up(f.key, { days: f.days!.includes(d) ? f.days!.filter(x => x !== d) : [...f.days!, d] })}>{DAYS[d]}</button>)}</span>
@@ -147,7 +162,7 @@ function Check({ doc, s, term, onDone }: { doc: Opened; s: SubjectView | null; t
     {doc.note && <p className="note warn">{doc.note}</p>}{before && <p className="note">You read this document before. What is here already is marked.</p>}
     {GROUPS.map(([title, kinds]) => { const own = facts.filter(f => kinds.includes(f.kind)), open = own.filter(f => !known.get(f.key) && (f.kind !== 'date' || f.date)), all = open.length > 0 && open.every(f => f.on); return own.length > 0 && <section key={title}>
       <div className="also-top"><h3>{title}</h3>{open.length > 2 && title !== 'The subject' && <button type="button" className="text" onClick={() => setFacts(fs => fs.map(f => (open.some(o => o.key === f.key) ? { ...f, on: !all } : f)))}>{all ? 'Untick all' : 'Tick all'}<span className="vh"> under {title}</span></button>}</div>
-      {title === 'Weekly classes' && <p className="hint">{semester?.start_date && semester.end_date ? `They repeat from ${formatDate(semester.start_date, { month: 'long', day: 'numeric' })} to ${formatDate(semester.end_date, { month: 'long', day: 'numeric', year: 'numeric' })}, the dates of the semester.` : 'Without a semester with dates they repeat from today without an end.'}</p>}
+      {title === 'Weekly classes' && <p className="hint">{zone?.start_date && zone.end_date ? `They repeat from ${formatDate(zone.start_date, { month: 'long', day: 'numeric', ...(zone.start_date.slice(0, 4) !== zone.end_date.slice(0, 4) && { year: 'numeric' as const }) })} to ${formatDate(zone.end_date, { month: 'long', day: 'numeric', year: 'numeric' })}, the dates of the semester.` : named && !zone ? 'The document is for a semester that LifeOS does not have yet. Choose or add it above, and they get its dates.' : zone ? 'The semester has no first and last day yet. Without them these repeat from today without an end.' : 'Without a semester with dates they repeat from today without an end.'}</p>}
       <ul className="facts-found" data-named={title === 'The subject' || undefined}>{own.map(line)}</ul>
       {title === 'Grading' && <p className={Math.abs(sum - 100) < .01 ? 'hint' : 'note warn'}>The ticked ones add up to {pc(sum)}%.</p>}</section> })}
     {gaps.length > 0 && <p className="hint">Not found: {gaps.join(', ')}. Nothing was filled in for these.</p>}

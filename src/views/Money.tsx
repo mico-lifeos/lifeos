@@ -76,7 +76,7 @@ export default function Money() {
         <section aria-labelledby="entries">
           <h2 id="entries">{entries.length ? 'What you wrote down' : `Nothing entered for ${monthName}.`}</h2>
           <form className="add-line" onSubmit={add}>
-            <input className="input" aria-label="Amount and what it was for" placeholder="150 lunch" inputMode="text" value={line} onChange={e => { setLine(e.target.value); setErr('') }} />
+            <input className="input" aria-label="Amount and what it was for" placeholder="like 150 lunch" inputMode="text" value={line} onChange={e => { setLine(e.target.value); setErr('') }} />
             <input className="input narrow" type="date" aria-label="Day" value={day || (current ? d0 : last)} max={d0} onChange={e => setDay(e.target.value)} />
             <button className="btn btn-primary" disabled={!line.trim()}>Add</button>
           </form>
