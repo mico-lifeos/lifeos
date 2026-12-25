@@ -4,6 +4,7 @@ import { Threshold } from './backdrop'
 import { pendingWrites, useBackend } from '../data/store'
 import type { Session } from '../data/backend'
 import { session } from '../platform'
+import { dropFiles } from '../data/files'
 import { dropTexts, unsavedTexts } from '../features/useDraft'
 import { Field, Loading, ask } from '../ui/ui'
 import { clearToasts } from '../ui/toast'
@@ -26,6 +27,7 @@ export function useSignOut() {
     clearToasts()
     session.set('lifeos.draft', null)
     dropTexts()
+    await dropFiles()
     location.hash = ''
   }
 }

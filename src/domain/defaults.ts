@@ -15,7 +15,7 @@ export const DEFAULTS: { [T in TableName]: Partial<Tables[T]> } = {
   categories: { color: 'gray', sort_order: 0 },
   terms: { school_year: null, start_date: null, end_date: null, is_current: false },
   subjects: { term_id: null, code: null, professor: null, units: null, color: 'blue', grading_method: 'points', target_percent: null,
-    official_grade: null, notes: null, objectives: null, archived: false },
+    official_grade: null, notes: null, objectives: null, sort_order: 0, archived: false },
   grading_categories: { sort_order: 0 },
   assessments: { category_id: null, task_id: null, score: null, graded_on: null },
   study_topics: { status: 'not_started', step: 0, last_reviewed_on: null, next_review_on: null, sort_order: 0 },

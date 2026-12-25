@@ -19,7 +19,7 @@ export interface Scene {
 export interface Look { theme: ThemeId; dark: boolean; /** Brightest (dark themes) or darkest (light themes) relative luminance allowed behind words. */ limit: number; late: [number, number, number] }
 
 const VERT = '#version 300 es\nvoid main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}'
-const HEAD = '#version 300 es\nprecision highp float;precision highp sampler2D;\nuniform vec2 uSize,uGrid;uniform float uCell,uScale;\n'
+export const HEAD = '#version 300 es\nprecision highp float;precision highp sampler2D;\nuniform vec2 uSize,uGrid;uniform float uCell,uScale;\n'
 // The slope is taken from the formula itself: heights kept in half precision would show steps like a fingerprint.
 const relief = (id: ThemeId) => `${HEAD}uniform float uT,uRelief;layout(location=0) out vec4 o;layout(location=1) out vec4 e;${COMMON}${MATERIALS[id].field}
 void main(){vec2 p=gl_FragCoord.xy*uCell;p.y=uSize.y-p.y;vec2 z=(p-uSize*vec2(.62,.46))/uScale;float d=uCell/uScale;o=field(z,uT);e=vec4((vec2(field(z+vec2(d,0),uT).x,field(z+vec2(0,d),uT).x)-o.x)/d*uRelief,0,1);}`
@@ -32,12 +32,15 @@ void main(){
   float ao=0.; for(int i=0;i<8;i++){float a=float(i)*.785398; vec2 e=vec2(cos(a),sin(a)); ao+=max(0.,at(e*5.)-c)+.6*max(0.,at(e*14.)-c);}
   o=vec4(g,s,exp(-ao*k*.0125));
 }`
-const surface = (id: ThemeId) => `${HEAD}uniform sampler2D uH,uN;uniform float uPx,uT,uTan,uReach,uSoft,uCut,uAxis,uDark,uLimit,uFade;uniform int uSn,uWn,uOn;uniform vec4 uW[7],uS[48],uO[16];uniform vec2 uOl[16];uniform vec3 uLamp,uKey,uLate;out vec4 o;
-vec2 q;vec3 n,K;float h,sh,ao,L,C,T;vec4 a;${COMMON}
-float band(float y,float a,float b,float w){return smoothstep(a-w,a+w,y)-smoothstep(b-w,b+w,y);}
+/** What every picture of a material shares: the slots it reads, smooth reading of the two small passes, and the material itself. */
+export const stuff = (id: ThemeId) => `vec2 q;vec3 n,K;float h,sh,ao,L,C,T;vec4 a;${COMMON}
 vec4 smoothAt(sampler2D s,vec2 u){vec2 p=u-.5,i=floor(p),f=p-i,f2=f*f,f3=f2*f;vec2 w0=(1.-f)*(1.-f)*(1.-f)/6.,w1=(4.-6.*f2+3.*f3)/6.,w2=(1.+3.*f+3.*f2-3.*f3)/6.,w3=f3/6.;vec2 g0=w0+w1,g1=w2+w3,h0=i-.5+w1/g0,h1_=i+1.5+w3/g1;
   return g0.y*(g0.x*texture(s,(vec2(h0.x,h0.y)+.0)/uGrid)+g1.x*texture(s,vec2(h1_.x,h0.y)/uGrid))+g1.y*(g0.x*texture(s,vec2(h0.x,h1_.y)/uGrid)+g1.x*texture(s,h1_/uGrid));}
-${MATERIALS[id].surface}
+${MATERIALS[id].surface}`
+export const SRGB = 'vec3 shown(vec3 c){return mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c));}'
+const surface = (id: ThemeId) => `${HEAD}uniform sampler2D uH,uN;uniform float uPx,uT,uTan,uReach,uSoft,uCut,uAxis,uDark,uLimit,uFade;uniform int uSn,uWn,uOn;uniform vec4 uW[7],uS[48],uO[16];uniform vec2 uOl[16];uniform vec3 uLamp,uKey,uLate;out vec4 o;
+${stuff(id)}${SRGB}
+float band(float y,float a,float b,float w){return smoothstep(a-w,a+w,y)-smoothstep(b-w,b+w,y);}
 void main(){
   vec2 p=gl_FragCoord.xy/uPx,u=p/uCell; p.y=uSize.y-p.y; q=(p-uSize*vec2(.62,.46))/uScale; K=uKey; T=uT;
   float light=0.,late=0.;
@@ -57,7 +60,7 @@ void main(){
   vec3 calm=uDark>.5?c*to/l:mix(c,vec3(1),clamp((to-l)/max(1.-l,1e-4),0.,1.)); vec3 wild=uDark>.5?1.-exp(-c*1.25):min(c,1.);
   if(uDark>.5){float m=max(calm.r,max(calm.g,calm.b));if(m>1.)calm/=m;}
   c=mix(calm,wild,free);
-  c=mix(c*12.92,1.055*pow(c,vec3(1./2.4))-.055,step(.0031308,c)); o=vec4(c+(h1(gl_FragCoord.xy+fract(T)*7.)-.5)*.010,1);
+  o=vec4(shown(c)+(h1(gl_FragCoord.xy+fract(T)*7.)-.5)*.010,1);
 }`
 
 type GL = WebGL2RenderingContext
@@ -77,20 +80,21 @@ export class Wall {
   private texH: WebGLTexture | null = null; private texE: WebGLTexture | null = null; private texN: WebGLTexture | null = null
   private fboH: WebGLFramebuffer | null = null; private fboN: WebGLFramebuffer | null = null
   private grid = [0, 0]
+  private picture: (id: ThemeId) => string
   lost = false
   level = 0
 
-  private constructor(canvas: HTMLCanvasElement, g: GL) {
-    this.canvas = canvas; this.g = g
+  private constructor(canvas: HTMLCanvasElement, g: GL, picture: (id: ThemeId) => string) {
+    this.canvas = canvas; this.g = g; this.picture = picture
     this.half = !!(g.getExtension('EXT_color_buffer_float') || g.getExtension('EXT_color_buffer_half_float'))
     this.par = g.getExtension('KHR_parallel_shader_compile')
     this.build()
   }
-  /** Null where the browser cannot draw it; the page then keeps its plain ground. */
-  static on(canvas: HTMLCanvasElement): Wall | null {
+  /** Null where the browser cannot draw it; the page then keeps its plain ground. `picture` replaces the wall by something else made of the same material, on a clear ground. */
+  static on(canvas: HTMLCanvasElement, picture?: (id: ThemeId) => string): Wall | null {
     try {
-      const g = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'low-power' })
-      return g ? new Wall(canvas, g) : null
+      const g = canvas.getContext('webgl2', { alpha: !!picture, antialias: false, depth: false, stencil: false, powerPreference: 'low-power' })
+      return g ? new Wall(canvas, g, picture ?? surface) : null
     } catch (e) { console.warn('Plain background in use:', e instanceof Error ? e.message : e); return null }
   }
   /** Starts building; asking for the result here would stop the page until the driver is done. */
@@ -108,7 +112,7 @@ export class Wall {
   }
   /** After a lost context everything is made again. */
   build() { this.lost = false; this.made.clear(); this.texH = this.texE = this.texN = this.fboH = this.fboN = null; this.grid = [0, 0]; this.slope = this.program(SLOPE) }
-  private material(id: ThemeId) { let m = this.made.get(id); if (!m) { m = { relief: this.program(relief(id)), surface: this.program(surface(id)) }; this.made.set(id, m) } return m }
+  private material(id: ThemeId) { let m = this.made.get(id); if (!m) { m = { relief: this.program(relief(id)), surface: this.program(this.picture(id)) }; this.made.set(id, m) } return m }
   /** Starts a theme, or says whether it is ready. Ask again on the next frame. */
   ready(id: ThemeId): boolean { const m = this.material(id); return [this.slope, m.relief, m.surface].map(p => this.done(p)).every(Boolean) }
   forget(keep: ThemeId) { for (const [id, m] of this.made) if (id !== keep) { this.g.deleteProgram(m.relief.p); this.g.deleteProgram(m.surface.p); this.made.delete(id) } }
@@ -139,7 +143,7 @@ export class Wall {
   }
 
   /** One picture. `size` in page pixels. */
-  draw(look: Look, s: State, size: [number, number], dpr: number, scale = 1) {
+  draw(look: Look, s: State, size: [number, number], dpr: number, scale = 1, more?: (set: (name: string, v: number | ArrayLike<number>, size?: 1 | 2 | 3 | 4) => void) => void) {
     const g = this.g; if (this.lost || g.isContextLost()) return
     while (!this.ready(look.theme)) { /* only when asked to draw before ready() said yes */ }
     const m = this.material(look.theme), mat = MATERIALS[look.theme], lv = LEVELS[Math.min(this.level, LEVELS.length - 1)]
@@ -162,7 +166,7 @@ export class Wall {
     if (sl.length) this.set(f, 'uS', sl.flat(), 4)
     if (wi.length) this.set(f, 'uW', wi.flat(), 4)
     if (op.length) { this.set(f, 'uO', op.flatMap(r => r.slice(0, 4)), 4); this.set(f, 'uOl', op.flatMap(r => r.slice(4)), 2) }
-    pass(null, w, h); g.activeTexture(g.TEXTURE0)
+    more?.((name, v, k) => this.set(f, name, v, k)); pass(null, w, h); g.activeTexture(g.TEXTURE0)
   }
   /** Gives the memory back at once instead of whenever the browser gets to it. */
   free() { this.lost = true; this.g.getExtension('WEBGL_lose_context')?.loseContext() }

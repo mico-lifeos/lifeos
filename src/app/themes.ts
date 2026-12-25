@@ -46,9 +46,10 @@ export const HUES: Record<Scheme, Record<string, string>> = {
   dark: { red: '#ff9a8c', orange: '#f5b27d', yellow: '#e8c65c', green: '#75d8ae', teal: '#70d0da', blue: '#95c4f7', indigo: '#b8baff', purple: '#d0b3f1', pink: '#f6a8cd', gray: '#b6bdbc' },
 }
 
-const rgb = (h: string) => [1, 3, 5].map(i => { const v = parseInt(h.slice(i, i + 2), 16) / 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4 })
+/** A colour as amounts of light. */
+export const linear = (h: string) => [1, 3, 5].map(i => { const v = parseInt(h.slice(i, i + 2), 16) / 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4 })
 /** WCAG relative luminance. */
-export const luminance = (h: string) => { const [r, g, b] = rgb(h); return .2126 * r + .7152 * g + .0722 * b }
+export const luminance = (h: string) => { const [r, g, b] = linear(h); return .2126 * r + .7152 * g + .0722 * b }
 export const contrast = (a: number, b: number) => (Math.max(a, b) + .05) / (Math.min(a, b) + .05)
 /** How bright (dark themes) or dark (light themes) the material may get behind words, so the weakest text keeps 4.6 : 1. */
 export const wallLimit = (t: Theme) => {

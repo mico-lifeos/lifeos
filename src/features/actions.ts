@@ -12,7 +12,7 @@ import type { Proposal } from '../domain/plan'
 import { nextTaskOccurrence } from '../domain/recurrence'
 import { DEFAULT_LADDER, review } from '../domain/study'
 import { isOpen, isOverdue } from '../domain/tasks'
-import type { AcademicRequirement, Habit, HabitLog, ISODate, InboxItem, StudyTopic, Subject, Task } from '../domain/types'
+import type { AcademicRequirement, Assessment, Habit, HabitLog, ISODate, InboxItem, StudyTopic, Subject, Tables, Task } from '../domain/types'
 import { lower } from '../domain/view'
 import { arrive, swing } from '../app/motion'
 import { toast } from '../ui/toast'
@@ -132,6 +132,20 @@ export function useTaskActions() {
       async target(s: Subject, v: number) {
         const n = Math.max(1, Math.min(100, Math.round(v)))
         if (n !== s.target_percent && await write.update('subjects', s.id, { target_percent: n })) toast({ message: `Target set to ${n}%`, action: undo(() => write.update('subjects', s.id, { target_percent: s.target_percent }, { force: true })) })
+      },
+      /** Out of the tabs and menus, or back again. Its records stay. */
+      async shelve(s: Subject, on: boolean) {
+        if (await write.update('subjects', s.id, { archived: on })) toast({ message: on ? `${quoted(s.name)} is archived` : `${quoted(s.name)} is back`, action: undo(() => write.update('subjects', s.id, { archived: !on }, { force: true })) })
+      },
+      /** A mark given, changed or taken back. The day it was given stays, or is today. */
+      async score(a: Assessment, score: number | null) {
+        const old = { score: a.score, graded_on: a.graded_on }
+        if (await write.update('assessments', a.id, { score, graded_on: score === null ? a.graded_on : a.graded_on ?? d0() }))
+          toast({ message: score === null ? `${quoted(a.title)} is open again` : `${quoted(a.title)}: ${score} of ${Number(a.max_score)}`, action: undo(() => write.update('assessments', a.id, old, { force: true })) })
+      },
+      /** Takes records without records of their own away, and puts the same ones back on Undo. */
+      async drop<K extends 'assessments' | 'grading_categories' | 'study_topics' | 'events' | 'terms'>(table: K, rows: Tables[K][], message: string) {
+        if (rows.length && await write.remove(table, rows.map(r => r.id))) toast({ message, action: undo(() => write.insert(table, rows.map(r => { const { created_at: _c, updated_at: _u, ...rest } = r; return rest }) as never)) })
       },
       async recall(t: StudyTopic, outcome: 'good' | 'again') {
         const n = review(t, outcome, d0(), review_ladder?.length ? review_ladder : DEFAULT_LADDER)

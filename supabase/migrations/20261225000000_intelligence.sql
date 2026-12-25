@@ -2,6 +2,7 @@
 -- Additive only: the previous app version keeps working against this schema, so it is applied before the new app is released.
 
 alter table public.subjects add column objectives text check (char_length(objectives) <= 5000);
+alter table public.subjects add column sort_order numeric not null default 0;
 alter table public.study_topics add column sort_order numeric not null default 0;
 -- on: paused or not; at: minutes after midnight in the owner's time zone; notify: a note on a device where LifeOS is open; quiet: no notes between these minutes.
 alter table public.user_settings add column brief jsonb not null default '{"on":true,"at":420,"notify":false,"quiet":null}' check (jsonb_typeof(brief) = 'object');

@@ -39,7 +39,7 @@ export const SCHEMAS = {
   terms: z.object({ id: uuid, name: text(80).min(1), school_year: nul(text(20)), start_date: nul(date), end_date: nul(date), is_current: z.boolean(), ...stamps }),
   subjects: z.object({ id: uuid, term_id: nul(uuid), code: nul(text(30)), name: text(120).min(1), professor: nul(text(120)), units: nul(z.number().min(0).max(30)),
     color, grading_method: z.enum(['points', 'average']), target_percent: nul(z.number().min(0).max(100)), official_grade: nul(text(10)),
-    notes: nul(text(5000)), objectives: nul(text(5000)), archived: z.boolean(), ...stamps }),
+    notes: nul(text(5000)), objectives: nul(text(5000)), sort_order: z.number().default(0), archived: z.boolean(), ...stamps }),
   grading_categories: z.object({ id: uuid, subject_id: uuid, name: text(60).min(1), weight: z.number().min(0).max(100), sort_order: z.number(), ...stamps }),
   study_topics: z.object({ id: uuid, subject_id: uuid, title: text(200).min(1), status: z.enum(['not_started', 'learning', 'reviewing', 'mastered']),
     step: z.number().int().min(0), last_reviewed_on: nul(date), next_review_on: nul(date), sort_order: z.number().default(0), ...stamps }),

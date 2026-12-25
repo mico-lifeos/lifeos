@@ -1,4 +1,4 @@
-import { Component, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode, useLayoutEffect } from 'react'
+import { Component, useEffect, useId, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactNode, useLayoutEffect } from 'react'
 import { Check, X } from 'lucide-react'
 import { clock, hhmm, minutesOf, parseClock } from '../domain/dates'
 import { registerToastHost } from './toast'
@@ -90,6 +90,18 @@ export class Boundary extends Component<{ children: ReactNode }, { error: Error 
       </div>
     )
   }
+}
+
+/** A value that is changed where it stands: it saves with Enter or when it is left, and Escape brings the old one back. `onSave` answers with the reason when a value will not do. */
+export function Cell({ value, label, onSave, className = 'input', ...more }: { value: string; label: string; onSave: (v: string) => string | void } & Omit<ComponentProps<'input'>, 'value' | 'onChange' | 'onBlur' | 'onKeyDown'>) {
+  const [v, setV] = useState(value), [bad, setBad] = useState(''), id = useId()
+  useEffect(() => { setV(value); setBad('') }, [value])
+  const save = () => { const next = v.trim(); setBad((next !== value && onSave(next)) || ''); if (next === value) setV(value) }
+  return <>
+    <input {...more} className={className} aria-label={label} aria-invalid={!!bad || undefined} aria-describedby={bad ? id : undefined} value={v} onChange={e => { setV(e.target.value); setBad('') }} onBlur={save}
+      onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); save() } else if (e.key === 'Escape' && v !== value) { e.preventDefault(); e.stopPropagation(); setV(value); setBad('') } }} />
+    {bad && <span className="err" id={id} role="alert">{bad}</span>}
+  </>
 }
 
 /** A date that saves when the field is left: browsers report half-typed dates as real ones. */

@@ -1,5 +1,6 @@
 // Reads a pasted class schedule (registration form, portal table, spreadsheet) into subjects and weekly meetings.
 // Deterministic: a line counts only when it holds a day code and a time range. Whatever had to be assumed or left out is listed.
+import { clock, clockRange, minutesOf } from './dates'
 import type { Color } from './types'
 
 export interface Meeting { days: number[]; start: string; end: string; room: string | null }
@@ -113,7 +114,7 @@ export function parseSchedule(text: string): ScheduleImport {
       const hit = take(usual) ?? (usual === 'after' || k === slots.length - 1 ? take(usual === 'before' ? 'after' : 'before') : null)
       if (!hit?.d) { out.issues.push(`${at}: the time ${s.raw} has no day.`); return }
       if (hit.d.note) out.issues.push(`${at}: ${hit.d.note}`)
-      if (s.t!.guessed) out.issues.push(`${at}: “${s.raw}” has no AM or PM. It was read as ${s.t!.start} to ${s.t!.end}.`)
+      if (s.t!.guessed) out.issues.push(`${at}: “${s.raw}” has no AM or PM. It was read as ${clock(minutesOf(s.t!.start))} to ${clock(minutesOf(s.t!.end))}.`)
       const to = Math.max(s.to, hit.to)
       used = to; first = Math.min(first, hit.from, s.from); last = Math.max(last, to)
       const tail = line.slice(to).match(/^[\s|,;@(]*((?:rm|room|lab|bldg|hall|aud|gym|online|tba)\b[^|,;\t)]*|[A-Z]{1,6}[ -]?\d{2,4}[A-Z]?(?=\s*(?:[|,;\t)]|$|\s{2,})))/i)
@@ -143,7 +144,7 @@ export function clashes(subjects: ScheduleSubject[]): string[] {
   const all = subjects.flatMap(s => s.meetings.flatMap(m => m.days.map(d => ({ d, m, n: s.code ?? s.name }))))
   const names = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
   const out: string[] = []
-  all.forEach((a, i) => all.slice(i + 1).forEach(b => { if (a.d === b.d && a.m.start < b.m.end && b.m.start < a.m.end) out.push(`${a.n} and ${b.n} overlap on ${names[a.d]} (${a.m.start}–${a.m.end}, ${b.m.start}–${b.m.end})`) }))
+  all.forEach((a, i) => all.slice(i + 1).forEach(b => { if (a.d === b.d && a.m.start < b.m.end && b.m.start < a.m.end) out.push(`${a.n} and ${b.n} overlap on ${names[a.d]} (${clockRange(minutesOf(a.m.start), minutesOf(a.m.end))}, and ${clockRange(minutesOf(b.m.start), minutesOf(b.m.end))})`) }))
   return out
 }
 

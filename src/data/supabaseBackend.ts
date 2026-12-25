@@ -7,7 +7,7 @@ const PAGE = 1000 // PostgREST max_rows default
 // Added in 0.2.0, 0.3.0 and 4.0. Until the database has those updates, these tables read as empty and unset values of these columns are left out,
 // so a release in the wrong order cannot break what worked before. A value that would be lost is refused with a clear message.
 const ADDED: TableName[] = ['goals', 'habits', 'habit_logs', 'focus_sessions', 'activity', 'notes', 'money_entries', 'money_budgets', 'syllabi', 'source_items', 'source_state', 'briefings']
-const ADDED_COLUMNS: Partial<Record<TableName, string[]>> = { projects: ['goal_id'], subjects: ['objectives'], study_topics: ['sort_order'], user_settings: ['plan_start', 'plan_end', 'default_estimate', 'today_layout', 'assistant_auto', 'currency', 'daily_limit', 'brief'] }
+const ADDED_COLUMNS: Partial<Record<TableName, string[]>> = { projects: ['goal_id'], subjects: ['objectives', 'sort_order'], study_topics: ['sort_order'], user_settings: ['plan_start', 'plan_end', 'default_estimate', 'today_layout', 'assistant_auto', 'currency', 'daily_limit', 'brief'] }
 const OUTDATED = 'The LifeOS database still needs its latest update for this.'
 const unset = (t: TableName, c: string, v: unknown) => v === undefined || JSON.stringify(v ?? null) === JSON.stringify((DEFAULTS[t] as Record<string, unknown>)[c] ?? null)
 /** The same rows without columns this database does not have yet; null when that would lose something. */

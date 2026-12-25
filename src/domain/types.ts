@@ -138,6 +138,8 @@ export interface Subject extends Base {
   notes: string | null
   /** What the course wants its students to be able to do, one per line. */
   objectives: string | null
+  /** The place among the tabs of Study; subjects with the same number stand as they were added. */
+  sort_order: number
   archived: boolean
 }
 
