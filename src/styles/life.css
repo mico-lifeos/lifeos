@@ -14,7 +14,7 @@ nav[aria-label=Pages] { display: flex; margin-right: auto; margin-left: -10px }
 .caret svg { transition: transform .18s var(--out) }
 .caret[aria-expanded=true] svg { transform: rotate(180deg) }
 .ask, .plain { min-height: 44px; padding: 0 12px; display: inline-flex; align-items: center; gap: 10px; font-size: 1.0625rem }
-.plain { margin-right: -12px }
+.plain { margin-right: -12px } .plain[aria-current] { font-weight: 600 }
 .panel { position: absolute; left: calc(var(--side) - 20px); top: calc(100% - 26px); display: flex; gap: 12px; background: var(--paper); border-radius: 6px; padding: 12px; box-shadow: 0 26px 60px -34px rgb(0 0 0 / .32); transform-origin: 20% 0; animation: grow .2s var(--out) }
 .panel ul { min-width: 232px }
 .panel li > *, .pop li > * { display: flex; justify-content: space-between; align-items: center; gap: 24px; width: 100%; min-height: 44px; padding: 6px 12px; border-radius: var(--round) }

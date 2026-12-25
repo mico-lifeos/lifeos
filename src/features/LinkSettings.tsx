@@ -55,30 +55,30 @@ export function LinkSettings() {
   const all = (s: Side) => setPick(Object.fromEntries(found!.differ.map(d => [id(d), s])))
   const codeField = <Field label="Code from the website" hint="On the LifeOS website: Settings, LifeOS in Claude, Create a code."><input className="input" autoComplete="off" spellCheck={false} value={code} onChange={e => setCode(e.target.value)} /></Field>
   return (
-    <Card title="Same records as the website">
-      {error && <p className="form-error" role="alert" style={{ marginBottom: 10 }}>{error}</p>}
+    <Card title={backend.kind === 'linked' ? 'The website and this artifact show the same records.' : 'This artifact keeps its own records.'}>
+      {error && <p className="form-error" role="alert">{error}</p>}
       {backend.kind === 'linked' ? <>
-        <p className="small" style={{ marginBottom: 10 }}>Connected. This artifact and the LifeOS website show and change the same records.</p>
+        <p>What you change here changes there, and the other way round.</p>
         <div className="row"><button type="button" className="btn" disabled={!!busy} onClick={() => void back()}>{busy || 'Go back to Claude storage'}</button></div>
         <details className="how"><summary>Enter a new code</summary>{codeField}
           <button type="button" className="btn btn-sm" disabled={!!busy || !code.trim()} onClick={() => void run('Checking…', async () => { await link.use('linked', await checked()); location.reload() })}>Use this code</button></details>
       </> : !found ? <>
-        <p className="small muted" style={{ marginBottom: 10 }}>Use the website’s database here too, so your laptop and phone always agree. Compare first; nothing changes until you confirm. Close LifeOS on your other devices while you do this.</p>
+        <p>Use the website’s database here too, so your laptop and phone always agree. Compare first; nothing changes until you confirm. Close LifeOS on your other devices while you do this.</p>
         {codeField}
-        <button type="button" className="btn" style={{ marginTop: 10 }} disabled={!!busy || !code.trim()} onClick={() => void compare()}>{busy || 'Compare with the website'}</button>
+        <button type="button" className="btn" disabled={!!busy || !code.trim()} onClick={() => void compare()}>{busy || 'Compare with the website'}</button>
       </> : <>
-        <dl className="kv" style={{ marginBottom: 10 }}><dt>In this artifact</dt><dd>{found.here} records</dd><dt>On the website</dt><dd>{found.there} records</dd><dt>Only here</dt><dd>{found.add} to copy</dd><dt>Different</dt><dd>{found.differ.length ? `${found.differ.length} to decide` : 'none'}</dd></dl>
-        {found.damaged > 0 && <p className="note warn small" style={{ marginBottom: 10 }}>{found.damaged} damaged record{found.damaged === 1 ? '' : 's'} here cannot be copied. {found.damaged === 1 ? 'It stays' : 'They stay'} in Claude’s storage and in your backup.</p>}
-        {found.plan.errors.length > 0 && <ul className="note warn small" style={{ marginBottom: 10 }}>{found.plan.errors.slice(0, 6).map(e => <li key={e}>{e}</li>)}</ul>}
-        {found.differ.length > 0 && <section aria-label="Records that differ" className="differ">
-          <div className="row"><span className="small strong">Which version is right?</span><span className="spacer" />
+        <dl className="kv"><dt>In this artifact</dt><dd>{found.here} records</dd><dt>On the website</dt><dd>{found.there} records</dd><dt>Only here</dt><dd>{found.add} to copy</dd><dt>Different</dt><dd>{found.differ.length ? `${found.differ.length} to decide` : 'none'}</dd></dl>
+        {found.damaged > 0 && <p className="note warn">{found.damaged} damaged record{found.damaged === 1 ? '' : 's'} here cannot be copied. {found.damaged === 1 ? 'It stays' : 'They stay'} in Claude’s storage and in your backup.</p>}
+        {found.plan.errors.length > 0 && <ul className="note warn">{found.plan.errors.slice(0, 6).map(e => <li key={e}>{e}</li>)}</ul>}
+        {found.differ.length > 0 && <div role="group" aria-label="Records that differ" className="differ">
+          <div className="row"><b>Which version is right?</b>
             <button type="button" className="btn btn-sm" onClick={() => all('here')}>All from here</button><button type="button" className="btn btn-sm" onClick={() => all('there')}>All from the website</button></div>
           <ul className="rows">{found.differ.map(d => <li key={id(d)}>
-            <span style={{ minWidth: 0 }}><strong className="small">{d.title}</strong>{d.fields.slice(0, 4).map(k => <span key={k} className="small muted" style={{ display: 'block' }}>{k.replaceAll('_', ' ')}: {show(d.here[k])} here, {show(d.there[k])} on the website</span>)}{d.fields.length > 4 && <span className="small muted">and {d.fields.length - 4} more fields</span>}</span>
+            <span><b>{d.title}</b>{d.fields.slice(0, 4).map(k => <span key={k} className="hint">{k.replaceAll('_', ' ')}: {show(d.here[k])} here, {show(d.there[k])} on the website</span>)}{d.fields.length > 4 && <span className="hint">and {d.fields.length - 4} more fields</span>}</span>
             <Segmented label={`Version of ${d.title} to keep`} value={pick[id(d)] ?? ('' as Side)} onChange={v => setPick(p => ({ ...p, [id(d)]: v }))} options={[['here', 'Here'], ['there', 'Website']]} />
-          </li>)}</ul></section>}
+          </li>)}</ul></div>}
         <button type="button" className="btn btn-primary" disabled={!!busy || open > 0} onClick={() => void move()}>{busy || (open ? `${open} left to decide` : found.add ? `Copy ${found.add} and connect` : 'Connect')}</button>
-        <p className="small muted" style={{ marginTop: 8 }}>Records that exist only on the website will show here too, also ones you deleted here before. The copy in Claude’s storage stays as it is, as a backup.</p>
+        <p className="hint">Records that exist only on the website will show here too, also ones you deleted here before. The copy in Claude’s storage stays as it is, as a backup.</p>
       </>}
     </Card>
   )
@@ -98,9 +98,9 @@ export function AppCode() {
     setState('ready')
   }
   return (
-    <Card title="LifeOS in Claude">
-      <p className="small muted" style={{ marginBottom: 10 }}>The LifeOS artifact needs a code once before it may change these records. Create it here and enter it there, under Settings. Never give it to a chat. A new code stops the old one.</p>
-      {error && <p className="form-error" role="alert" style={{ marginBottom: 10 }}>{error}</p>}
+    <Card title="LifeOS in Claude needs a code once.">
+      <p>The LifeOS artifact needs a code once before it may change these records. Create it here and enter it there, under Settings. Never give it to a chat. A new code stops the old one.</p>
+      {error && <p className="form-error" role="alert">{error}</p>}
       {code ? <Field label="Code for the artifact" hint="Shown only now."><input className="input" readOnly value={code} onFocus={e => e.target.select()} /></Field>
         : <button type="button" className="btn" disabled={state === 'busy'} onClick={() => void create()}>{state === 'busy' ? 'Creating…' : 'Create a code'}</button>}
     </Card>
