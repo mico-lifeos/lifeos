@@ -7,6 +7,7 @@ import './styles/life.css'
 import './styles/pages.css'
 import App from './app/App'
 import { AuthGate } from './app/Auth'
+import { Threshold } from './app/backdrop'
 import { applyLook, storedLook } from './app/prefs'
 import { connectHost } from './claude/runtime'
 import { claudeStore } from './data/claudeStore'
@@ -28,13 +29,12 @@ const SAMPLE = 'lifeos.sample'
 const startSample = () => { session.set(SAMPLE, '1'); location.reload() }
 
 function Message({ title, children, retry }: { title: string; children: ReactNode; retry?: boolean }) {
-  return <main className="auth"><div className="card auth-card" role="alert"><div className="brand"><span className="brand-mark" aria-hidden="true" /><span>LifeOS</span></div>
-    <h1 className="small" style={{ textAlign: 'center', fontWeight: 600 }}>{title}</h1><p className="small muted">{children}</p>
-    {retry && <button className="btn btn-primary" onClick={() => location.reload()}>Reload</button>}<button className="btn btn-ghost" onClick={startSample}>Look around with sample data</button></div></main>
+  return <><Threshold /><main className="auth"><div className="door" role="alert"><h1 className="mid">{title}.</h1><p className="lead">{children}</p>
+    {retry && <button className="slab" onClick={() => location.reload()}>Reload</button>}<button className={retry ? 'text' : 'slab'} onClick={startSample}>Look around with sample data</button></div></main></>
 }
 
 async function boot() {
-  show(<div className="auth"><Loading label="Opening LifeOS" /></div>)
+  show(<><Threshold /><div className="auth"><Loading label="Opening LifeOS" /></div></>)
   const slow = setTimeout(() => show(<Message title="Still waiting for Claude" retry>Claude has not opened LifeOS’s storage yet. It keeps trying; check your connection if this stays.</Message>), 12_000)
   let store: ReturnType<typeof claudeStore> | null = null, moved = false
   const onMoved = (to: 'linked' | 'local') => {

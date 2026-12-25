@@ -20,7 +20,7 @@ import { useOutside, whenOf } from '../features/Outside'
 import { Pipeline } from '../features/Pipeline'
 import { StudyPanel, classTime } from '../features/SubjectPanel'
 import { Row } from '../features/TaskRow'
-import { ErrorState, Loading } from '../ui/ui'
+import { Loading } from '../ui/ui'
 
 const hundred = (s: SubjectView) => shares(s.cats, s.marks, s.raw.grading_method)
 
@@ -38,11 +38,11 @@ function verdict(s: SubjectView, target: number | null): ReactNode {
 }
 
 export default function Study({ id }: { id?: string }) {
-  const { v, ready, error, refetch } = useWorld(), { query } = useRoute(), actions = useTaskActions()
+  const { v, ready } = useWorld(), { query } = useRoute(), actions = useTaskActions()
   // The slider answers at once; the record is written when the hand has rested, or when the page is left.
   const [draft, setDraft] = useState<{ id: string; n: number } | null>(null), late = useRef<{ timer: number; save: () => void } | null>(null)
   useEffect(() => () => { if (late.current) { clearTimeout(late.current.timer); late.current.save() } }, [])
-  if (!ready) return <div className="page">{error ? <ErrorState error={error} onRetry={refetch} /> : <Loading label="Loading study" />}</div>
+  if (!ready) return <div className="page"><Loading label="Loading study" /></div>
 
   const terms = [...v.db.terms].sort((a, b) => (b.start_date ?? '').localeCompare(a.start_date ?? '')), own = id && id !== 'all' ? v.subject(id) : null
   const term = terms.find(t => t.id === (query.get('term') ?? own?.raw.term_id)) ?? terms.find(t => t.is_current) ?? terms[0]
@@ -108,7 +108,7 @@ function Classroom({ s, v }: { s: SubjectView; v: View }) {
   const { works, stand } = useOutside(), mine = works.filter(w => w.subject === s.id), when = (w: Shown) => w.due_at ?? w.due_date ?? '9', open = mine.filter(w => !isDone(w.status)).sort((a, b) => when(a).localeCompare(when(b))), done = mine.filter(w => isDone(w.status))
   if (!mine.length) return null
   const lines = (list: Shown[]) => <ul className="lines">{list.map(w => <li key={w.id}><button type="button" className="line-main" onClick={() => openExternal({ key: `w:${w.id}`, sourceId: w.external_id, kind: 'deadline', title: w.title, source: 'external' })}><b>{w.title}</b></button><span>{STATUS[w.status]}</span><p>{[whenOf(w, v.tz), stand.has(w.id) && 'in your tasks'].filter(Boolean).join(', ')}</p></li>)}</ul>
-  return <section aria-labelledby="st-c"><Head id="st-c">In Google Classroom</Head>{open.length > 0 ? lines(open) : <p className="hint">Nothing is left to hand in.</p>}{done.length > 0 && <details><summary>{words(done.length)} handed in</summary>{lines(done)}</details>}</section>
+  return <section aria-labelledby="st-g"><Head id="st-g">In Google Classroom</Head>{open.length > 0 ? lines(open) : <p className="hint">Nothing is left to hand in.</p>}{done.length > 0 && <details><summary>{words(done.length)} handed in</summary>{lines(done)}</details>}</section>
 }
 
 /** Topics that are due come first, with the two answers that move them on. */

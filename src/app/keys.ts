@@ -15,7 +15,10 @@ export function useKeys(o: { page: string; write: (start?: string) => void }) {
   const world = useWorld(), actions = useTaskActions(), focus = useFocus(), live = useRef({ ...o, world, actions, focus })
   live.current = { ...o, world, actions, focus }
   useEffect(() => {
+    // A second press in the same place within a blink was meant for what stood there before. A key in between means it was not.
+    let was = { t: -1e9, x: 0, y: 0 }
     const key = (e: KeyboardEvent) => {
+      was.t = -1e9
       const { write, page, world: { v }, actions, focus } = live.current, el = e.target as HTMLElement, field = !!el.closest(FIELD), ctrl = e.metaKey || e.ctrlKey, k = e.key.toLowerCase()
       if (ctrl && k === 'k') { e.preventDefault(); if (!document.querySelector('dialog[open]')) write(); return }
       if (ctrl && k === 'z' && !e.shiftKey && !field) { if (undoLast()) e.preventDefault(); return }
@@ -39,14 +42,14 @@ export function useKeys(o: { page: string; write: (start?: string) => void }) {
       else if (k === 's' && !t.done) void focus.begin(t.raw)
       else if (k === 'e') openTask(t.id)
     }
-    // A second press in the same place within a blink was meant for what stood there before.
-    let was = { t: -1e9, x: 0, y: 0 }
     const press = (e: MouseEvent) => {
-      if (!e.detail || (e.target as Element).closest('input, select, textarea, label, .stepper, .segmented, [data-again]')) return
+      if (!e.detail) return
+      if ((e.target as Element).closest('input, select, textarea, label, .stepper, .segmented, [data-again]')) { was.t = -1e9; return }
       if (e.timeStamp - was.t < 400 && Math.hypot(e.clientX - was.x, e.clientY - was.y) < 24) { e.preventDefault(); e.stopPropagation(); return }
       was = { t: e.timeStamp, x: e.clientX, y: e.clientY }
     }
-    addEventListener('keydown', key); addEventListener('click', press, true)
-    return () => { removeEventListener('keydown', key); removeEventListener('click', press, true) }
+    const over = (e: PointerEvent) => document.documentElement.toggleAttribute('data-touch', e.pointerType === 'touch') // a laptop can have both a mouse and a touch screen
+    addEventListener('keydown', key); addEventListener('click', press, true); addEventListener('pointerover', over, true)
+    return () => { removeEventListener('keydown', key); removeEventListener('click', press, true); removeEventListener('pointerover', over, true) }
   }, [])
 }

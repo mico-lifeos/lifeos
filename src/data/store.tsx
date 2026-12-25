@@ -91,7 +91,11 @@ export function useWrite() {
   return useMemo(() => {
     const get = <T extends TableName>(t: T) => qc.getQueryData<Row<T>[]>(qk(t)) ?? []
     // Cancel any in-flight read of the table first: a response fetched before this write would overwrite it.
-    const set = <T extends TableName>(t: T, rows: Row<T>[]) => { void qc.cancelQueries({ queryKey: qk(t) }); qc.setQueryData(qk(t), rows) }
+    // A table that was never read is read now instead: one new row must not pass for the whole table.
+    const set = <T extends TableName>(t: T, rows: Row<T>[]) => {
+      if (!qc.getQueryData(qk(t))) return void qc.invalidateQueries({ queryKey: qk(t) })
+      void qc.cancelQueries({ queryKey: qk(t) }); qc.setQueryData(qk(t), rows)
+    }
     const keyOf = <T extends TableName>(t: T, r: Row<T>) => (r as unknown as Record<string, unknown>)[KEY[t]] as string
 
     async function run<R>(table: TableName, op: () => Promise<R>, rollback: () => void, retry?: () => Promise<unknown>, quiet = false): Promise<R | null> {

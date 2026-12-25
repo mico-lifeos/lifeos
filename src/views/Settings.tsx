@@ -5,7 +5,7 @@ import { goTo } from '../app/motion'
 import { setQuery, useRoute } from '../app/router'
 import { useSignOut } from '../app/Auth'
 import { useBackend, useSaveSettings, useSettings, useTables, useWrite } from '../data/store'
-import { ASSESSMENT_COLUMNS, EVENT_COLUMNS, TASK_COLUMNS, applyImport, backupMessage, exportAll, orphans, planImport, toCSV, toICS, type ImportPlan } from '../data/portability'
+import { ASSESSMENT_COLUMNS, EVENT_COLUMNS, TASK_COLUMNS, applyImport, exportAll, orphans, planImport, toCSV, toICS, type ImportPlan } from '../data/portability'
 import type { Damaged } from '../data/backend'
 import { clock, glue, long, today } from '../domain/dates'
 import { COLORS, PRIORITY_LABEL, TABLE_ORDER, type Category, type Color, type Priority, type TableName, type UserSettings } from '../domain/types'
@@ -13,6 +13,7 @@ import { many, words } from '../domain/words'
 import { Changes } from '../features/Changes'
 import { AppCode, LinkSettings } from '../features/LinkSettings'
 import { LookSettings } from '../features/LookSettings'
+import { saveBackup } from '../features/backup'
 import { BriefingSettings, Sources } from '../features/Connections'
 import { ClaudeSettings, DeviceSettings } from '../features/SurfaceSettings'
 import { swatch } from '../features/TaskRow'
@@ -122,10 +123,7 @@ function Data() {
   const d0 = today(tz), csv = (what: string, rows: unknown[], columns: string[]) => void platform().save(`lifeos-${what}-${d0}.csv`, toCSV(rows as never, columns as never), 'text/csv')
 
   async function exportJson() {
-    setBusy(true)
-    try { const all = await exportAll(backend); if (await platform().save(`lifeos-export-${d0}.json`, JSON.stringify(all, null, 2), 'application/json')) toast({ message: backupMessage(all), tone: all.damaged ? 'error' : 'info', duration: all.damaged ? 0 : undefined }) }
-    catch (e) { toast({ tone: 'error', message: `Export failed: ${e instanceof Error ? e.message : e}` }) }
-    finally { setBusy(false) }
+    setBusy(true); await saveBackup(backend, d0); setBusy(false)
   }
   async function pick(file: File | undefined) {
     if (!file) return
@@ -149,7 +147,7 @@ function Data() {
         return toast({ tone: 'error', message: 'Nothing was replaced: the safety backup was not saved.' })
       }
       const n = await applyImport(backend, plan, mode, existing, newer === 'file' ? plan.differ : [])
-      toast({ message: `Imported ${n} records.` })
+      toast({ message: `Imported ${many(n, 'record')}.` })
       setPlan(null)
     } catch (e) {
       const why = e instanceof Error ? e.message : String(e)
@@ -171,7 +169,7 @@ function Data() {
       <Dialog open={!!plan} onClose={() => setPlan(null)} title="Review import" wide footer={<>
         <button className="btn" onClick={() => setPlan(null)}>Cancel</button>
         <button className={`btn ${mode === 'replace' ? 'btn-danger' : 'btn-primary'}`} disabled={busy || !plan || (!valid && mode === 'merge')} onClick={apply}>
-          {busy ? 'Importing…' : mode === 'replace' ? `Replace with ${valid} records` : `Import ${valid} records`}</button>
+          {busy ? 'Importing…' : mode === 'replace' ? `Replace with ${many(valid, 'record')}` : `Import ${many(valid, 'record')}`}</button>
       </>}>
         {plan && <>
           {plan.summary.length > 0 && <div className="table-wrap"><table className="data">

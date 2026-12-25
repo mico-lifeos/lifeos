@@ -9,7 +9,7 @@ const browser = await chromium.launch()
 const results = {}
 for (const arg of process.argv.slice(2)) {
   const [label, url] = arg.split('=')
-  const m = { fcp: [], lcpAuth: [], signInToToday: [], clsToday: [], heapMB: [], themeSwitch: [], longTasks: [] }
+  const m = { fcp: [], lcpAuth: [], signInToToday: [], clsToday: [], heapMB: [], longTasks: [] }
   for (let i = 0; i < RUNS; i++) {
     const ctx = await browser.newContext({ viewport: { width: 1366, height: 860 } })
     const page = await ctx.newPage()
@@ -38,15 +38,16 @@ for (const arg of process.argv.slice(2)) {
     m.longTasks.push(await page.evaluate(() => window.__long))
     const perf = await cdp.send('Performance.getMetrics')
     m.heapMB.push(perf.metrics.find(x => x.name === 'JSHeapUsedSize').value / 1048576)
-    // theme switch cost: apply + next two frames (only where the theme registry exists)
-    m.themeSwitch.push(await page.evaluate(async () => {
-      const root = document.documentElement
-      if (!root.dataset.palette) return 0
-      const t = performance.now()
-      root.style.setProperty('--ink', '#111111'); root.style.setProperty('--bg', '#eeeeee'); root.style.setProperty('--road', '#222222')
-      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
-      return performance.now() - t
-    }))
+    // From one page to the next, until its headline stands there. The first visit loads the page's code.
+    for (const [name, hash] of [['tasks', '/tasks'], ['calendar', '/calendar?view=week'], ['study', '/study'], ['review', '/review'], ['today', '/today']]) for (const turn of ['First', 'Again']) {
+      const old = await page.evaluate(() => location.hash)
+      ;(m[name + turn] ??= []).push(await page.evaluate(async h => {
+        const t = performance.now(), before = document.querySelector('#main > *'); location.hash = h
+        await new Promise(ok => { const look = () => document.querySelector('#main > *') !== before && document.querySelector('#main h1') ? requestAnimationFrame(() => setTimeout(ok)) : requestAnimationFrame(look); look() })
+        return performance.now() - t
+      }, hash))
+      await page.waitForTimeout(400); await page.evaluate(h => { location.hash = h }, old); await page.waitForTimeout(400)
+    }
     await ctx.close()
   }
   results[label] = Object.fromEntries(Object.entries(m).map(([k, v]) => [k, Number(median(v).toFixed(k === 'clsToday' ? 4 : 1))]))

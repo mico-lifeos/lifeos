@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useBackend, useSettings, useWrite } from '../data/store'
 import { STAGE_LABEL, toStage, type Stage } from '../domain/academics'
 import type { CalItem } from '../domain/calendar'
-import { clock, localDate, localMinutes, localTime, relativeDay, today, hhmm, zoned } from '../domain/dates'
+import { clock, localDate, localMinutes, localTime, minutesLabel, relativeDay, today, hhmm, zoned } from '../domain/dates'
 import { loggedOn } from '../domain/habits'
 import { stableId } from '../domain/ids'
 import type { Move } from '../domain/level'
@@ -118,7 +118,7 @@ export function useTaskActions() {
       moveMany: (ts: Task[], d: ISODate) => change(ts.map(t => [t, { focus_date: d, scheduled_start: null, scheduled_end: null }]), `${plural(ts.length)} set for ${dayName(d)}. Deadlines stay as they are.`),
       /** A time on a day, or none. */
       place: (t: Task, d: ISODate, m: number | null, most = Infinity) => (arrive([t.id]), change)([[t, m === null ? { focus_date: d, scheduled_start: null, scheduled_end: null } : { focus_date: d, ...at(d, m, Math.min(lengthOf(t), most)) }]],
-        m === null ? `${quoted(t.title)} has no time now` : `${quoted(t.title)} is set for ${dayName(d)}, ${clock(m)}`),
+        m === null ? `${quoted(t.title)} has no time now` : `${quoted(t.title)} is set for ${dayName(d)}, ${clock(m)}${most < lengthOf(t) ? `, for ${minutesLabel(most)} of ${minutesLabel(lengthOf(t))}` : ''}`),
       /** An appointment taken to another time; it keeps its length. */
       async moveEvent(i: CalItem, d: ISODate, m: number) {
         const was = { start_at: i.start!, end_at: i.end! }, to = at(d, m, (+new Date(i.end!) - +new Date(i.start!)) / 60_000), next = { start_at: to.scheduled_start, end_at: to.scheduled_end }

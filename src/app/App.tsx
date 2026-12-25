@@ -11,12 +11,13 @@ import { WorldProvider, useWorld } from './world'
 import { useBackend, useOnline } from '../data/store'
 import { useDrag } from '../features/Day'
 import { EditorHost, openEvent, openTask, usePanel } from '../features/editors'
+import { saveBackup } from '../features/backup'
 import type { PaletteEntry } from '../features/Capture'
 import { FocusBar, useFocus } from '../features/Focus'
 import { TaskSheet } from '../features/TaskSheet'
 import { session, usePlatform } from '../platform'
 import { Toaster } from '../ui/toast'
-import { Boundary, ErrorState, Loading } from '../ui/ui'
+import { Boundary, Broken, ErrorState, Loading } from '../ui/ui'
 import Today from '../views/Today'
 
 // Other pages load on demand to keep the first load small, and are fetched once the first page is idle: they then open at once,
@@ -54,10 +55,17 @@ const Opening = () => (
     <ol className="steps-real"><li className="done">LifeOS is loaded</li><li className="busy">Reading your records</li><li>Working out what fits today</li></ol></div>
 )
 
-export default function App() { return <WorldProvider><Shell /></WorldProvider> }
+/** The last resort, when not even the frame can be drawn. The backup is read straight from where the records are kept. */
+function Rescue({ error }: { error: Error }) {
+  const backend = useBackend()
+  return <main className="auth"><div className="door" role="alert"><h1 className="mid">LifeOS could not be shown.</h1><p className="lead">Your records have not been changed. Reload the page. If this stays, save a backup.</p><p className="hint">{error.message}</p>
+    <button type="button" className="slab" onClick={() => location.reload()}>Reload LifeOS</button><button type="button" className="text" onClick={() => void saveBackup(backend, new Date().toISOString().slice(0, 10))}>Save a full backup</button></div><Toaster /></main>
+}
+
+export default function App() { return <Boundary fallback={e => <Rescue error={e} />}><WorldProvider><Shell /></WorldProvider></Boundary> }
 
 function Shell() {
-  const route = useRoute(), { v, ready, error, refetch } = useWorld(), signOut = useSignOut(), online = useOnline()
+  const route = useRoute(), { v, ready, error, fault, refetch } = useWorld(), signOut = useSignOut(), online = useOnline()
   const { accounts, kind } = useBackend(), { ask } = usePlatform(), focus = useFocus(), sheet = usePanel()
   const main = useRef<HTMLElement>(null), first = useRef(true)
   const [find, setFind] = useState<{ start?: string } | null>(null)
@@ -78,7 +86,7 @@ function Shell() {
   ], [extra, v.projects, focus, accounts, signOut])
   const write = useCallback((start?: string) => setFind(f => f ?? { start }), [])
   useReminders(); useDrag(); useKeys({ page, write })
-  useEffect(() => { const t = setTimeout(() => { Object.values(FILES).forEach(load => void load().catch(() => {})); document.fonts.forEach(f => void f.load().catch(() => {})) }, 4000); return () => clearTimeout(t) }, [])
+  useEffect(() => { if (!online) return; const t = setTimeout(() => { Object.values(FILES).forEach(load => void load().catch(() => {})); document.fonts.forEach(f => void f.load().catch(() => {})) }, 4000); return () => clearTimeout(t) }, [online])
   useEffect(() => { // also from the tray icon and the global shortcut of the desktop app
     const add = (e: Event) => { if (!document.querySelector('dialog[open]')) write((e as CustomEvent<string | null>).detail ?? undefined) }
     const roll = () => document.documentElement.toggleAttribute('data-scrolled', scrollY > 4)
@@ -101,8 +109,9 @@ function Shell() {
     today: <Today />, tasks: <Tasks />, calendar: <Calendar />, study: <Study id={route.params.id} />, review: <Review />, focus: <Focus />, settings: <Settings />, money: <Money />, notes: <Notes id={route.params.id} />,
     claude: <Claude />,
   }
-  const view = to ? null : error ? <div className="page"><h1 className="mid">Your records could not be read.</h1><ErrorState error={error} onRetry={refetch} /></div>
-    : !ready && page !== 'settings' ? <Opening />
+  const own = page === 'settings' || page === 'money' || page === 'notes' // these read their records themselves
+  const view = to ? null : fault && !own ? <Broken error={fault} onRetry={refetch} /> : error ? <ErrorState error={error} onRetry={refetch} />
+    : !ready && !fault && page !== 'settings' ? <Opening />
     : views[page] ?? <div className="page"><h1 className="mid">There is no such page.</h1><div className="do" style={{ marginTop: 28 }}><a className="slab" href={href('/today')}>Go to Today</a></div></div>
 
   return <>

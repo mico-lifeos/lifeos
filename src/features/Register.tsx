@@ -9,6 +9,7 @@ import { projectProgress } from '../domain/insights'
 import { compareTasks, dueDay, isOpen } from '../domain/tasks'
 import type { ISODate, Task } from '../domain/types'
 import { many, pc } from '../domain/words'
+import { PHONE, useMedia } from '../ui/useMedia'
 import { openTask } from './editors'
 import { swatch } from './TaskRow'
 
@@ -16,7 +17,7 @@ const SPAN = 21, STUCK = 'No next step'
 interface Line { key: string; name: string; to: string; color?: string; state: string; marks: { day: ISODate; title: string; id?: string; end?: boolean }[]; next?: Task; idle: string }
 
 export function Register() {
-  const { v: { db, now, tz, D0: d0 } } = useWorld()
+  const { v: { db, now, tz, D0: d0 } } = useWorld(), phone = useMedia(PHONE)
   const groups = useMemo(() => {
     const end = addDays(d0, SPAN - 1), open = db.tasks.filter(t => isOpen(t) && !t.parent_id), first = compareTasks(now, tz)
     const marks = (list: Task[]) => list.flatMap(t => { const day = dueDay(t, tz); return day && day <= end ? [{ day: day < d0 ? d0 : day, title: `${t.title}, due ${dayIn(day, d0)}`, id: t.id }] : [] })
@@ -63,10 +64,11 @@ export function Register() {
                   {days.map(d => <i key={d} className={rest(d)} aria-hidden="true" />)}
                   {[...new Set(l.marks.map(m => m.day))].flatMap(day => {
                     const all = l.marks.filter(m => m.day === day), at = (n: number) => ({ '--at': diffDays(d0, day), '--nth': n }) as CSSProperties
-                    // Two fit above each other at a size a finger can hit; the rest are counted and one press away.
-                    return [...all.slice(0, all.length > 2 ? 1 : 2).map((m, n) => m.id ? <button key={day + n} type="button" className="mark" style={at(n)} title={m.title} aria-label={m.title} onClick={() => openTask(m.id!)} />
-                      : <span key={day + n} role="img" className={`mark ${m.end ? 'end' : 'stone'}`} style={at(n)} title={m.title} aria-label={m.title} />),
-                    ...(all.length > 2 ? [<a key={`${day}+`} className="mark and num" style={at(1)} href={href(l.to)} title={all.slice(1).map(m => m.title).join('\n')}>+{all.length - 1}<span className="vh"> more {relativeDay(day, d0) === 'Today' ? 'today' : `on ${dayIn(day, d0)}`} in {l.name}</span></a>] : [])]
+                    const more = { className: 'mark and num', style: at(1), title: all.slice(1).map(m => m.title).join('\n'), children: <>+{all.length - 1}<span className="vh"> more {relativeDay(day, d0) === 'Today' ? 'today' : `on ${dayIn(day, d0)}`} in {l.name}</span></> }
+                    // Two fit above each other at a size a mouse can hit; the rest are counted and one press away. On a phone days are too narrow for buttons: the row's own links open the work.
+                    return [...all.slice(0, all.length > 2 ? 1 : 2).map((m, n) => m.id && !phone ? <button key={day + n} type="button" className="mark" style={at(n)} title={m.title} aria-label={m.title} onClick={() => openTask(m.id!)} />
+                      : <span key={day + n} role="img" className={`mark ${m.end ? 'end' : m.id ? '' : 'stone'}`} style={at(n)} title={m.title} aria-label={m.title} />),
+                    ...(all.length > 2 ? [phone ? <span key={`${day}+`} {...more} /> : <a key={`${day}+`} href={href(l.to)} {...more} />] : [])]
                   })}
                 </span>
                 <span className="reg-next">{l.next ? <><button type="button" className="linkish" onClick={() => openTask(l.next!.id)}>{l.next.title}</button>{dueDay(l.next, tz) && <span>due {dayIn(dueDay(l.next, tz)!, d0)}</span>}</> : <span className={l.idle === STUCK ? 'late' : undefined}>{l.idle}</span>}</span>

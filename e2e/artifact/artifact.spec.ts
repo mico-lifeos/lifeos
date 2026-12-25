@@ -1,7 +1,7 @@
 // The artifact build in a cross-origin frame with the stand-in runtime. What the real runtime does is checked by tests/contract/selftest.ts.
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test as base, type Frame, type Page } from '@playwright/test'
-import { add, panel } from '../fixtures'
+import { add, line, panel } from '../fixtures'
 import { fakeRuntime, type FakeOptions } from './runtime'
 
 const test = base.extend<{ problems: string[] }>({
@@ -20,7 +20,7 @@ const reopen = async (page: Page) => { await page.reload(); const f = await inne
 
 test('first run: no sign-in, a short setup, and nothing written until the user acts', async ({ page }) => {
   const f = await open(page)
-  await expect(f.getByRole('heading', { name: 'Set up LifeOS' })).toBeVisible()
+  await expect(f.getByRole('region', { name: 'Start here' })).toBeVisible()
   await expect(f.getByLabel('Password')).toHaveCount(0)
   expect(await db(f)).toEqual({})
 })
@@ -31,7 +31,7 @@ test('records persist across reopening, in the artifact database only', async ({
   await expect(toasts(f)).toContainText('Task added')
   await expect.poll(async () => Object.keys(await db(f)).filter(k => k.startsWith('tasks/')).length).toBe(1)
   f = await reopen(page)
-  await expect(f.getByRole('region', { name: 'Deadlines' })).toContainText('Lab report')
+  await expect(f.locator('.below')).toContainText('Lab report')
   const row = Object.values(await db(f)).find(r => r.title === 'Lab report')!
   expect(row).toMatchObject({ due_date: '2026-12-24', estimate_min: 120, user_id: 'owner' })
 })
@@ -41,8 +41,8 @@ test('a change on another device appears by itself, and a stale edit is not sile
   const base = { kind: 'task', notes: null, status: 'todo', priority: 0, category_id: null, project_id: null, subject_id: null, topic_id: null, parent_id: null, due_date: '2026-12-23', due_at: null, scheduled_start: null, scheduled_end: null, estimate_min: null, focus_date: null, recurrence: null, series_id: null, links: [], sort_order: 0, completed_at: null, user_id: 'owner', created_at: '2026-12-23T01:00:00.000Z', updated_at: '2026-12-23T01:00:00.000Z' }
   const id = '10000000-0000-4000-8000-000000000001'
   await f.evaluate(([i, b]) => (window as any).__fake.remote(`tasks/${i}`, { ...(b as object), id: i, title: 'From the laptop' }), [id, base] as const)
-  await expect(f.locator('li.task', { hasText: 'From the laptop' }).first()).toBeVisible()
-  await f.locator('li.task .task-main', { hasText: 'From the laptop' }).first().click()
+  await f.evaluate(() => { location.hash = '#/tasks' })
+  await line(f, 'From the laptop').locator('[data-main]').click()
   await panel(f).getByRole('button', { name: 'All fields' }).click()
   const dlg = f.getByRole('dialog', { name: 'Edit task' })
   await dlg.getByLabel('Title').fill('Edited here')
@@ -56,8 +56,8 @@ test('storage refusing a write is reported and rolled back', async ({ page }) =>
   await f.evaluate(() => { (window as any).__fake.fail = 'quota_exceeded' })
   await add(f, 'Will not fit today')
   await expect(toasts(f)).toContainText('Claude storage for LifeOS is full')
-  await expect(f.locator('li.task', { hasText: 'Will not fit' })).toHaveCount(0)
-  await expect(f.getByRole('combobox', { name: 'Add or find' }).or(f.getByLabel('What is on your mind?'))).toHaveValue('Will not fit today')
+  await expect(line(f, 'Will not fit')).toHaveCount(0)
+  await expect(f.getByRole('combobox', { name: 'Add or find anything' })).toHaveValue('Will not fit today')
 })
 
 test('only the owner sees data; a view without storage says so', async ({ page }) => {
@@ -72,16 +72,18 @@ test('only the owner sees data; a view without storage says so', async ({ page }
 
 test('opens at once even when optional features never answer', async ({ page }) => {
   const f = await open(page, { silent: ['sample', 'mcp', 'downloads', 'desktop'] })
-  await expect(f.getByRole('heading', { name: 'Set up LifeOS' })).toBeVisible({ timeout: 4000 })
+  await expect(f.getByRole('region', { name: 'Start here' })).toBeVisible({ timeout: 4000 })
 })
 
 test('works without Claude, connectors, downloads or desktop features', async ({ page }) => {
   const f = await open(page, { without: ['sample', 'mcp', 'downloads', 'desktop'] })
-  await expect(f.getByRole('heading', { name: 'Set up LifeOS' })).toBeVisible()
+  await expect(f.getByRole('region', { name: 'Start here' })).toBeVisible()
+  await f.getByRole('button', { name: 'Today options' }).click()
+  await expect(f.getByRole('link', { name: 'Money' })).toBeVisible()
   await expect(f.getByRole('link', { name: 'Ask Claude' })).toHaveCount(0)
   await f.evaluate(() => { location.hash = '#/settings' })
   await expect(f.getByRole('heading', { name: 'Google Calendar' })).toHaveCount(0)
-  await f.getByRole('button', { name: 'Full backup (JSON)' }).click()
+  await f.getByRole('button', { name: 'Save a full backup' }).click()
   await expect(toasts(f)).toContainText('cannot save files')
 })
 
@@ -100,7 +102,7 @@ test('Claude suggests, the user approves, the change is logged and can be undone
   expect(Object.values(await db(f)).some(r => r.title === 'Ink the plates')).toBe(false) // nothing before approval
   await f.getByRole('button', { name: 'Do it' }).click()
   await expect.poll(async () => Object.values(await db(f)).some(r => r.title === 'Ink the plates')).toBe(true)
-  await f.getByRole('button', { name: /^Undo: Ink the plates/ }).click()
+  await f.getByRole('button', { name: /^Undo ?: Ink the plates/ }).click()
   await expect.poll(async () => Object.entries(await db(f)).some(([k, r]) => k.startsWith('tasks/') && r.title === 'Ink the plates')).toBe(false)
   const prompt = await f.evaluate(() => (window as any).__fake.prompts[0] as string)
   expect(prompt).toContain('Draw plates')
@@ -123,8 +125,8 @@ test('text inside a record cannot make LifeOS act; only allowed, clean actions s
   await g.locator('#main h1').waitFor()
   await g.evaluate(() => { location.hash = '#/claude' })
   await g.getByRole('button', { name: 'What am I likely to miss?' }).click()
-  await expect(g.locator('.suggestion.is-done')).toHaveCount(1) // the allowed, additive one
-  await expect(g.locator('.suggestion.is-open')).toHaveCount(2) // completing always asks; a duplicate title asks too
+  await expect(g.locator('.offers .is-done')).toHaveCount(1) // the allowed, additive one
+  await expect(g.locator('.offers .is-open')).toHaveCount(2) // completing always asks; a duplicate title asks too
   expect((await db(g))[`tasks/${id}`].status).toBe('todo')
 })
 
@@ -140,10 +142,10 @@ test('Stop means stop: nothing is saved without asking after it', async ({ page 
   await f.getByRole('button', { name: 'What am I likely to miss?' }).click()
   await expect(f.getByText('Working on it')).toBeVisible()
   await f.getByRole('button', { name: 'Stop' }).click()
-  await expect(f.locator('.suggestion.is-open', { hasText: 'Staged before Stop' })).toBeVisible()
+  await expect(f.locator('.offers .is-open', { hasText: 'Staged before Stop' })).toBeVisible()
   await f.getByLabel('Ask Claude').fill('again') // an answer that comes through whole is saved, as allowed
   await page.keyboard.press('Enter')
-  await expect(f.locator('.suggestion.is-done', { hasText: 'Whole answer' })).toBeVisible()
+  await expect(f.locator('.offers .is-done', { hasText: 'Whole answer' })).toBeVisible()
   expect(Object.entries(await db(f)).filter(([k]) => k.startsWith('tasks/')).map(([, r]) => r.title)).toEqual(['Whole answer'])
 })
 
@@ -158,7 +160,7 @@ test('a suggestion is checked against the records as they are when it is approve
   await expect.poll(async () => (await db(g))[`tasks/${id}`].status).toBe('completed')
   await p2.waitForTimeout(200)
   await g.getByRole('button', { name: 'Do it' }).click()
-  await expect(g.locator('.suggestion')).toContainText('is already finished')
+  await expect(g.locator('.offers li')).toContainText('is already finished')
   expect((await db(g))[`tasks/${id}`].priority).not.toBe(4)
 })
 
@@ -168,15 +170,15 @@ test('undoing a change that was worked on since asks first', async ({ page }) =>
   await f.evaluate(() => { location.hash = '#/claude' })
   await f.getByRole('button', { name: 'What am I likely to miss?' }).click()
   await f.getByRole('button', { name: 'Do it' }).click()
-  await expect(f.getByRole('button', { name: 'Undo: Draft outline' })).toBeVisible()
+  await expect(f.getByRole('button', { name: /^Undo ?: Draft outline/ })).toBeVisible()
   const key = Object.entries(await db(f)).find(([, r]) => r.title === 'Draft outline' && r.status)![0]
   await f.evaluate(k => { const w = window as any; w.__fake.remote(k, { ...w.__fake.db()[k], notes: 'two hours of work', updated_at: '2026-12-23T03:00:00.000Z' }) }, key)
   await page.waitForTimeout(200)
-  await f.getByRole('button', { name: 'Undo: Draft outline' }).click()
+  await f.getByRole('button', { name: /^Undo ?: Draft outline/ }).click()
   const dlg = f.getByRole('dialog', { name: 'This was changed since' })
   await dlg.getByRole('button', { name: 'Cancel' }).click()
   expect((await db(f))[key].notes).toBe('two hours of work')
-  await f.getByRole('button', { name: 'Undo: Draft outline' }).click()
+  await f.getByRole('button', { name: /^Undo ?: Draft outline/ }).click()
   await dlg.getByRole('button', { name: 'Undo anyway' }).click()
   await expect.poll(async () => key in (await db(f))).toBe(false)
 })
@@ -192,19 +194,20 @@ test('Claude refusing, failing or being declined leaves everything else working'
   await expect(f.getByRole('status').filter({ hasText: 'usage limit' })).toBeVisible()
 })
 
-test('Google Calendar: off by default, read-only, shown as text, counted as busy, never stored', async ({ page }) => {
+test('Google Calendar: off by default, read-only, shown as text, counted as busy, never an event of yours', async ({ page }) => {
   const f = await open(page)
   await f.locator('#main h1').waitFor()
   expect(await f.evaluate(() => (window as any).__fake.calls)).toEqual([])
   await f.evaluate(() => { location.hash = '#/settings' })
   await f.getByRole('button', { name: 'Choose calendars' }).click()
-  await f.getByLabel('Personal (test)').check()
+  await f.getByLabel('Personal (test)').click()
+  await expect(f.getByLabel('Personal (test)')).toBeChecked()
   await f.evaluate(() => { location.hash = '#/today' })
-  const item = f.locator('.st-fixed', { hasText: 'Dentist' })
-  await expect(item).toContainText('<img src=x onerror=alert(1)>') // literal text, not markup
+  const day = f.getByRole('region', { name: 'Today from 8 AM to 10 PM' })
+  await expect(day).toContainText('<img src=x onerror=alert(1)> Dentist') // literal text, not markup
   await expect(f.getByText('Cancelled thing')).toHaveCount(0)
   await expect(f.locator('#main h1')).toContainText('Dentist') // counted as busy time
-  await item.getByRole('button').click()
+  await day.locator('a, button', { hasText: 'Dentist' }).first().click()
   await expect(f.getByRole('dialog').getByRole('link')).toHaveCount(0) // a non-https link is not offered
   expect(Object.keys(await db(f)).some(k => k.startsWith('events/'))).toBe(false)
   expect((await f.evaluate(() => (window as any).__fake.calls as string[])).every(c => /list_(calendars|events)$/.test(c))).toBe(true)
@@ -214,18 +217,18 @@ test('a backup from here restores on the website format, and the website’s res
   const f = await open(page)
   await seedTask(f, page, 'Carry me over')
   await f.evaluate(() => { location.hash = '#/settings' })
-  await f.getByRole('button', { name: 'Full backup (JSON)' }).click()
+  await f.getByRole('button', { name: 'Save a full backup' }).click()
   await expect(toasts(f)).toContainText('Backup saved')
   const file = await f.evaluate(() => (window as any).__fake.saved[0] as { filename: string; data: string })
   expect(file.filename).toBe('lifeos-export-2026-12-23.json')
   const out = JSON.parse(file.data)
-  expect(out).toMatchObject({ format: 'lifeos-export', version: 3 })
+  expect(out).toMatchObject({ format: 'lifeos-export', version: 4 })
   expect(out.tables.tasks[0].user_id).toBeUndefined()
   // A version 1 file, as the current website writes it, with none of the new tables or columns.
   const v1 = { format: 'lifeos-export', version: 1, exported_at: 'x', tables: { projects: [{ id: '20000000-0000-4000-8000-000000000001', name: 'From the website', description: null, objective: null, category_id: null, subject_id: null, status: 'active', priority: 2, deadline: null, links: [], notes: null, completed_at: null }],
     user_settings: [{ display_name: 'Test', timezone: 'Asia/Manila', week_start: 1, appearance: 'dark', default_calendar_view: 'week', default_priority: 0, review_ladder: [1, 3], reminders_enabled: true }] } }
-  await f.locator('input[type=file]').setInputFiles({ name: 'site.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(v1)) })
-  await f.getByRole('button', { name: /^Import \d+ records/ }).click()
+  await f.locator('#data input[type=file]').setInputFiles({ name: 'site.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(v1)) })
+  await f.getByRole('button', { name: /^Import \d+ records?/ }).click()
   await expect(toasts(f)).toContainText('Imported')
   await expect.poll(async () => Object.values(await db(f)).find(r => r.name === 'From the website')?.goal_id).toBeNull()
 })
@@ -237,7 +240,7 @@ test('the viewer’s light or dark theme is followed when appearance is System; 
   for (const t of ['light', 'dark']) {
     await g.evaluate(x => { document.documentElement.dataset.theme = x }, t)
     await expect.poll(() => g.evaluate(() => document.documentElement.dataset.scheme)).toBe(t)
-    for (const r of ['#/today', '#/ahead', '#/claude', '#/settings']) {
+    for (const r of ['#/today', '#/tasks', '#/calendar', '#/review', '#/claude', '#/settings']) {
       await g.evaluate(h => { location.hash = h }, r)
       await g.locator('#main h1').waitFor()
       await page.waitForTimeout(150)
@@ -258,7 +261,7 @@ test('switching to the website’s database copies what is only here, once, and 
   await toLink(f)
   await expect(f.getByText('1 to copy')).toBeVisible()
   await f.getByRole('button', { name: 'Copy 1 and connect' }).click()
-  await expect(f.getByText('Connected. This artifact and the LifeOS website')).toBeVisible()
+  await expect(f.getByRole('heading', { name: 'The website and this artifact show the same records.' })).toBeVisible()
   expect((await site(f)).tasks.map(t => t.id)).toEqual([id]) // same id, so nothing can be duplicated later
   await f.evaluate(() => { location.hash = '#/projects' })
   await expect(f.getByText('Already on the website')).toBeVisible()
@@ -269,12 +272,12 @@ test('switching to the website’s database copies what is only here, once, and 
   expect(await db(f)).toEqual(before) // the artifact's own storage is untouched
   f = await reopen(page)
   await f.evaluate(() => { location.hash = '#/tasks' })
-  await expect(f.locator('li.task', { hasText: 'Written after connecting' })).toBeVisible()
+  await expect(line(f, 'Written after connecting')).toBeVisible()
   // The connection drops: the change is refused and rolled back, not kept in the old copy.
   await f.evaluate(() => { (window as any).__fake.fail = 'server_unavailable' })
   await add(f, 'While offline', 'Task')
   await expect(toasts(f)).toContainText('did not answer')
-  await expect(f.locator('li.task', { hasText: 'While offline' })).toHaveCount(0)
+  await expect(line(f, 'While offline')).toHaveCount(0)
 })
 
 test('once connected, preferences can be saved again and again, in one row', async ({ page }) => {
@@ -282,7 +285,7 @@ test('once connected, preferences can be saved again and again, in one row', asy
   await f.locator('#main h1').waitFor()
   await toLink(f)
   await f.getByRole('button', { name: 'Connect', exact: true }).click()
-  await expect(f.getByText('Connected. This artifact and the LifeOS website')).toBeVisible()
+  await expect(f.getByRole('heading', { name: 'The website and this artifact show the same records.' })).toBeVisible()
   for (const label of ['Add a task', 'Add subtasks']) { await f.getByLabel(label, { exact: true }).click(); await expect(f.getByLabel(label, { exact: true })).toBeChecked(); await page.waitForTimeout(150) }
   await expect.poll(async () => (await site(f)).user_settings?.map(r => [r.user_id, r.assistant_auto])).toEqual([['the-real-account', ['create_task', 'add_subtasks']]])
 })
@@ -297,7 +300,7 @@ test('records that differ are never decided silently', async ({ page }) => {
   await f.getByRole('group', { name: 'Version of Bridge to keep' }).getByRole('button', { name: 'Here' }).click()
   await f.getByRole('group', { name: 'Version of Thesis to keep' }).getByRole('button', { name: 'Website' }).click()
   await f.getByRole('button', { name: 'Connect', exact: true }).click()
-  await expect(f.getByText('Connected. This artifact and the LifeOS website')).toBeVisible()
+  await expect(f.getByRole('heading', { name: 'The website and this artifact show the same records.' })).toBeVisible()
   expect((await site(f)).projects.map(p => [p.name, p.notes, p.deadline])).toEqual([['Bridge', 'edited in Claude', null], ['Thesis', null, '2027-03-01']])
 })
 
@@ -314,11 +317,11 @@ test('another open window stops writing as soon as the records have moved', asyn
   await seedTask(f, page, 'Shared')
   const p2 = await page.context().newPage(), g = await open(p2, { website })
   await g.evaluate(() => { location.hash = '#/tasks' })
-  await expect(g.locator('li.task', { hasText: 'Shared' })).toBeVisible()
+  await expect(line(g, 'Shared')).toBeVisible()
   await toLink(f)
   await f.getByRole('button', { name: 'Copy 1 and connect' }).click()
   await expect(g.getByRole('heading', { name: 'Your records have moved' })).toBeVisible()
-  await expect(g.getByRole('combobox', { name: 'Add or find' }).or(g.locator('.dock-add'))).toHaveCount(0)
+  await expect(g.getByRole('button', { name: 'Add or find' })).toHaveCount(0)
   await g.getByRole('button', { name: 'Reload' }).click()
   const h = await inner(p2)
   await h.locator('#main h1').waitFor() // the page before the reload must be gone
@@ -331,9 +334,10 @@ test('a row with missing columns still shows; an unreadable one is left out and 
   await f.locator('#main h1').waitFor()
   await f.evaluate(() => (window as any).__fake.remote('tasks/40000000-0000-4000-8000-000000000001', { title: 'Hand-written row', due_date: '2026-12-23' }))
   await f.evaluate(() => (window as any).__fake.remote('events/40000000-0000-4000-8000-000000000002', { title: 'Broken', start_at: 'nonsense', end_at: 'nonsense', all_day: false }))
-  await expect(f.locator('li.task', { hasText: 'Hand-written row' }).first()).toBeVisible()
+  await f.evaluate(() => { location.hash = '#/tasks' })
+  await expect(line(f, 'Hand-written row')).toBeVisible()
   await f.evaluate(() => { location.hash = '#/settings' })
-  await expect(f.getByRole('heading', { name: 'Damaged records' })).toBeVisible()
+  await expect(f.getByRole('heading', { name: '1 record cannot be shown.' })).toBeVisible()
   await f.getByRole('button', { name: 'Delete them' }).click()
   await f.getByRole('dialog', { name: 'Delete 1 damaged record?' }).getByRole('button', { name: 'Delete' }).click()
   await expect.poll(async () => Object.keys(await db(f)).filter(k => k.startsWith('events/')).length).toBe(0)
@@ -344,9 +348,23 @@ test.describe('an unexpected error', () => {
   test('is contained to its page', async ({ page }) => {
     const f = await open(page)
     await f.locator('#main h1').waitFor()
-    await f.evaluate(() => { Object.defineProperty(Intl.DateTimeFormat.prototype, 'format', { get() { throw new Error('simulated') } }); location.hash = '#/insights' })
-    await expect(f.getByRole('heading', { name: 'This page could not be shown' })).toBeVisible()
+    await f.evaluate(() => {
+      const real = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, 'format')!.get!
+      Object.defineProperty(Intl.DateTimeFormat.prototype, 'format', { get() { const g = real.call(this); return (d: Date) => { if (Number(d) > Date.UTC(2031, 0)) throw new Error('simulated'); return g(d) } } })
+      ;(window as any).__fake.remote('tasks/40000000-0000-4000-8000-000000000003', { title: 'Far away', due_date: '2031-05-05' })
+      location.hash = '#/tasks'
+    })
+    await expect(f.getByRole('heading', { name: 'This page could not be shown.' })).toBeVisible()
     await f.getByRole('link', { name: 'Back up in Settings' }).click()
-    await expect(f.getByRole('heading', { name: 'Settings', exact: true })).toBeVisible()
+    await f.getByRole('button', { name: 'Save a full backup' }).click()
+    await expect.poll(() => f.evaluate(() => (window as any).__fake.saved.length)).toBe(1)
+  })
+  test('that stops everything still leaves a way to save a backup', async ({ page }) => {
+    const f = await open(page)
+    await f.locator('#main h1').waitFor()
+    await f.evaluate(() => { Object.defineProperty(Intl.DateTimeFormat.prototype, 'format', { get() { throw new Error('simulated') } }); location.hash = '#/calendar' })
+    await expect(f.getByRole('heading', { name: 'LifeOS could not be shown.' })).toBeVisible()
+    await f.getByRole('button', { name: 'Save a full backup' }).click()
+    await expect.poll(() => f.evaluate(() => (window as any).__fake.saved.length)).toBe(1)
   })
 })

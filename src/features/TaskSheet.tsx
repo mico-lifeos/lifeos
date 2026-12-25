@@ -92,7 +92,7 @@ function Body({ t }: { t: TaskView }) {
       <div className="row"><label className="date"><span className="vh">Another day</span><DateField label="Another day" value={day && diffDays(d0, day) > 6 ? day : ''} onSave={d => d && void actions.moveTo(raw, d)} /></label>
         {(raw.focus_date || placed) && <button type="button" className="text" onClick={() => void actions.moveTo(raw, null)}>{t.due ? 'Back to its deadline' : 'No day'}</button>}</div>
       {times.clash && <p className="note warn">Overlaps {times.clash.title}, {clockRange(times.clash.startMin!, times.clash.endMin!)}.</p>}
-      {t.due && day && day > t.due && <p className="note warn">That is after the deadline.</p>}
+      {t.due && !t.late && day && day > t.due && <p className="note warn">That is after the deadline.</p>}
     </Part>}
     {work && <div className="pair">
       <label className="field"><span>Time{day ? '' : ' today'}</span><select className="select" value={at === null ? '' : String(at)} onChange={e => setTime(e.target.value)}>

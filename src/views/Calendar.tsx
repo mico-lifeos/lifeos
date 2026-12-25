@@ -59,7 +59,7 @@ export default function Calendar() {
         </section>
       )}
     </div>
-    {phone && <div className="days" role="group" aria-label="Day">{days.map(d => <button key={d.iso} type="button" aria-pressed={d.iso === on} aria-label={long(d.iso)} className={d.today ? 'today' : undefined} onClick={() => go(d.iso)}><span>{formatDate(d.iso, { weekday: 'short' })}</span><b className="num">{Number(d.iso.slice(8))}</b></button>)}</div>}
+    {phone && <div className="days" role="group" aria-label="Day">{days.map(d => <button key={d.iso} type="button" aria-pressed={d.iso === on} className={d.today ? 'today' : undefined} onClick={() => go(d.iso)}><span>{formatDate(d.iso, { weekday: 'short' })}</span><b className="num">{Number(d.iso.slice(8))}</b><span className="vh"> {formatDate(d.iso, { month: 'long' })}{d.today && ', today'}</span></button>)}</div>}
     <div className={`week${shown.length === 1 ? ' one' : ''}`}>
       {shown.map(d => <Column key={d.iso} d={d} span={span} wide={shown.length === 1} />)}
       <div className="hours num" aria-hidden="true" style={css({ '--a': a, '--d': b - a })}>
@@ -104,7 +104,7 @@ function entries(d: DayView): Entry[] {
 const Press = ({ e, children, title }: { e: Entry; children: ReactNode; title?: string }) => e.to ? <a href={e.to} title={title} onClick={plain(e.open)}>{children}</a> : <button type="button" title={title} onClick={e.open}>{children}</button>
 
 function Month({ from, on, phone }: { from: ISODate; on: ISODate; phone: boolean }) {
-  const { v } = useWorld(), tall = useTall(), weeks = [0, 1, 2, 3, 4, 5].map(w => addDays(from, w * 7)).filter(m => m.slice(0, 7) <= on.slice(0, 7)), room = phone ? 0 : Math.max(1, Math.floor(((tall + 64) / weeks.length - 52) / 21))
+  const { v } = useWorld(), tall = useTall(), weeks = [0, 1, 2, 3, 4, 5].map(w => addDays(from, w * 7)).filter(m => m.slice(0, 7) <= on.slice(0, 7)), room = phone ? 0 : Math.max(1, Math.floor(((tall + 64) / weeks.length - 52) / 24))
   const { S } = v, width = S.plan_end - S.plan_start, part = (m: number) => `${Math.min(100, Math.max(0, ((m - S.plan_start) / width) * 100))}%`
   return (
     <div className="month">

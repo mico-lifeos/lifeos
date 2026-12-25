@@ -31,7 +31,7 @@ const sw = await get(new URL('sw.js', BASE).href); files['sw.js'] = sw.text
 check('service worker 200 and stamped', sw.status === 200 && !sw.text.includes('__BUILD_ID__'), sw.text.match(/\d+\.\d+\.\d+-[a-z0-9]+/)?.[0] ?? '')
 const man = await get(new URL('manifest.webmanifest', BASE).href)
 const mj = JSON.parse(man.text)
-check('manifest 200, Road colours', man.status === 200 && mj.theme_color === '#dcdfdd' && mj.background_color === '#dcdfdd')
+check('manifest 200, colours of Molten Copper', man.status === 200 && mj.theme_color === '#150b07' && mj.background_color === '#150b07')
 for (const i of mj.icons) check(`icon 200: ${i.src}`, (await fetch(new URL(i.src, BASE))).status === 200)
 check('404.html served (SPA fallback)', (await fetch(new URL('404.html', BASE))).status === 200)
 const all = Object.entries(files)
@@ -58,7 +58,7 @@ const su = await get(`${url}/auth/v1/signup`, { method: 'POST', headers: { apike
 check('public registration disabled', su.status === 422 && /signup_disabled|Signups not allowed/i.test(su.text), `${su.status}`)
 
 // ---------------------------------------------------------------- browsers
-const THEMES = ['road', 'plain', 'guide']
+const THEMES = { copper: 'dark', sapphire: 'dark', obsidian: 'dark', violet: 'dark', emerald: 'dark', titanium: 'light', champagne: 'light', nacre: 'light' }
 for (const [name, type] of [['chromium', chromium], ['webkit', webkit]]) {
   const b = await type.launch()
   const ctx = await b.newContext({ viewport: { width: 1366, height: 860 }, colorScheme: 'light' })
@@ -70,18 +70,18 @@ for (const [name, type] of [['chromium', chromium], ['webkit', webkit]]) {
   await page.getByLabel('Email').waitFor()
   check(`${name}: sign-in screen renders`, await page.getByRole('button', { name: 'Sign in' }).isVisible())
   const l0 = await page.evaluate(() => ({ ...document.documentElement.dataset }))
-  check(`${name}: starts as Road and follows the device (light)`, l0.palette === 'road' && l0.scheme === 'light')
+  check(`${name}: starts in Liquid Titanium on a device in light mode`, l0.look === 'titanium' && l0.scheme === 'light')
   await page.evaluate(() => document.fonts.ready)
-  check(`${name}: Barlow font loaded`, await page.evaluate(() => [...document.fonts].some(f => f.family.includes('Barlow') && f.status === 'loaded')))
+  check(`${name}: LifeOS Sans loaded`, await page.evaluate(() => [...document.fonts].some(f => f.family.includes('LifeOS Sans') && f.status === 'loaded')))
   let themesOk = 0
-  for (const t of THEMES) for (const s of ['dark', 'light']) {
-    await page.evaluate(([a, c]) => { localStorage.setItem('lifeos.look', a); localStorage.setItem('lifeos.appearance', c) }, [t, s])
+  for (const [t, s] of Object.entries(THEMES)) {
+    await page.evaluate(([a, c]) => { localStorage.setItem(c === 'dark' ? 'lifeos.night' : 'lifeos.day', a); localStorage.setItem('lifeos.appearance', c) }, [t, s])
     await page.reload(); await page.getByLabel('Email').waitFor()
-    const l = await page.evaluate(() => ({ ...document.documentElement.dataset, bg: document.documentElement.style.getPropertyValue('--bg'), meta: document.querySelector('meta[name="theme-color"]').content }))
-    if (l.palette === t && l.scheme === s && l.meta === l.bg) themesOk++
+    const l = await page.evaluate(() => ({ ...document.documentElement.dataset, ground: document.documentElement.style.getPropertyValue('--ground'), meta: document.querySelector('meta[name="theme-color"]').content }))
+    if (l.look === t && l.scheme === s && l.meta === l.ground) themesOk++
   }
-  check(`${name}: 3 themes x Dark/Light apply and persist across reload`, themesOk === 6, `${themesOk}/6`)
-  await page.evaluate(() => { localStorage.setItem('lifeos.look', 'guide'); localStorage.setItem('lifeos.appearance', 'system') })
+  check(`${name}: 8 themes apply and persist across reload`, themesOk === 8, `${themesOk}/8`)
+  await page.evaluate(() => localStorage.setItem('lifeos.appearance', 'system'))
   await page.emulateMedia({ colorScheme: 'dark' }); await page.reload(); await page.getByLabel('Email').waitFor()
   const sysDark = await page.evaluate(() => document.documentElement.dataset.scheme)
   await page.emulateMedia({ colorScheme: 'light' })
@@ -92,7 +92,7 @@ for (const [name, type] of [['chromium', chromium], ['webkit', webkit]]) {
   check(`${name}: service worker active, scope /lifeos/`, swState.active && swState.scope.endsWith('/lifeos/'), swState.scope)
   if (name === 'chromium') {
     const keys = await page.evaluate(() => Object.keys(localStorage))
-    check('localStorage holds only look preferences', keys.every(k => /^lifeos\.(appearance|look|theme|motion|background|density|sidebarCollapsed)$/.test(k)), keys.join(','))
+    check('localStorage holds only look preferences', keys.every(k => /^lifeos\.(appearance|day|night|backdrop|motion|density|keys)$/.test(k)), keys.join(','))
     await page.waitForTimeout(1500)
     await ctx.setOffline(true)
     await page.reload().catch(() => {})
@@ -102,7 +102,7 @@ for (const [name, type] of [['chromium', chromium], ['webkit', webkit]]) {
   }
   check(`${name}: no console errors`, errors.filter(e => !/Failed to load resource|net::ERR_INTERNET_DISCONNECTED|offline/i.test(e)).length === 0, errors.slice(0, 2).join(' | '))
   // after the console check: Playwright's WebKit screenshot injects a style our CSP refuses (tool artifact)
-  await page.screenshot({ path: `test-results/prod-${name}-guide-system.png` })
+  await page.screenshot({ path: `test-results/prod-${name}.png` })
   await b.close()
 }
 

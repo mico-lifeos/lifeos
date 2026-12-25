@@ -5,6 +5,7 @@ import { answer, asks, type Answer as Said } from '../domain/ask'
 import { formatDate, minutesLabel } from '../domain/dates'
 import type { Hit } from '../domain/search'
 import { parseSchedule } from '../domain/schedule'
+import { many } from '../domain/words'
 import { Reading, useCapture, type PaletteEntry } from '../features/Capture'
 import { session, usePlatform } from '../platform'
 import { Lines } from '../ui/Lines'
@@ -30,7 +31,8 @@ export function Find({ entries, start, onClose }: { entries: PaletteEntry[]; sta
   useEffect(() => { list.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' }) }, [picked])
 
   const typed = s.lines.length > 0, words = s.text.trim().toLowerCase(), first = s.hits[0]
-  const plan = s.many ? parseSchedule(s.text) : null, classes = plan?.subjects.reduce((n, x) => n + x.meetings.length, 0) ?? 0
+  // A course code, or one time on several days, tells a class schedule from a list of things to do.
+  const pasted = s.many ? parseSchedule(s.text) : null, plan = pasted?.subjects.some(x => x.code || x.meetings.some(m => m.days.length > 1)) ? pasted : null, classes = plan?.subjects.reduce((n, x) => n + x.meetings.length, 0) ?? 0
   const question = typed && !s.many && s.kind === null ? asks(s.text) : null
   // Enter adds, unless the text is the start of something that exists and says nothing new.
   const known = typed && words.length > 2 && !s.money && s.kind === null && !!first && !first.faded && (!s.cap.spans.length || first.title.toLowerCase().startsWith(words))
@@ -39,7 +41,7 @@ export function Find({ entries, start, onClose }: { entries: PaletteEntry[]; sta
   const rows: Row[] = s.many ? [...(classes ? ['schedule' as const] : []), 'add'] : !typed ? s.hits : question && (question.id || claude) ? [...(question.id ? ['answer' as const] : []), ...(claude ? ['claude' as const] : []), ...s.hits, 'add'] : known ? [first, 'add', ...s.hits.slice(1)] : ['add', ...s.hits]
   const at = Math.min(picked ?? 0, rows.length - 1)
   const says = (r: Row) => r === 'add' ? { title: s.many ? `Add ${s.lines.length} items` : s.as === 'money' ? 'Add a money entry' : `Add ${s.cap.title || s.text.trim()}`, sub: s.busy ? 'Saving…' : s.many ? 'One for each line' : s.as === 'money' ? '' : `as ${/^[aeI]/.test(WHAT[s.as]) ? 'an' : 'a'} ${WHAT[s.as]}` }
-    : r === 'schedule' ? { title: `Add ${plan!.subjects.length} subject${plan!.subjects.length === 1 ? '' : 's'} and ${classes} class times`, sub: 'Look at them first in Study' }
+    : r === 'schedule' ? { title: `Add ${many(plan!.subjects.length, 'subject')} and ${many(classes, 'class time')}`, sub: 'Look at them first in Study' }
     : r === 'answer' ? { title: question!.label, sub: 'From what is in LifeOS' } : r === 'claude' ? { title: 'Ask Claude', sub: 'Sends the question and your open work' } : { title: r.title, sub: r.sub ?? (r.kind === 'command' ? 'Action' : r.kind === 'page' ? 'Page' : '') }
   const choose = (i: number) => {
     const r = rows[i]

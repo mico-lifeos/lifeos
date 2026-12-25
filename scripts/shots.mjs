@@ -1,7 +1,7 @@
 // Screenshots of the running demo app (memory backend, synthetic data) for visual review. Also prints page errors and sideways overflow.
 // Usage: start `VITE_DATA_BACKEND=memory npx vite --port 5176`, then
 //   node scripts/shots.mjs <outDir> [route ...]           e.g. node scripts/shots.mjs ../shots today ahead
-// Env: LIFEOS_THEMES=road,plain,guide (default road), LIFEOS_SCHEMES=light,dark (default light), LIFEOS_TIME=HH:MM (default 09:40),
+// Env: LIFEOS_THEMES=copper,sapphire,obsidian,violet,emerald,titanium,champagne,nacre (default copper,titanium), LIFEOS_TIME=HH:MM (default 09:40),
 //      LIFEOS_VIEWS=desktop,compact,mobile,small,land (default desktop,mobile), LIFEOS_FULL=0 for viewport-only shots,
 //      LIFEOS_CLICK=<text of a button to press first>.
 import { chromium, devices } from '@playwright/test'
@@ -23,12 +23,12 @@ const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format
 const at = new Date(`${day}T${process.env.LIFEOS_TIME ?? '09:40'}:00+08:00`)
 mkdirSync(out, { recursive: true })
 const browser = await chromium.launch()
-const jobs = list('LIFEOS_VIEWS', 'desktop,mobile').flatMap(v => list('LIFEOS_THEMES', 'road').flatMap(t => list('LIFEOS_SCHEMES', 'light').map(s => [v, t, s])))
+const jobs = list('LIFEOS_VIEWS', 'desktop,mobile').flatMap(v => list('LIFEOS_THEMES', 'copper,titanium').map(t => [v, t, /titanium|champagne|nacre/.test(t) ? 'light' : 'dark']))
 await Promise.all(jobs.map(async ([view, theme, scheme]) => {
   const ctx = await browser.newContext({ ...VIEWS[view], reducedMotion: 'reduce', timezoneId: 'Asia/Manila' })
-  await ctx.addInitScript(([t, s]) => { localStorage.setItem('lifeos.look', t); localStorage.setItem('lifeos.appearance', s) }, [theme, scheme])
+  await ctx.addInitScript(([t, s]) => { localStorage.setItem(s === 'dark' ? 'lifeos.night' : 'lifeos.day', t); localStorage.setItem('lifeos.appearance', s) }, [theme, scheme])
   const page = await ctx.newPage()
-  const tag = `${theme}-${scheme}-${view}`
+  const tag = `${theme}-${view}`
   page.on('console', m => m.type() === 'error' && console.log('ERROR', tag, m.text().slice(0, 300)))
   page.on('pageerror', e => console.log('PAGEERROR', tag, e.message.slice(0, 300)))
   await page.clock.install({ time: at })

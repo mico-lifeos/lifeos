@@ -110,7 +110,7 @@ function Also({ list, late }: { list: TaskView[]; late: TaskView[] }) {
 
 /** Work laid into the free time. Nothing is saved until it is kept, and each line can also be taken alone. */
 function Plan({ plan, loose }: { plan: ReturnType<View['proposals']>; loose: TaskView[] }) {
-  const { v, factor, ownPace, setOwnPace } = useWorld(), actions = useTaskActions(), n = plan.blocks.length, { n: tracked } = v.accuracy(), leave = () => setQuery({ plan: null }), h = useRef<HTMLHeadingElement>(null)
+  const { v, factor, ownPace, setOwnPace } = useWorld(), actions = useTaskActions(), n = plan.blocks.length, { n: tracked, ratio } = v.accuracy(), off = Math.round(((ratio ?? 1) - 1) * 100), leave = () => setQuery({ plan: null }), h = useRef<HTMLHeadingElement>(null)
   useLayoutEffect(() => { if (!document.activeElement?.closest('#q')) h.current?.focus({ preventScroll: true }) }, [])
   const left = plan.unplaced.filter(u => u.why)
   return (
@@ -120,7 +120,7 @@ function Plan({ plan, loose }: { plan: ReturnType<View['proposals']>; loose: Tas
         {n > 1 && <button type="button" className="text" onClick={() => void actions.keepPlan([b])}>Only this<span className="vh">: {b.task.title}</span></button>}</li>)}</ol>}
       {left.length > 0 && <p className="left-out">{left.slice(0, 3).map(u => <span key={u.task.id}>{u.task.title}: {u.why}. </span>)}</p>}
       <div className="do">{n > 0 && <button type="button" className="slab" onClick={async () => { if (await actions.keepPlan(plan.blocks)) leave() }}>Keep this plan</button>}<button type="button" className={`slab${n ? ' soft' : ''}`} onClick={leave}>{n ? 'Not now' : 'Back'}</button></div>
-      {factor !== 1 ? <label className="check small" style={{ marginTop: 14 }}><input type="checkbox" checked={ownPace} onChange={e => setOwnPace(e.target.checked)} />Use my usual pace: work takes about {factor}× my estimate</label>
+      {factor !== 1 ? <label className="check small" style={{ marginTop: 14 }}><input type="checkbox" checked={ownPace} onChange={e => setOwnPace(e.target.checked)} />Use my usual pace: work takes me about {Math.abs(off)}% {off > 0 ? 'longer' : 'less time'} than I plan</label>
         : tracked > 0 && tracked < 5 && <p className="hint small" style={{ marginTop: 14 }}>Track {many(5 - tracked, 'more finished task')} and suggested times will use your real pace.</p>}
     </section>
   )

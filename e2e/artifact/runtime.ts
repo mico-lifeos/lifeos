@@ -91,14 +91,13 @@ export function fakeRuntime(o: FakeOptions) {
           if (tool === 'app_delete') { site[input.table] = site[input.table].filter(x => !input.keys.includes(x[key(input.table)])); return save({ deleted: 1 }) }
           refuse('refused by the database', '23514')
         }
-        if (o.calendar === 'denied') throw { code: 'not_in_manifest', message: '' }; return { payload: { calendars: [{ id: 'primary', summary: 'Personal (test)' }] } } },
-      watchTool(server: string, tool: string, input: any, cb: (e: any) => void) {
-        w.__fake.calls.push(`${server}/${tool}`)
-        const day = input.startTime.slice(0, 10)
-        wait().then(() => cb({ type: 'data', result: { payload: { events: [
+        await wait()
+        if (o.calendar === 'denied') throw { code: 'not_in_manifest', message: '' }
+        if (tool === 'list_calendars') return { payload: { calendars: [{ id: 'primary', summary: 'Personal (test)' }] } }
+        const day = new Date().toISOString().slice(0, 10)
+        return { payload: { events: [
           { id: 'g1', status: 'confirmed', summary: '<img src=x onerror=alert(1)> Dentist', htmlLink: 'javascript:alert(1)', start: { dateTime: `${day}T14:00:00+08:00` }, end: { dateTime: `${day}T15:30:00+08:00` } },
-          { id: 'g2', status: 'cancelled', summary: 'Cancelled thing', start: { date: day }, end: { date: day } }] } } }))
-        return () => {}
+          { id: 'g2', status: 'cancelled', summary: 'Cancelled thing', start: { date: day }, end: { date: day } }] } }
       },
     },
   }

@@ -59,36 +59,41 @@ export function Empty({ title, children, action }: { title: string; children?: R
 }
 export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   return (
-    <div className="state state-error" role="alert">
-      <h3>Couldn’t load your data</h3>
-      <p>{error instanceof Error ? error.message : 'Unknown error'}</p>
-      {onRetry && <button className="btn" onClick={onRetry}>Try again</button>}
+    <div className="page" role="alert">
+      <h1 className="mid">Your records could not be read.</h1>
+      <p className="lead">{error instanceof Error ? error.message : 'The reason is not known.'}</p>
+      {onRetry && <div className="do"><button type="button" className="slab" onClick={onRetry}>Try again</button></div>}
+    </div>
+  )
+}
+
+export function Broken({ error, onRetry }: { error: Error; onRetry: () => void }) {
+  return (
+    <div className="page" role="alert">
+      <h1 className="mid">This page could not be shown.</h1>
+      <p className="lead">A record here may be damaged. Your data has not been changed, and a backup can still be saved.</p>
+      <p className="hint">{error.message}</p>
+      <div className="do"><button type="button" className="slab" onClick={onRetry}>Try again</button><a className="slab soft" href="#/settings?part=data">Back up in Settings</a></div>
     </div>
   )
 }
 
 /** Keeps one broken page (or one damaged record) from blanking the whole app. Navigation, capture and backup keep working. */
-export class Boundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+export class Boundary extends Component<{ children: ReactNode; fallback?: (e: Error) => ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null }
   static getDerivedStateFromError(error: Error) { return { error } }
   render() {
     if (!this.state.error) return this.props.children
+    if (this.props.fallback) return this.props.fallback(this.state.error)
     // Pages load on demand. After a release the old files are gone, and offline they cannot be fetched; trying again keeps the same failure, a reload does not.
     if (/dynamically imported module|module script failed|preload css/i.test(this.state.error.message)) return (
-      <div className="state state-error" role="alert">
-        <h1 className="small">This page could not be loaded</h1>
-        <p>The connection dropped, or LifeOS was updated since you opened it. Your data is safe.</p>
-        <div className="row"><button className="btn btn-primary" onClick={() => location.reload()}>Reload LifeOS</button><a className="btn" href="#/today">Back to Today</a></div>
+      <div className="page" role="alert">
+        <h1 className="mid">This page could not be loaded.</h1>
+        <p className="lead">The connection dropped, or LifeOS was updated since you opened it. Your data is safe.</p>
+        <div className="do"><button type="button" className="slab" onClick={() => location.reload()}>Reload LifeOS</button><a className="slab soft" href="#/today">Back to Today</a></div>
       </div>
     )
-    return (
-      <div className="state state-error" role="alert">
-        <h1 className="small">This page could not be shown</h1>
-        <p>A record here may be damaged. Your data has not been changed, and the other pages still work.</p>
-        <p className="small muted">{this.state.error.message}</p>
-        <div className="row"><button className="btn" onClick={() => this.setState({ error: null })}>Try again</button><a className="btn" href="#/settings">Back up in Settings</a></div>
-      </div>
-    )
+    return <Broken error={this.state.error} onRetry={() => this.setState({ error: null })} />
   }
 }
 

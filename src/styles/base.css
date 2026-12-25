@@ -152,6 +152,6 @@ table.data { border-collapse: collapse; width: 100% } .data th { text-align: lef
   :is(.text, .btn-ghost, .linkish, summary):hover { text-decoration-color: currentColor }
 }
 @media (pointer: coarse) { .btn-sm, .pill, .tick, .segmented button, .icon-btn.sm { min-height: var(--hit); min-width: var(--hit) } }
-[data-motion=reduced] :is(*, *::before, *::after, ::backdrop) { animation: none !important; transition: none !important }
+[data-motion=reduced] *, [data-motion=reduced] ::before, [data-motion=reduced] ::after, [data-motion=reduced] ::backdrop { animation: none !important; transition: none !important }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after, ::backdrop { animation: none !important; transition: none !important } }
 @media (forced-colors: active) { .slab, .btn, .pill, .segmented button { border: 1px solid } [aria-pressed=true], [aria-checked=true] { forced-color-adjust: none } }
