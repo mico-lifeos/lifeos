@@ -3,7 +3,7 @@ import { addDays, clock, clockRange, formatDate, localDate, long, minutesLabel }
 import { lower, type TaskView, type View } from './view'
 
 export type Question = 'today' | 'now' | 'missing' | 'changed' | 'week' | 'free' | 'tomorrow' | 'why'
-export interface Line { title: string; when: string; why?: string; path?: string; late?: boolean }
+export interface Line { title: string; when: string; why?: string; path?: string; late?: boolean; /** The original at its source, and the source by its name. */ url?: string; from?: string }
 export interface Answer { id: Question; head: string; lines: Line[]; source: string }
 export const QUESTIONS: Record<Question, string> = {
   today: 'How does today look?', now: 'What should I do now?', missing: 'What is late or missing?', changed: 'What changed since yesterday?', week: 'What is due in the next seven days?', free: 'When am I free?', tomorrow: 'What should I prepare for tomorrow?', why: 'Why is this first?',

@@ -142,7 +142,8 @@ export function reconcile(rows: SourceItem[], r: Reading): { add: (Partial<Sourc
     if (!row) {
       if (s.status === 'cancelled' || (isDone(s.status) && !(days && days[1] >= today))) continue // finished school work of the past is nobody's news
       const last = r.before[s.container_id], cameIntoView = r.window && !made && last && days && days[0] > addDays(localDate(last, r.tz), diffDays(r.window.from, r.window.to))
-      add.push({ ...s, id: stableId('source', s.source, s.account, s.container_id, s.external_id), seen_at: r.at, baseline: !last || (r.window && made ? Date.parse(made) <= Date.parse(last) : !!cameIntoView) })
+      const baseline = !last || (r.window && made ? Date.parse(made) <= Date.parse(last) : !!cameIntoView)
+      add.push({ ...s, id: stableId('source', s.source, s.account, s.container_id, s.external_id), seen_at: r.at, baseline, changed_at: baseline ? null : r.at }) // `changed_at` without `was`: new since then
       continue
     }
     const news = NEWS.filter(f => !same(f, row[f], s[f])), quiet = QUIET.filter(f => !same(f, row[f], s[f])), off = (s.status === 'cancelled') !== (row.status === 'cancelled')
@@ -232,6 +233,19 @@ export function likely(i: Shown, tasks: Task[], tz: string): Task | null {
   if (title.length < 4) return null
   const hits = tasks.filter(t => { const own = plain(t.title), due = dueDay(t, tz); return isOpen(t) && !t.parent_id && !(t.subject_id && i.subject && t.subject_id !== i.subject) && (own === title || (own.length > 7 && (own.includes(title) || title.includes(own)) && !!due && !!day && Math.abs(diffDays(due, day)) <= 3)) })
   return hits.length === 1 ? hits[0] : null
+}
+/** The task that stands for a piece of coursework: linked by the owner (then also a finished one), or the only open one that fits. A task stands for one piece. */
+export function standIns(works: Shown[], tasks: Task[], tz: string): Map<string, Task> {
+  const out = new Map<string, Task>(), taken = new Set<string>(), put = (w: Shown, t: Task | null | undefined) => { if (t && !out.has(w.id) && !taken.has(t.id)) { out.set(w.id, t); taken.add(t.id) } }
+  const sorted = [...works].sort((a, b) => (daysOf(a, tz)?.[0] ?? '9').localeCompare(daysOf(b, tz)?.[0] ?? '9') || a.id.localeCompare(b.id))
+  for (const w of sorted) if (w.task_id) put(w, tasks.find(t => t.id === w.task_id))
+  for (const w of sorted) if (!out.has(w.id)) put(w, likely(w, tasks.filter(t => !taken.has(t.id)), tz))
+  return out
+}
+/** The outside items for the calendar: events, and the coursework that no task stands for and that is not handed in. */
+export function outside(items: SourceItem[], states: SourceState[], tasks: Task[], tz: string): CalItem[] {
+  const shown = visible(items, states).filter(present), works = shown.filter(i => i.kind === 'work' && !isDone(i.status)), by = standIns(works, tasks, tz)
+  return shown.filter(i => i.kind === 'event').concat(works.filter(w => { const t = by.get(w.id); return !t || (!isOpen(t) && w.source !== 'classroom_list') })).flatMap(i => calItem(i, tz) ?? [])
 }
 /** Where a linked task and its source name different deadlines. The task stays as it is until the owner takes the new one over. */
 export function drift(i: SourceItem, t: Task, tz: string): { due_at: ISOTime | null; due_date: ISODate | null; says: string } | null {

@@ -10,6 +10,7 @@ import { estimateAccuracy, projectProgress } from './insights'
 import { ahead, applyMoves, level, workDay } from './level'
 import { busySlots, dayLoad, freeSlots, needed, nextAction, planDay, windowFor, type Proposal, type Slot } from './plan'
 import { describe } from './recurrence'
+import { withoutDoubles } from './sources'
 import { isDue } from './study'
 import { compareTasks, dueDay, isOpen, isOverdue } from './tasks'
 import type { ISODate, TableName, Tables, Task } from './types'
@@ -61,12 +62,12 @@ export function view({ data: db, now, tz, settings: S, external = [], pace = 1, 
   }
   const taskView = (t: Task) => { let v = seen.get(t.id); if (!v) seen.set(t.id, (v = makeTask(t))); return v }
 
-  const items = (from: ISODate, to: ISODate) => markConflicts([...itemsInRange(db.events, db.tasks, from, to, tz), ...external.filter(i => i.date <= to && i.endDate >= from)])
+  const items = (from: ISODate, to: ISODate) => { const own = itemsInRange(db.events, db.tasks, from, to, tz); return markConflicts([...own, ...withoutDoubles(external.filter(i => i.date <= to && i.endDate >= from), own)]) }
   function itemView(i: CalItem & { lane?: number; lanes?: number }, d: ISODate) {
     const e = i.source === 'event' ? eventOf.get(i.sourceId) : undefined, t = i.source === 'task' ? taskOf.get(i.sourceId) : undefined
     const start = i.startMin!, end = i.endMin!
     return { key: i.key, id: i.sourceId, item: i as CalItem | null, task: i.source === 'task', external: i.source === 'external', kind: i.kind as string, title: nameOf(i), start, end, len: end - start, lane: i.lane ?? 0, lanes: i.lanes ?? 1,
-      place: e?.location ?? '', area: t ? area(t.subject_id, t.project_id, t.category_id) : area(i.subjectId, null, i.categoryId),
+      place: e?.location || i.place || '', area: t ? area(t.subject_id, t.project_id, t.category_id) : area(i.subjectId, null, i.categoryId),
       done: !!i.done, free: !!i.free, past: d < D0 || (d === D0 && end <= minute), now: d === D0 && start <= minute && end > minute, conflict: !!i.conflict, repeats: i.recurring, idea: false, why: '' }
   }
 
@@ -82,6 +83,8 @@ export function view({ data: db, now, tz, settings: S, external = [], pace = 1, 
       iso: d, today: d === D0, past: d < D0, items: [...timed, ...extra].sort((a, b) => a.start - b.start || a.end - b.end),
       /** Due that day, without what already stands in the day with a time. */
       due: top.filter(t => isOpen(t) && dueDay(t, tz) === d).map(taskView).filter(t => t.placed !== d || t.start === null),
+      /** Coursework from outside that is due that day and that no task here stands for. */
+      course: all.filter(i => i.kind === 'deadline' && i.source === 'external'),
       allDay: all.filter(i => i.allDay && i.kind !== 'deadline'), load: dayLoad(db.tasks, all, d, now, tz, S, pace), start: S.plan_start, end: S.plan_end,
       gaps: free({ ...windowFor(d, now, tz, S), ...(d === D0 && { start: Math.min(S.plan_end, Math.max(S.plan_start, minute)) }) }), open: free({ start: S.plan_start, end: S.plan_end }),
       /** Work for that day that has no time yet. */
