@@ -3,10 +3,17 @@
 //   'block'                    -> a task's scheduled execution time (tasks.scheduled_*)
 //   'deadline'                 -> a task's due date/time (tasks.due_*), a marker, never a time block
 // All-day events are date ranges with no time-zone conversion.
-import { addDays, diffDays, localDate, localMinutes, localTime, zoned } from './dates'
+import { addDays, addMonths, diffDays, localDate, localMinutes, localTime, startOfMonth, zoned } from './dates'
 import { between } from './recurrence'
 import { isOpen } from './tasks'
 import type { CalendarEvent, ISODate, Task } from './types'
+
+export type CalendarView = 'day' | 'week' | 'month' | 'agenda'
+export const VIEWS: CalendarView[] = ['day', 'week', 'month', 'agenda']
+/** The view the address asks for, else the one chosen in Settings. */
+export const viewOf = (q: URLSearchParams, usual: CalendarView): CalendarView => VIEWS.find(k => k === q.get('view')) ?? usual
+/** One page further (or back) in a view. */
+export const turn = (view: CalendarView, on: ISODate, n: number): ISODate => view === 'month' ? addMonths(startOfMonth(on), n) : addDays(on, n * (view === 'week' ? 7 : view === 'agenda' ? 30 : 1))
 
 export type CalKind = 'event' | 'class' | 'exam' | 'block' | 'deadline'
 export interface CalItem {

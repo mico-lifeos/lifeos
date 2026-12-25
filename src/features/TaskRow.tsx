@@ -1,57 +1,46 @@
 import type { ReactNode } from 'react'
-import { ExternalLink } from 'lucide-react'
-import { dayIn, formatTime, localDate, minutesLabel } from '../domain/dates'
-import { isOverdue, safeUrl, subtaskProgress } from '../domain/tasks'
-import type { AcademicRequirement, Project, Subject, Task } from '../domain/types'
-import { CheckButton } from '../ui/ui'
-import { openTask } from './editors'
+import { useWorld } from '../app/world'
+import { withQuery } from '../app/router'
+import { addDays } from '../domain/dates'
+import { safeUrl } from '../domain/tasks'
+import type { Task } from '../domain/types'
+import type { TaskView } from '../domain/view'
 import { useTaskActions } from './actions'
+import { plain } from './Day'
+import { openTask, usePanel } from './editors'
+import { useFocus } from './Focus'
 
-const SUBMISSION: Record<string, string> = { not_submitted: 'Not submitted', submitted: 'Submitted', confirmed: 'Submission confirmed', graded: 'Graded' }
 export const swatch = (color: string) => <i className="swatch" style={{ background: `var(--${color})` }} aria-hidden="true" />
+const PRESSING: Record<number, string> = { 4: 'urgent', 3: 'high priority' }
 
-/** One line of work: what, where it belongs, when it is due and how long it takes. Opening it shows everything else beside the page. */
-export function TaskRow({ task, all, tz, now, subjects, projects, reqs, selectable, selected, onSelect, hideDue, side, pace }: {
-  task: Task; all: Task[]; tz: string; now: Date; subjects?: Subject[]; projects?: Project[]; reqs?: AcademicRequirement[]
-  selectable?: boolean; selected?: boolean; onSelect?: (on: boolean) => void; hideDue?: boolean; side?: ReactNode
-  /** Minutes at the user's usual pace, when that differs from the estimate. */
-  pace?: number
+/** What a task's second line says: where it belongs and how long it takes, and anything else only when it is so. */
+export const facts = (t: TaskView, bare = false) => [t.area.name, !t.done && t.takes, !t.done && PRESSING[t.priority], t.started && !t.done && 'started', t.waiting && 'waiting', t.steps.length > 0 && `${t.steps.filter(s => s.done).length} of ${t.steps.length} steps`, t.repeat && !bare && 'repeats',
+  t.stage && !['not_started', 'in_progress'].includes(t.stage) && t.stageLabel.toLowerCase()].filter((x): x is string => !!x)
+
+/** One line of work. The box finishes it, the line opens it, and Tomorrow and Start stand ready on the right. */
+export function Row({ t, when, select, side, soon = true }: {
+  t: TaskView
+  /** What stands on the right; by default the deadline. */ when?: ReactNode
+  /** Choosing several: the box chooses instead of finishing. */ select?: { on: boolean; set: (on: boolean) => void }
+  side?: ReactNode; /** Offers Tomorrow and Start. */ soon?: boolean
 }) {
-  const actions = useTaskActions()
-  const done = task.status === 'completed'
-  const overdue = isOverdue(task, now, tz)
-  const [subDone, subTotal] = subtaskProgress(task.id, all)
-  const subject = subjects?.find(s => s.id === task.subject_id), project = projects?.find(p => p.id === task.project_id), req = reqs?.find(r => r.task_id === task.id)
-  const d0 = localDate(now, tz), day = (d: string) => dayIn(d, d0)
-  const due = task.due_at ? `${day(localDate(task.due_at, tz))}, ${formatTime(task.due_at, tz)}` : task.due_date ? day(task.due_date) : null
-  const link = task.links.map(l => safeUrl(l.url)).find(Boolean)
-  const planned = !done && task.scheduled_start && localDate(task.scheduled_start, tz) >= d0
-
+  const actions = useTaskActions(), focus = useFocus(), { v } = useWorld(), open = usePanel()
+  const link = t.raw.links.map(l => safeUrl(l.url)).find(Boolean), said = facts(t)
   return (
-    <li className={`task ${done ? 'done' : ''} ${selected ? 'selected' : ''} ${selectable ? 'pickable' : ''}`}>
-      {selectable && <input type="checkbox" className="pick" aria-label={`Select ${task.title}`} checked={!!selected} onChange={e => onSelect?.(e.target.checked)} />}
-      <CheckButton checked={done} priority={task.priority} label={`${done ? 'Reopen' : 'Complete'} ${task.title}`} onChange={() => actions.toggle(task)} />
-      <button type="button" className="task-main" onClick={() => openTask(task.id)}>
-        <span className="task-title">{task.title}</span>
-        <span className="task-meta">
-          {due && !hideDue && <span className={overdue ? 'text-red' : ''}>{overdue ? `Overdue, was due ${due}` : `Due ${due}`}</span>}
-          {task.priority >= 3 && !done && <span className={task.priority === 4 ? 'text-red' : 'strong'}>{task.priority === 4 ? 'Urgent' : 'High priority'}</span>}
-          {subject && <span>{swatch(subject.color)}{subject.code ?? subject.name}</span>}
-          {project && <span>{project.name}</span>}
-          {planned && !side && <span>Set for {day(localDate(task.scheduled_start!, tz))}, {formatTime(task.scheduled_start!, tz)}</span>}
-          {subTotal > 0 && <span>{subDone} of {subTotal} steps</span>}
-          {task.recurrence && <span>Repeats</span>}
-          {task.focus_date === d0 && !done && !planned && <span>Chosen for today</span>}
-          {task.status === 'waiting' && <span>Waiting</span>}
-          {task.status === 'in_progress' && <span>Started</span>}
-          {req && (task.status === 'completed' || req.submission_state !== 'not_submitted') && <span className={req.submission_state === 'not_submitted' ? 'text-orange' : ''}>{SUBMISSION[req.submission_state]}</span>}
-        </span>
-      </button>
-      <div className="task-side">
-        {side}
-        {link && <a className="icon-btn sm" href={link} target="_blank" rel="noopener noreferrer" aria-label={`Open link for ${task.title}`}><ExternalLink size={15} /></a>}
-        {!done && task.estimate_min && <span className="fig"><span className="sr-only">Takes </span>{minutesLabel(pace ?? task.estimate_min)}{pace && <small className="muted"> at your pace</small>}</span>}
-      </div>
+    <li className={`trow${t.done ? ' done' : ''}${select?.on ? ' chosen' : ''}`} data-id={t.id}>
+      <label className="check">{select ? <input type="checkbox" className="pick" checked={select.on} aria-label={`Select ${t.title}`} onChange={e => select.set(e.target.checked)} />
+        : <input type="checkbox" checked={t.done} data-p={t.priority} aria-label={`${t.done ? 'Reopen' : 'Complete'} ${t.title}`} onChange={() => void actions.toggle(t.raw)} />}</label>
+      <a data-main data-row={t.id} data-drag={t.done ? undefined : t.id} draggable={false} href={withQuery({ task: t.id })} aria-current={open === t.id || undefined} onClick={plain(() => openTask(t.id))}>
+        <b>{t.title}</b>{said.length > 0 && <span>{t.area.color && swatch(t.area.color)}{said.join(', ')}</span>}
+      </a>
+      <span className={`when num${t.late && when === undefined ? ' late' : ''}`}>{when ?? (t.done || !t.due ? t.whenText : t.dueText)}</span>
+      {(side || soon) && <span className="trow-do">{side}{link && <a className="text" href={link} target="_blank" rel="noopener noreferrer">Link<span className="vh"> for {t.title}</span></a>}
+        {soon && !t.done && !select && <><button type="button" className="text" onClick={() => void actions.moveTo(t.raw, addDays(v.D0, 1))}>Tomorrow<span className="vh">: {t.title}</span></button><button type="button" className="text" onClick={() => void focus.begin(t.raw)}>Start<span className="vh">: {t.title}</span></button></>}</span>}
     </li>
   )
+}
+/** The same line for a plain record. */
+export function TaskRow({ task, selectable, selected, onSelect, side, hideDue }: { task: Task; selectable?: boolean; selected?: boolean; onSelect?: (on: boolean) => void; side?: ReactNode; hideDue?: boolean }) {
+  const { v } = useWorld()
+  return <Row t={v.taskView(task)} side={side} when={hideDue ? '' : undefined} select={selectable ? { on: !!selected, set: on => onSelect?.(on) } : undefined} />
 }

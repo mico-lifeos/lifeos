@@ -1,7 +1,6 @@
 // Moves deadlines without opening the editor. A list that acts on change would move everything at the first arrow key on Windows,
 // so the choices are buttons in a dialog: nothing happens before one is pressed.
 import { useState } from 'react'
-import { CalendarClock } from 'lucide-react'
 import { useSettings, useWrite } from '../data/store'
 import { addDays, formatDate, isISODate, localTime, relativeDay, today, weekday, zoned } from '../domain/dates'
 import type { ISODate, Task } from '../domain/types'
@@ -12,7 +11,7 @@ import { toast } from '../ui/toast'
 export const moveDue = (t: Pick<Task, 'due_at'>, day: ISODate | null, tz: string): Pick<Task, 'due_date' | 'due_at'> =>
   t.due_at && day ? { due_date: null, due_at: zoned(day, localTime(t.due_at, tz), tz) } : { due_date: day, due_at: null }
 
-export function Reschedule({ tasks, label, compact }: { tasks: Task[]; label: string; compact?: boolean }) {
+export function Reschedule({ tasks, label }: { tasks: Task[]; label: string }) {
   const write = useWrite()
   const { timezone: tz } = useSettings()
   const [open, setOpen] = useState(false)
@@ -29,9 +28,8 @@ export function Reschedule({ tasks, label, compact }: { tasks: Task[]; label: st
       action: { label: 'Undo', run: () => { for (const t of done) void write.update('tasks', t.id, { due_date: t.due_date, due_at: t.due_at }, { force: true }) } } })
   }
   return <>
-    <button type="button" className={compact ? 'icon-btn sm' : 'btn btn-sm'} title={label} aria-label={label} aria-haspopup="dialog" onClick={() => { setOther(''); setOpen(true) }}>
-      <CalendarClock size={15} aria-hidden="true" />{!compact && 'Move all'}</button>
-    {open && <Dialog open onClose={() => setOpen(false)} title={label}>
+    <button type="button" className="text" aria-haspopup="dialog" onClick={() => { setOther(''); setOpen(true) }}>{label}</button>
+    {open && <Dialog open small onClose={() => setOpen(false)} title={label}>
       <div className="choices">
         {days.map(([l, d], i) => <button key={l} type="button" className="btn" data-focus={i === 1 || undefined} onClick={() => void move(d)}><span>{l}</span><span className="small muted">{formatDate(d, { weekday: 'short', month: 'short', day: 'numeric' })}</span></button>)}
         <button type="button" className="btn" onClick={() => void move(null)}>No deadline</button>

@@ -1,6 +1,6 @@
-// One place to add or find anything. On a computer it is the bar at the bottom ("/" or Ctrl/⌘ K); on a phone, + opens the same thing as a sheet.
+// The logic behind Add or find (src/app/Find.tsx): what a line means, how it is saved, and what already exists.
 // What was understood is shown before saving. Nothing typed is lost on failure or when it closes.
-import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent as RKeyboardEvent } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { X } from 'lucide-react'
 import { navigate, useRoute } from '../app/router'
 import { useSettings, useTables, useWrite } from '../data/store'
@@ -10,7 +10,7 @@ import { categories, formatMoney, parseMoney, type MoneyLine } from '../domain/m
 import { search, type Hit } from '../domain/search'
 import { duplicates, safeUrl } from '../domain/tasks'
 import { session } from '../platform'
-import { Dialog, Segmented } from '../ui/ui'
+import { Segmented } from '../ui/ui'
 import { toast } from '../ui/toast'
 import { openEvent, openTask } from './editors'
 
@@ -18,7 +18,6 @@ export interface PaletteEntry { kind: 'command' | 'page'; id: string; title: str
 type AddKind = CaptureKind | 'money'
 const DRAFT = 'lifeos.draft' // unsent text only, for this tab; cleared on save and sign-out
 const KINDS: [AddKind, string][] = [['task', 'Task'], ['requirement', 'Requirement'], ['event', 'Event'], ['inbox', 'Inbox'], ['note', 'Note'], ['money', 'Money']]
-const EXAMPLES = [['Quiz 3 fri 9am', 'a requirement'], ['Read chapter 4 tomorrow 45min', 'a task with a length'], ['spent 150 lunch', 'a money entry'], ['note: ask about the lab report', 'a note']]
 const ADDED: Record<CaptureKind, string> = { task: 'Task added', requirement: 'Requirement added', event: 'Event added', inbox: 'Kept in Inbox', note: 'Note added' }
 
 // One text for the bar and the sheet, so neither can hold an old copy.
@@ -33,7 +32,7 @@ function useReader() {
   return useMemo(() => (text: string, literal: string[] = []) => parseCapture(text, { tz, now: new Date(), subjects: data.subjects, projects: data.projects, categories: data.categories }, literal), [data.subjects, data.projects, data.categories, tz])
 }
 
-function useCapture(entries: PaletteEntry[], done: () => void) {
+export function useCapture(entries: PaletteEntry[], done: () => void) {
   const write = useWrite()
   const { data } = useTables('tasks', 'events', 'projects', 'subjects', 'goals', 'study_topics', 'inbox_items', 'notes', 'money_entries', 'money_budgets')
   const { timezone: tz, default_priority, currency } = useSettings()
@@ -136,10 +135,10 @@ function useCapture(entries: PaletteEntry[], done: () => void) {
   return { text, type, lines, many, cap, money, as, kind, setKind, literal, setLiteral, category, setCategory, place: linked ? null : place, leavePlace: () => setAway(here!.id), twin, hits, busy, error, submit, details, go, understand, d0, currency, names,
     openTwin: () => { reset(); done(); openTask(twin!.id) } }
 }
-type State = ReturnType<typeof useCapture>
+export type Finding = ReturnType<typeof useCapture>
 
 /** The line as LifeOS reads it: kind, recognised parts, and how it will be saved. */
-function Reading({ s }: { s: State }) {
+export function Reading({ s }: { s: Finding }) {
   const { cap, as, many, lines } = s
   if (!lines.length) return null
   return (
@@ -172,75 +171,5 @@ function Reading({ s }: { s: State }) {
       )}
       {s.twin && <p className="note warn" role="status"><span>You already have “{s.twin.title}” open.</span> <button type="button" className="btn btn-sm" onClick={s.openTwin}>Open it</button></p>}
     </div>
-  )
-}
-const hitText = (h: Hit) => <><span className="hit-title">{h.title}</span>{h.sub && <span className="small muted">{h.sub}</span>}</>
-
-/** The bar on wide screens. Combobox: focus stays in the field, arrows move through "Add" and what was found. */
-export function Bar({ entries, onMany }: { entries: PaletteEntry[]; onMany: () => void }) {
-  const input = useRef<HTMLInputElement>(null), list = useRef<HTMLUListElement>(null)
-  const [open, setOpen] = useState(false)
-  const s = useCapture(entries, () => { setOpen(false); setPicked(null) })
-  const [picked, setPicked] = useState<number | null>(null)
-  const id = useId()
-  const typed = s.lines.length > 0
-  // Enter adds, unless the text is the start of something that exists and says nothing new.
-  const words = s.text.trim().toLowerCase(), hit = s.hits[0]
-  const known = typed && words.length > 2 && !s.money && s.kind === null && !!hit && !hit.faded && (!s.cap.spans.length || hit.title.toLowerCase().startsWith(words))
-    && (hit.title.toLowerCase().startsWith(words) || (['page', 'subject', 'command'].includes(hit.kind) && ` ${hit.title.toLowerCase()}`.includes(` ${words}`)))
-  // "Add" comes first, or right after what the text already names.
-  const rows: ('add' | Hit)[] = !typed ? s.hits : known ? [hit, 'add', ...s.hits.slice(1)] : ['add', ...s.hits]
-  const count = rows.length, active = picked ?? (typed ? 0 : -1)
-  useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }) }, [active])
-  useEffect(() => {
-    const on = () => { input.current?.focus(); input.current?.select() }
-    addEventListener('lifeos:bar', on)
-    return () => removeEventListener('lifeos:bar', on)
-  }, [])
-  const choose = (i: number) => { const r = rows[i]; if (r === 'add') void s.submit(); else if (r) s.go(r) }
-  function onKey(e: RKeyboardEvent) {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setOpen(true); if (count) setPicked((active + (e.key === 'ArrowDown' ? 1 : -1) + count) % count) }
-    else if (e.key === 'Escape') { setPicked(null); input.current?.blur() } // the text stays, ready to go on with
-    else if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); if (e.ctrlKey || e.metaKey) void s.submit(); else if (active >= 0) choose(active) }
-  }
-  return (
-    <form className="bar" aria-label="Add or find" onSubmit={(e: FormEvent) => { e.preventDefault(); void s.submit() }} onFocus={() => setOpen(true)}
-      onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) { setOpen(false); setPicked(null) } }}>
-      {open && <div className="bar-sheet" onMouseDown={e => e.preventDefault() /* the field keeps focus; Safari gives none to a pressed button, which would close this first */}>
-        {s.error && <p className="form-error" role="alert">{s.error}</p>}
-        <Reading s={s} />
-        <ul ref={list} role="listbox" id={`${id}-list`} aria-label={typed ? 'Add or open' : 'Go to'} className={`hits ${typed ? '' : 'hits-go'}`}>
-          {rows.map((r, n) => r === 'add'
-            ? <li key="add" id={`${id}-${n}`} role="option" aria-selected={n === active} onClick={() => choose(n)}><span className="hit-title">{s.busy ? 'Saving…' : `Add as ${s.as === 'inbox' ? 'an Inbox item' : `${/^[ae]/.test(s.as) ? 'an' : 'a'} ${s.as === 'money' ? 'money entry' : s.as}`}`}</span><kbd aria-hidden="true">Enter</kbd></li>
-            : <li key={`${r.kind}${r.id}`} id={`${id}-${n}`} role="option" aria-selected={n === active} className={r.faded ? 'faded' : ''} onClick={() => choose(n)}>{hitText(r)}<kbd aria-hidden="true">Enter</kbd></li>)}
-        </ul>
-      </div>}
-      <input ref={input} value={s.text} onChange={e => { s.type(e.target.value); setPicked(null); setOpen(true) }} onKeyDown={onKey} autoComplete="off" placeholder="Add or find anything"
-        onPaste={e => { const t = e.clipboardData.getData('text'); if (/\S\s*\n\s*\S/.test(t)) { e.preventDefault(); s.type([s.text, t].filter(Boolean).join('\n')); onMany() } }}
-        role="combobox" aria-label="Add or find" aria-expanded={open} aria-controls={`${id}-list`} aria-autocomplete="list" aria-activedescendant={open && active >= 0 ? `${id}-${active}` : undefined} aria-keyshortcuts="/ Control+K Meta+K" />
-      {typed ? <button type="button" className="btn btn-on-bar" onClick={s.details}>More details</button> : <kbd aria-hidden="true">/</kbd>}
-      <button type="submit" className="btn btn-now" disabled={s.busy}>Add</button>
-    </form>
-  )
-}
-
-/** The same as a sheet: phones, and several lines at once. */
-export function CaptureSheet({ entries, onClose }: { entries: PaletteEntry[]; onClose: () => void }) {
-  const s = useCapture(entries, onClose)
-  return (
-    <Dialog open onClose={onClose} title="Add or find" footer={<>
-      {!s.many && <button type="button" className="btn left" onClick={s.details} disabled={!s.lines.length}>More details</button>}
-      <button type="submit" form="capture" className="btn btn-primary" disabled={s.busy || !s.lines.length}>{s.busy ? 'Saving…' : s.many ? `Add ${s.lines.length} items` : 'Add'}</button></>}>
-      <form id="capture" className="capture" onSubmit={e => { e.preventDefault(); void s.submit() }}>
-        {s.error && <p className="form-error" role="alert">{s.error}</p>}
-        <textarea className="textarea capture-text" data-focus rows={Math.min(8, Math.max(2, s.text.split('\n').length))} value={s.text} aria-label="What is on your mind?" placeholder="Quiz 3 fri 9am, or spent 150 lunch" enterKeyHint="done"
-          onChange={e => s.type(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void s.submit() } }} />
-        <Reading s={s} />
-        {!s.lines.length && <section aria-label="Examples"><h3 className="group-title">For example</h3>
-          <ul className="hits">{EXAMPLES.map(([line, what]) => <li key={line}><button type="button" onClick={e => { s.type(line); e.currentTarget.form?.querySelector('textarea')?.focus() }}><span className="hit-title">{line}</span><span className="small muted">{what}</span></button></li>)}</ul></section>}
-        {!s.many && s.hits.length > 0 && <section aria-label={s.lines.length ? 'Already in LifeOS' : 'Go to'}><h3 className="group-title">{s.lines.length ? 'Already in LifeOS' : 'Go to'}</h3>
-          <ul className="hits">{s.hits.map(h => <li key={`${h.kind}${h.id}`} className={h.faded ? 'faded' : ''}><button type="button" onClick={() => s.go(h)}>{hitText(h)}</button></li>)}</ul></section>}
-      </form>
-    </Dialog>
   )
 }

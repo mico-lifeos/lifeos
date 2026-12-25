@@ -1,15 +1,14 @@
 // Focus sessions: explicit start and stop, stored as a row, so a running session survives a reload and shows on every device.
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Square } from 'lucide-react'
+import { useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { href, navigate, useRoute } from '../app/router'
 import { useSettings, useTables, useWrite } from '../data/store'
 import { minutesLabel } from '../domain/dates'
 import { sessionMinutes } from '../domain/insights'
 import type { FocusSession, Task } from '../domain/types'
-import { platform } from '../platform'
+import { platform, session as kept } from '../platform'
 import { Dialog, Field } from '../ui/ui'
 import { dismiss, toast } from '../ui/toast'
 import { useNow } from '../views/useNow'
-import { openTask } from './editors'
 import { useTaskActions } from './actions'
 
 // ---- how long was it really? One dialog, opened from anywhere, answered with minutes (0 = discard, null = never mind).
@@ -24,7 +23,7 @@ function MinutesDialog() {
   const done = (n: number | null) => { setQ(null); q.answer(n) }
   const n = Number(value), ok = Number.isInteger(n) && n >= 1 && n <= q.max
   return (
-    <Dialog open onClose={() => done(null)} title={q.title} footer={<>
+    <Dialog open small onClose={() => done(null)} title={q.title} footer={<>
       <button type="button" className="btn left" onClick={() => done(0)}>Discard session</button>
       <button type="submit" form="minutes" className="btn btn-primary" disabled={!ok}>Save</button></>}>
       <form id="minutes" style={{ display: 'grid', gap: 16 }} onSubmit={e => { e.preventDefault(); if (ok) done(n) }}>
@@ -78,21 +77,35 @@ export function useFocus() {
       if (saved && !quiet) toast({ message: `Recorded ${minutesLabel(sessionMinutes(saved))}`, action: { label: 'Discard', run: () => void write.remove('focus_sessions', [s.id]) } })
       return !!saved
     }
+    /** True once a session for this task runs. */
+    async function start(t?: Task) {
+      if (running && running.task_id === (t?.id ?? null)) return true
+      if (running && !await stop(running, true)) return false
+      if (!await write.insert('focus_sessions', [{ task_id: t?.id ?? null, subject_id: t?.subject_id ?? null, started_at: new Date().toISOString() }])) return false
+      if (t?.status === 'todo' || t?.status === 'inbox') void write.update('tasks', t.id, { status: 'in_progress' })
+      return true
+    }
     return {
-      running, stop,
-      async start(t?: Task) {
-        if (running && running.task_id === (t?.id ?? null)) return
-        if (running && !await stop(running, true)) return
-        if (await write.insert('focus_sessions', [{ task_id: t?.id ?? null, subject_id: t?.subject_id ?? null, started_at: new Date().toISOString() }])) {
-          if (t?.status === 'todo' || t?.status === 'inbox') void write.update('tasks', t.id, { status: 'in_progress' })
-        }
-      },
-      async finish(t: Task) { if (await stop(running, true)) await actions.complete(t) },
+      running, stop, start,
+      /** Starts, and goes to the quiet page where only this task stands. */
+      async begin(t?: Task) { if (await start(t)) navigate('/focus') },
+      async finish(t: Task) { if (!await stop(running, true)) return false; await actions.complete(t); return true },
     }
   }, [running, tasks, default_estimate, write, actions])
 }
 
-/** Floating bar while a session runs. */
+const moreKey = (id: string) => `lifeos.more.${id}`
+/** Where a running session stands. Its aim is the task's estimate, or the usual length, and what was added on this device. */
+export function useTimer(s: FocusSession, task?: Task) {
+  const now = useNow(1000), { default_estimate } = useSettings(), [, again] = useReducer((n: number) => n + 1, 0)
+  const base = task?.estimate_min ?? default_estimate, target = base + (Number(kept.get(moreKey(s.id))) || 0)
+  const secs = Math.max(0, Math.floor((+now - +new Date(s.started_at)) / 1000)), left = target * 60 - secs
+  return { secs, target, left, more: (n: number) => { kept.set(moreKey(s.id), String(Math.max(target, Math.ceil(secs / 60)) + n - base)); again() } }
+}
+/** 1:04:09, 24:31, and +2:05 once the time has passed. */
+export const timer = (left: number) => { const s = Math.abs(left), h = Math.floor(s / 3600), two = (n: number) => String(n).padStart(2, '0'); return `${left < 0 ? '+' : ''}${h ? `${h}:${two(Math.floor(s / 60) % 60)}` : Math.floor(s / 60)}:${two(s % 60)}` }
+
+/** What runs is always in sight: one line at the edge of every other page. */
 export function FocusBar() {
   const { data } = useTables('focus_sessions', 'tasks')
   const running = data.focus_sessions.find(s => !s.ended_at)
@@ -100,29 +113,21 @@ export function FocusBar() {
 }
 
 function Running({ session, task }: { session: FocusSession; task?: Task }) {
-  const now = useNow(1000)
-  const { stop, finish } = useFocus()
-  const { default_estimate } = useSettings()
-  const secs = Math.max(0, Math.floor((+now - +new Date(session.started_at)) / 1000))
-  const target = task?.estimate_min ?? default_estimate
-  const told = useRef(secs >= target * 60) // no notice for a target already passed when the page opened
+  const { stop, finish } = useFocus(), { secs, target, left } = useTimer(session, task), here = useRoute().name === 'focus'
+  const told = useRef(left <= 0 ? target : 0) // no notice for an aim already passed when the page opened
   useEffect(() => {
-    if (told.current || secs < target * 60) return
-    told.current = true
-    const text = `${minutesLabel(target)} on ${task ? `“${task.title}”` : 'this session'}. ${task?.estimate_min ? 'That is your estimate.' : 'A good point for a break.'}`
-    notice = toast({ message: text, duration: 15000 })
+    if (left > 0 || told.current === target) return
+    told.current = target
+    const text = `${minutesLabel(target)} on ${task ? `“${task.title}”` : 'this session'}. ${task?.estimate_min === target ? 'That is your estimate.' : 'A good point for a break.'}`
+    if (!here) notice = toast({ message: text, duration: 15000 })
     void platform().notify(text)
-  }, [secs, target, task])
-  const clock = `${secs >= 3600 ? `${Math.floor(secs / 3600)}:` : ''}${String(Math.floor(secs / 60) % 60).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}`
+  }, [left, target, task, here])
+  if (here) return null
   return (
     <section className="focusbar" aria-label="Focus session">
-      <span className="focus-ring" style={{ ['--p' as string]: `${Math.min(100, (secs / (target * 60)) * 100)}%` }} aria-hidden="true" />
-      <div className="focus-main">
-        {task ? <button type="button" className="focus-title" onClick={() => openTask(task.id)}>{task.title}</button> : <span className="focus-title">Focus session</span>}
-        <span className="small muted num" role="timer" aria-label={`${Math.floor(secs / 60)} of ${target} minutes`}>{clock} <span aria-hidden="true">/ {minutesLabel(target)}</span></span>
-      </div>
-      <button type="button" className="btn btn-sm" onClick={() => void stop()}><Square size={13} aria-hidden="true" />Stop</button>
-      {task && <button type="button" className="btn btn-sm btn-primary" onClick={() => void finish(task)}><Check size={14} aria-hidden="true" />Done</button>}
+      <a href={href('/focus')}><b>{task?.title ?? 'Focus session'}</b><span className="num" role="timer" aria-label={`${Math.floor(secs / 60)} of ${target} minutes`}>{left > 0 ? `${timer(left)} left` : `${timer(left)} over`}</span></a>
+      <button type="button" className="text" onClick={() => void stop()}>Stop</button>
+      {task && <button type="button" className="text" onClick={() => void finish(task)}>Finished</button>}
     </section>
   )
 }

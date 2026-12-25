@@ -1,11 +1,12 @@
 import { Component, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode, useLayoutEffect } from 'react'
 import { Check, X } from 'lucide-react'
+import { clock, hhmm, minutesOf, parseClock } from '../domain/dates'
 import { registerToastHost } from './toast'
 
-/** Native <dialog>: focus trap, Escape and focus return come from the platform. */
+/** Native <dialog>: focus trap, Escape and focus return come from the platform. It slides in beside the page; a short question (`small`) stands in the middle. */
 // `dirty`: unsaved input asks before closing, so typed text is never silently discarded.
-export function Dialog({ open, onClose, title, children, footer, wide, dirty }: {
-  open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; wide?: boolean; dirty?: boolean
+export function Dialog({ open, onClose, title, children, footer, wide, small, dirty }: {
+  open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; wide?: boolean; small?: boolean; dirty?: boolean
 }) {
   const ref = useRef<HTMLDialogElement>(null)
   const toastHost = useRef<HTMLDivElement>(null)
@@ -24,12 +25,12 @@ export function Dialog({ open, onClose, title, children, footer, wide, dirty }: 
   useLayoutEffect(() => { const d = ref.current; return () => { if (d?.open) d.close() } }, []) // closing, not only removing, returns the focus
   const close = async () => { if (!dirty || await confirmDiscard()) onClose() }
   return (
-    <dialog ref={ref} className={`dialog ${wide ? 'wide' : ''}`} aria-labelledby={id}
+    <dialog ref={ref} className={`dialog ${wide ? 'wide' : small ? 'ask-box' : ''}`} aria-labelledby={id}
       onCancel={e => { if (e.target !== ref.current) return; e.preventDefault(); void close() }}>
       {open && <>
         <div className="dialog-head">
           <h2 id={id}>{title}</h2>
-          <button type="button" className="icon-btn sm" aria-label="Close" onClick={() => void close()}><X size={18} /></button>
+          <button type="button" className="icon-btn" aria-label="Close" onClick={() => void close()}><X size={20} aria-hidden="true" /></button>
         </div>
         <div className="dialog-body">{children}</div>
         {footer && <div className="dialog-foot">{footer}</div>}
@@ -77,7 +78,7 @@ export class Boundary extends Component<{ children: ReactNode }, { error: Error 
       <div className="state state-error" role="alert">
         <h1 className="small">This page could not be loaded</h1>
         <p>The connection dropped, or LifeOS was updated since you opened it. Your data is safe.</p>
-        <div className="row"><button className="btn btn-primary" onClick={() => location.reload()}>Reload LifeOS</button><a className="btn" href="#/today">Back to Now</a></div>
+        <div className="row"><button className="btn btn-primary" onClick={() => location.reload()}>Reload LifeOS</button><a className="btn" href="#/today">Back to Today</a></div>
       </div>
     )
     return (
@@ -96,6 +97,20 @@ export function DateField({ label, value, onSave }: { label: string; value: stri
   const [v, setV] = useState(value)
   useEffect(() => setV(value), [value])
   return <input className="input narrow" type="date" aria-label={label} value={v} onChange={e => setV(e.target.value)} onBlur={() => { if (v !== value) onSave(v) }} />
+}
+
+/** A time of day, always with AM or PM, whatever clock the device uses. Gives 'HH:mm', '' when empty and '?' while it is not a time yet. */
+export function TimeField({ value, onChange, label, id, required, className = 'input narrow', onLeave }: { value: string; onChange: (v: string) => void; label?: string; id?: string; required?: boolean; className?: string; onLeave?: () => void }) {
+  const said = (v: string) => (/^\d\d:\d\d$/.test(v) ? clock(minutesOf(v)) : ''), hints = useId(), wrong = useId()
+  const [text, setText] = useState(() => said(value)), [bad, setBad] = useState(false), typing = useRef(false)
+  useEffect(() => { if (!typing.current && value !== '?') setText(said(value)) }, [value])
+  return <>
+    <input id={id} className={className} type="text" autoComplete="off" placeholder="9:30 AM" list={hints} aria-label={label} aria-required={required || undefined} aria-invalid={bad || undefined} aria-describedby={bad ? wrong : undefined} value={text}
+      onChange={e => { typing.current = true; setText(e.target.value); setBad(false); const m = parseClock(e.target.value); onChange(!e.target.value.trim() ? '' : m === null ? '?' : hhmm(m)) }}
+      onBlur={() => { typing.current = false; const m = parseClock(text); if (m !== null) setText(clock(m)); setBad(!!text.trim() && m === null); onLeave?.() }} />
+    <datalist id={hints}>{Array.from({ length: 34 }, (_, i) => <option key={i} value={clock(360 + i * 30)} />)}</datalist>
+    {bad && <span className="err" id={wrong} role="alert">Write a time like 9:30 AM.</span>}
+  </>
 }
 
 export function CheckButton({ checked, onChange, label, priority = 0 }: { checked: boolean; onChange: () => void; label: string; priority?: number }) {
@@ -158,7 +173,7 @@ export function ConfirmHost() {
   if (!q) return null
   const ready = !q.typed || typed.trim().toUpperCase() === q.typed
   return (
-    <Dialog open onClose={() => q.answer(false)} title={q.title} footer={<>
+    <Dialog small open onClose={() => q.answer(false)} title={q.title} footer={<>
       <button type="button" className="btn" data-focus={(q.danger && !q.typed) || undefined} onClick={() => q.answer(false)}>Cancel</button>
       <button type="submit" form="confirm-form" className={`btn ${q.danger ? 'btn-danger' : 'btn-primary'}`} data-focus={(!q.danger) || undefined} disabled={!ready}>{q.confirm}</button>
     </>}>

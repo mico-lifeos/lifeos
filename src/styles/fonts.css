@@ -1,11 +1,3 @@
-/* Barlow, Barlow Semi Condensed and Barlow Condensed: self-hosted (CSP font-src 'self'), OFL-1.1. Only the weights in use. */
-@import '@fontsource/barlow/latin-400.css';
-@import '@fontsource/barlow/latin-500.css';
-@import '@fontsource/barlow/latin-600.css';
-@import '@fontsource/barlow/latin-ext-400.css';
-@import '@fontsource/barlow-semi-condensed/latin-500.css';
-@import '@fontsource/barlow-semi-condensed/latin-600.css';
-@import '@fontsource/barlow-condensed/latin-500.css';
-@import '@fontsource/barlow-condensed/latin-600.css';
-@import '@fontsource/barlow-condensed/latin-ext-500.css';
-@import '@fontsource/barlow-condensed/latin-ext-600.css';
+/* Inter 4.1 (SIL Open Font License 1.1, see src/assets/fonts/Inter-LICENSE.txt), cut to the characters the app uses by scripts/subset-font.py.
+   Two axes stay: weight, and optical size, so large words get the tight display forms and small text the open ones. */
+@font-face { font-family: 'LifeOS Sans'; src: url('../assets/fonts/inter-lifeos.woff2') format('woff2'); font-weight: 300 700; font-style: normal; font-display: swap; }

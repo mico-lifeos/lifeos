@@ -4,7 +4,7 @@ import { useSaveSettings, useSettings } from '../data/store'
 import { TODAY_CARDS, column, moveCard, resolveLayout, type CardId } from '../domain/layout'
 import { Dialog } from '../ui/ui'
 
-/** Show, hide and reorder the sections under the road. Buttons instead of dragging, so it works the same by touch, mouse and keyboard. */
+/** Show, hide and reorder what stands below the first screen. Buttons instead of dragging, so it works the same by touch, mouse and keyboard. */
 export function CustomizeToday({ onClose }: { onClose: () => void }) {
   const { today_layout } = useSettings()
   const save = useSaveSettings()
@@ -18,7 +18,7 @@ export function CustomizeToday({ onClose }: { onClose: () => void }) {
   }
   const toggle = (id: CardId) => setL(s => { const hidden = new Set(s.hidden); if (!hidden.delete(id)) hidden.add(id); return { ...s, hidden } })
   return (
-    <Dialog open onClose={onClose} title="Arrange Now" footer={<>
+    <Dialog open onClose={onClose} title="Arrange Today" footer={<>
       <div className="left"><button type="button" className="btn btn-ghost" disabled={busy} onClick={() => void commit(null)}>Reset to default</button></div>
       <button type="button" className="btn" onClick={onClose}>Cancel</button>
       <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void commit(l)}>Save</button>

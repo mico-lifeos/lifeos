@@ -1,6 +1,7 @@
-// Task and event forms. openTask(id) shows a saved task in the side panel (TaskPanel); the full form is for new tasks and the rarer fields.
+// Task and event forms. openTask(id) shows a saved task in the sheet beside the page (TaskSheet); the full form is for new tasks and the rarer fields.
 import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { Play, Plus, Trash2 } from 'lucide-react'
+import { setQuery, stepBack, useRoute } from '../app/router'
 import type { CalItem } from '../domain/calendar'
 import { useSettings, useTables, useWrite } from '../data/store'
 import { addDays, localDate, localTime, today, zoned } from '../domain/dates'
@@ -23,12 +24,16 @@ type Open =
 let current: Open = null
 const subs = new Set<() => void>()
 const set = (o: Open) => { current = o; subs.forEach(s => s()) }
-let panel: string | null = null
-/** What opened the panel last: it gets the focus back. */
+/** What opened the sheet last: it gets the focus back. */
 export const panelOpener: { el: HTMLElement | null } = { el: null }
-const setPanel = (id: string | null) => { if (id && !(document.activeElement as HTMLElement | null)?.closest('.panel')) panelOpener.el = document.activeElement as HTMLElement | null; panel = id; subs.forEach(s => s()) }
-export const closePanel = () => setPanel(null)
-export const usePanel = () => useSyncExternalStore(cb => { subs.add(cb); return () => subs.delete(cb) }, () => panel)
+/** The open task stands in the address: Back closes it, and a reload keeps it. */
+export const usePanel = () => useRoute().query.get('task')
+export const closePanel = () => stepBack({ task: null })
+function setPanel(id: string) {
+  const el = document.activeElement as HTMLElement | null
+  if (!el?.closest('.sheet')) panelOpener.el = el
+  setQuery({ task: id }, !new URLSearchParams(location.hash.split('?')[1]).has('task'))
+}
 export const openTask = (id?: string, defaults?: Partial<Task> & { requirement_type?: RequirementType }) => (id ? setPanel(id) : set({ type: 'task', defaults }))
 export const editTask = (id: string) => set({ type: 'task', id })
 export const openEvent = (id?: string, defaults?: Partial<CalendarEvent>, occurrence?: string) => set({ type: 'event', id, defaults, occurrence })

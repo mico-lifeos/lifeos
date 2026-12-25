@@ -62,9 +62,18 @@ const fmt = (opts: Intl.DateTimeFormatOptions) => {
 /** Format a date-only value (no zone conversion). */
 export const formatDate = (d: ISODate, opts: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' }) =>
   fmt({ ...opts, timeZone: 'UTC' }).format(new Date(toUTC(d)))
-export const formatTime = (iso: ISOTime, tz: string) => fmt({ hour: 'numeric', minute: '2-digit', timeZone: tz }).format(new Date(iso))
-export const formatDateTime = (iso: ISOTime, tz: string) =>
-  fmt({ month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: tz }).format(new Date(iso))
+// Times are always shown on a 12-hour clock with AM or PM, also at both ends of a range, and never depend on the device's own format.
+const half = (m: number) => (Math.floor(m / 60) % 24 < 12 ? 'AM' : 'PM')
+const day24 = (m: number) => ((Math.round(m) % 1440) + 1440) % 1440
+/** Minutes after midnight as “8:00 AM”. A value past midnight counts on: 1500 is “1:00 AM”. */
+export const clock = (m: number) => { const t = day24(m); return `${Math.floor(t / 60) % 12 || 12}:${pad(t % 60)} ${half(t)}` }
+/** A mark on a time line: “8 AM”, “12 PM”; with minutes only when there are any. */
+export const clockMark = (m: number) => { const t = day24(m); return t % 60 ? clock(t) : `${Math.floor(t / 60) % 12 || 12} ${half(t)}` }
+export const clockRange = (a: number, b: number) => `${clock(a)} to ${clock(b)}`
+export const hhmm = (m: number) => { const t = day24(m); return `${pad(Math.floor(t / 60))}:${pad(t % 60)}` }
+export const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5))
+export const formatTime = (iso: ISOTime, tz: string) => clock(localMinutes(iso, tz))
+export const formatDateTime = (iso: ISOTime, tz: string) => `${formatDate(localDate(iso, tz))}, ${formatTime(iso, tz)}`
 
 /** "Today", "Tomorrow", "Yesterday", weekday within a week, else "Mon, Dec 15". */
 export function relativeDay(d: ISODate, todayDate: ISODate) {
@@ -81,6 +90,20 @@ export function relativeDay(d: ISODate, todayDate: ISODate) {
 export const dayIn = (d: ISODate, ref: ISODate) => relativeDay(d, ref).replace(/^(Today|Tomorrow|Yesterday)/, m => m.toLowerCase())
 /** “Fri 25”. */
 export const dayLabel = (d: ISODate) => `${formatDate(d, { weekday: 'short' })} ${Number(d.slice(8))}`
-/** Keeps “6 h 30 min” on one line in a headline. */
-export const glue = (s: string) => s.replace(/(\d|h) (?=h\b|min\b|\d+ min\b)/g, '$1\u00a0')
+/** Keeps “6 h 30 min” and “9:30 AM” on one line in a headline. */
+export const glue = (s: string) => s.replace(/(\d|h) (?=h\b|min\b|\d+ min\b|[AP]M\b)/g, '$1\u00a0')
 export const minutesLabel = (m: number) => (m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`)
+/** A length inside a sentence: “32 minutes”, “2 hours”, “2 h 45 min”. */
+export const long = (m: number) => (m < 60 ? `${m} minute${m === 1 ? '' : 's'}` : m % 60 ? minutesLabel(m) : `${m / 60} hour${m === 60 ? '' : 's'}`)
+/** Minutes from “9:30 am”, “930”, “9a”, “14:00” or “noon”; null when it is not a time. A bare 1 to 6 means the afternoon: the field shows AM or PM at once, so it can be corrected. */
+export function parseClock(text: string): number | null {
+  const t = text.trim().toLowerCase().replace(/[.\s]+/g, '')
+  if (t === 'noon' || t === '12nn') return 720
+  if (t === 'midnight') return 0
+  const m = /^(\d{1,2})(?::?(\d{2}))?([ap])?m?$/.exec(t)
+  if (!m) return null
+  const h = Number(m[1]), min = Number(m[2] ?? 0)
+  if (min > 59 || h > 23 || (m[3] && (h < 1 || h > 12))) return null
+  if (m[3]) return ((h % 12) + (m[3] === 'p' ? 12 : 0)) * 60 + min
+  return (h >= 1 && h <= 6 && !m[1].startsWith('0') ? h + 12 : h) * 60 + min
+}

@@ -5,22 +5,20 @@ import { formatMoney, parseMoney } from '../domain/money'
 import { safeUrl } from '../domain/tasks'
 import type { InboxItem, InboxKind } from '../domain/types'
 import { navigate } from '../app/router'
-import { openEvent, openTask } from '../features/editors'
-import { Empty, ErrorState, Loading, PageHead, Segmented } from '../ui/ui'
+import { openEvent, openTask } from './editors'
+import { Segmented } from '../ui/ui'
 import { toast } from '../ui/toast'
 
 const KIND_LABEL: Record<InboxKind, string> = { note: 'Note', task: 'Task', idea: 'Idea', url: 'Link', academic: 'Academic', project: 'Project', reminder: 'Reminder' }
 const OUTCOME: Record<string, string> = { task: 'Became a task', event: 'Became an event', project: 'Became a project', requirement: 'Became a requirement', note: 'Became a note', money: 'Entered in Money', archived: 'Archived' }
 
-export default function Inbox() {
-  const { data, ready, error, refetch } = useTables('inbox_items', 'money_entries', 'money_budgets')
+/** Written down quickly, sorted here: say what each one is, or put it away. */
+export function InboxList() {
+  const { data } = useTables('inbox_items', 'money_entries', 'money_budgets')
   const { timezone: tz, currency } = useSettings()
   const write = useWrite()
   const [show, setShow] = useState<'open' | 'processed'>('open')
   const [text, setText] = useState('')
-
-  if (error) return <ErrorState error={error} onRetry={refetch} />
-  if (!ready) return <Loading label="Loading inbox" />
 
   const list = data.inbox_items.filter(i => (show === 'open' ? !i.processed_at : !!i.processed_at))
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
@@ -51,13 +49,13 @@ export default function Inbox() {
     if (!(await write.insert('events', [{ id, title: titleOf(i), notes: notesOf(i), start_at: zoned(d, '09:00', tz), end_at: zoned(d, '10:00', tz) }]))) return
     await done(i, 'event')
     openEvent(id)
-    toast({ message: 'Event created for tomorrow 09:00. Adjust the time.' })
+    toast({ message: 'Added to your calendar for tomorrow, 9:00 AM. Change the time if it is another one.' })
   }
   async function toProject(i: InboxItem) {
     const id = crypto.randomUUID()
     if (!(await write.insert('projects', [{ id, name: titleOf(i).slice(0, 120), description: notesOf(i), links: linksOf(i), status: 'planned' }]))) return
     await done(i, 'project')
-    navigate(`/projects/${id}`)
+    navigate(`/tasks?view=project&id=${id}`)
   }
   async function toNote(i: InboxItem) {
     const id = crypto.randomUUID()
@@ -80,41 +78,15 @@ export default function Inbox() {
     if (await write.remove('inbox_items', [i.id])) toast({ message: 'Deleted', action: { label: 'Undo', run: () => void write.insert('inbox_items', [snap]) } })
   }
 
-  return (
-    <>
-      <PageHead title="Inbox" sub="Written down now, sorted later. Say what each one is, or archive it." />
-      <form className="quick-add inbox-add" onSubmit={add}>
-        <input className="input" value={text} onChange={e => setText(e.target.value)} placeholder="Write it down" aria-label="Add to inbox" />
-        <button className="btn btn-primary" disabled={!text.trim()}>Add</button>
-      </form>
-      <div className="toolbar"><Segmented label="Show" value={show} onChange={setShow} options={[['open', `To sort (${data.inbox_items.filter(i => !i.processed_at).length})`], ['processed', 'Sorted']]} /></div>
-      <section className="card">
-        {list.length === 0 ? <Empty title={show === 'open' ? 'Nothing to sort' : 'Nothing sorted yet'}>{show === 'open' ? 'Everything you wrote down is sorted.' : undefined}</Empty> : (
-          <ul className="list">
-            {list.map(i => {
-              const url = safeUrl(i.url)
-              return (
-                <li key={i.id} className="task plain inbox-item">
-                  <div>
-                    <p className="task-title">{i.content}</p>
-                    <span className="task-meta">
-                      <span>{KIND_LABEL[i.kind]}</span><span>{formatDateTime(i.created_at, tz)}</span>
-                      {url && <a href={url} target="_blank" rel="noopener noreferrer">{new URL(url).hostname}</a>}
-                      {i.outcome && <span>{OUTCOME[i.outcome]}</span>}
-                    </span>
-                  </div>
-                  <div className="task-side">
-                    {!i.processed_at ? <div className="segmented" role="group" aria-label={`What is “${titleOf(i)}”?`}>
-                      {([['Task', () => toTask(i)], ['Requirement', () => toTask(i, true)], ['Event', () => toEvent(i)], ['Project', () => toProject(i)], ['Note', () => toNote(i)], ...(moneyIn(i) ? [['Money', () => toMoney(i)]] : []), ['Archive', () => archive(i)], ['Delete', () => remove(i)]] as [string, () => unknown][]).map(([name, run]) => <button key={name} type="button" onClick={() => void run()}>{name}</button>)}
-                    </div> : <button type="button" className="btn btn-sm" onClick={() => write.update('inbox_items', i.id, { processed_at: null, outcome: null })}>Move back</button>}
-                    {i.processed_at && <button type="button" className="btn btn-sm btn-ghost" aria-label={`Delete ${titleOf(i)}`} onClick={() => remove(i)}>Delete</button>}
-                  </div>
-                </li>
-              )
-            })}
-          </ul>
-        )}
-      </section>
-    </>
-  )
+  const undo = (i: InboxItem) => void write.update('inbox_items', i.id, { processed_at: null, outcome: null })
+  const sorted = data.inbox_items.some(i => i.processed_at)
+  return <>
+    <form className="add-line" onSubmit={add}><input className="input" value={text} onChange={e => setText(e.target.value)} placeholder="Write it down" aria-label="Add to inbox" /><button className="btn" disabled={!text.trim()}>Add</button></form>
+    {(sorted || show === 'processed') && <div className="tools"><Segmented label="Show" value={show} onChange={setShow} options={[['open', 'To sort'], ['processed', 'Sorted']]} /></div>}
+    {!list.length ? <div className="first"><p className="lead">{show === 'open' ? 'Everything you wrote down is sorted.' : 'Nothing is sorted yet.'}</p></div> : <ul className="lines inbox-list">{list.map(i => { const url = safeUrl(i.url), name = titleOf(i); return (
+      <li key={i.id}><p className="said">{i.content}</p><span className="num">{formatDateTime(i.created_at, tz)}</span>
+        <p>{[KIND_LABEL[i.kind], i.outcome && OUTCOME[i.outcome].toLowerCase()].filter(Boolean).join(', ')}{url && <>, <a href={url} target="_blank" rel="noopener noreferrer">{new URL(url).hostname}</a></>}</p>
+        <div className="pills" role="group" aria-label={`What is “${name}”?`}>{(i.processed_at ? [['Move back', () => undo(i)], ['Delete', () => remove(i)]]
+          : [['Task', () => toTask(i)], ['Schoolwork', () => toTask(i, true)], ['Event', () => toEvent(i)], ['Project', () => toProject(i)], ['Note', () => toNote(i)], ...(moneyIn(i) ? [['Money', () => toMoney(i)]] : []), ['Put away', () => archive(i)], ['Delete', () => remove(i)]] as [string, () => unknown][]).map(([label, run]) => <button key={label as string} type="button" className="pill" onClick={() => void (run as () => unknown)()}>{label as string}</button>)}</div></li>) })}</ul>}
+  </>
 }

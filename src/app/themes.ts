@@ -1,49 +1,65 @@
-// Theme registry. A theme is the ground, the road and the colours that carry meaning; styles/base.css uses nothing else, so a new
-// theme is one entry here. Contrast is enforced for every theme and scheme by themes.test.ts.
+// Theme registry. A theme is one material (light/materials.ts) and the colours of everything that stands before it. The styles use
+// nothing else, so a new theme is one material and one entry here. themes.test.ts holds every pair of colours to its contrast.
+import type { ThemeId } from '../light/materials'
+export type { ThemeId }
 export type Scheme = 'dark' | 'light'
 
-export interface ThemeBase {
-  bg: string; up: string             // ground, and a raised or selected surface
-  ink: string; ink2: string          // text, and quieter text
-  line: string                       // rules between things
-  road: string; road2: string        // the band that shows time, and its hour lines
-  on: string; on2: string            // text on the road
-  bar: string; onBar: string; onBar2: string // the command bar
-  now: string; onNow: string         // the present moment and what is chosen; always a fill with dark text
-  over: string                       // too much, late, or lost
-  go: string                         // room, and the limit line
+export interface Theme {
+  name: string; mood: string; scheme: Scheme
+  ground: string                      // the wall without light; also the page when the material is switched off
+  ink: string; ink2: string           // text, and quieter text
+  late: string                        // late, over, lost
+  paper: string; paper2: string       // panels, and what stands on them
+  shutter: string; work: string       // a commitment, and planned work
+  sky: string; hot: string            // free time where it is drawn flat, and its brightest edge
+  accent: string                      // the present moment, what is chosen, the target
+  veil: [string, string]              // the flat version of the light, from beside the window to far away
+  /** Colour of the light late in the day (linear). */
+  dusk: [number, number, number]
 }
-export interface Theme { id: ThemeId; name: string; mood: string; dark: ThemeBase; light: ThemeBase }
-
-export const THEME_IDS = ['road', 'plain', 'guide'] as const
-export type ThemeId = typeof THEME_IDS[number]
 
 export const THEMES: Record<ThemeId, Theme> = {
-  road: {
-    id: 'road', name: 'Road', mood: 'Concrete by day, asphalt by night, yellow for now',
-    light: { bg: '#dcdfdd', up: '#ebedeb', ink: '#191c1d', ink2: '#474e4f', line: '#b3bab6', road: '#2a2e30', road2: '#43494b', on: '#f1f2ee', on2: '#b9c0be', bar: '#191c1d', onBar: '#f1f2ee', onBar2: '#a9b1af', now: '#ffc51f', onNow: '#191c1d', over: '#a81f18', go: '#005c42' },
-    dark: { bg: '#1a1d1e', up: '#262b2c', ink: '#ecede8', ink2: '#a9b1b0', line: '#3d4344', road: '#0c0e0f', road2: '#2c3132', on: '#ecede8', on2: '#a9b1b0', bar: '#2c3233', onBar: '#ecede8', onBar2: '#b4bcba', now: '#ffc51f', onNow: '#191c1d', over: '#ff8474', go: '#54c79c' },
-  },
-  plain: {
-    id: 'plain', name: 'Plain', mood: 'White or black with the strongest contrast',
-    light: { bg: '#ffffff', up: '#f0f0f0', ink: '#000000', ink2: '#3a3a3a', line: '#b8b8b8', road: '#000000', road2: '#3d3d3d', on: '#ffffff', on2: '#cfcfcf', bar: '#000000', onBar: '#ffffff', onBar2: '#c4c4c4', now: '#ffd23d', onNow: '#000000', over: '#a30000', go: '#005230' },
-    dark: { bg: '#000000', up: '#1c1c1c', ink: '#ffffff', ink2: '#c9c9c9', line: '#4a4a4a', road: '#141414', road2: '#3a3a3a', on: '#ffffff', on2: '#c9c9c9', bar: '#262626', onBar: '#ffffff', onBar2: '#cccccc', now: '#ffd23d', onNow: '#000000', over: '#ff9a8c', go: '#6fe0b0' },
-  },
-  guide: {
-    id: 'guide', name: 'Guide sign', mood: 'Expressway green with white lettering',
-    light: { bg: '#e3eae5', up: '#f1f5f2', ink: '#0c2219', ink2: '#3c5247', line: '#b2c2b8', road: '#0a4a33', road2: '#2a6a51', on: '#ffffff', on2: '#c4dbd0', bar: '#0a3525', onBar: '#ffffff', onBar2: '#b7cfc4', now: '#ffc51f', onNow: '#0c2219', over: '#a3201a', go: '#00563b' },
-    dark: { bg: '#0b231a', up: '#15332a', ink: '#eef5f1', ink2: '#abc4b8', line: '#2f5143', road: '#06150f', road2: '#234236', on: '#eef5f1', on2: '#abc4b8', bar: '#1c4236', onBar: '#eef5f1', onBar2: '#bcd2c8', now: '#ffc51f', onNow: '#0c2219', over: '#ff9c8e', go: '#6cd6ac' },
-  },
+  copper: { name: 'Molten Copper', mood: 'Poured metal: cold where the day is taken, still glowing where it is free', scheme: 'dark',
+    ground: '#150b07', ink: '#fbf1ea', ink2: '#e2cdc0', late: '#ffb8ab', paper: '#22140d', paper2: '#321e14', shutter: '#1a0f0a', work: '#331d12', sky: '#e58447', hot: '#ffc08c', accent: '#ff9d5c', veil: ['#7a3a1b', '#150b07'], dusk: [1, .60, .34] },
+  sapphire: { name: 'Deep Sapphire', mood: 'The inside of a blue stone, facet behind facet', scheme: 'dark',
+    ground: '#040a1c', ink: '#f0f5ff', ink2: '#c3d2f3', late: '#ffbcc0', paper: '#0c1735', paper2: '#15244e', shutter: '#081130', work: '#142552', sky: '#3f83ff', hot: '#a8d0ff', accent: '#79b4ff', veil: ['#1b3f96', '#040a1c'], dusk: [.86, .62, 1] },
+  obsidian: { name: 'Obsidian', mood: 'Volcanic glass, nearly still: the quietest wall for long work', scheme: 'dark',
+    ground: '#09090b', ink: '#f4f4f6', ink2: '#cacdd5', late: '#ffb9b0', paper: '#17171b', paper2: '#24242a', shutter: '#121216', work: '#25252d', sky: '#b7a6d6', hot: '#f1ecff', accent: '#cdbcf0', veil: ['#3b3947', '#09090b'], dusk: [1, .74, .66] },
+  violet: { name: 'Cosmic Violet', mood: 'Gas between stars that lights up in open hours', scheme: 'dark',
+    ground: '#0b051c', ink: '#f7f1ff', ink2: '#d5c8ee', late: '#ffb9bf', paper: '#190e36', paper2: '#27174f', shutter: '#120828', work: '#2a1656', sky: '#a45cff', hot: '#f0b4ff', accent: '#dd8cff', veil: ['#56269a', '#0b051c'], dusk: [1, .60, .68] },
+  emerald: { name: 'Malachite', mood: 'Green stone grown in rings, with a thread of gold', scheme: 'dark',
+    ground: '#03120d', ink: '#effaf3', ink2: '#c1dccd', late: '#ffbeb0', paper: '#0b231a', paper2: '#143529', shutter: '#071a12', work: '#133527', sky: '#2fb57f', hot: '#c6f2d8', accent: '#e9c766', veil: ['#12694a', '#03120d'], dusk: [1, .80, .48] },
+  titanium: { name: 'Liquid Titanium', mood: 'Bright metal that takes straw, rose and blue where it is warm', scheme: 'light',
+    ground: '#d6d9de', ink: '#121419', ink2: '#383d48', late: '#850f2c', paper: '#eceef1', paper2: '#ffffff', shutter: '#f6f7f9', work: '#dfe3ea', sky: '#7f97d6', hot: '#4a5fb0', accent: '#3a4fa8', veil: ['#ffffff', '#d0d4da'], dusk: [1, .87, .76] },
+  champagne: { name: 'Champagne', mood: 'Heavy satin with the sun on its folds', scheme: 'light',
+    ground: '#e9d6b9', ink: '#201408', ink2: '#4d3922', late: '#860f22', paper: '#f8eedd', paper2: '#fffaf1', shutter: '#fcf5e9', work: '#f0dfc4', sky: '#cf9440', hot: '#8a5410', accent: '#7c4a0c', veil: ['#fffaf0', '#e4cfae'], dusk: [1, .86, .74] },
+  nacre: { name: 'Mother of Pearl', mood: 'The inside of a shell, laid down in thin terraces', scheme: 'light',
+    ground: '#ece6ea', ink: '#1a1420', ink2: '#443a4d', late: '#870f36', paper: '#faf6f9', paper2: '#ffffff', shutter: '#fefcfe', work: '#efe5ef', sky: '#b67fc4', hot: '#7b3f8d', accent: '#74398a', veil: ['#ffffff', '#e6dde4'], dusk: [1, .88, .84] },
 }
-export const isThemeId = (v: unknown): v is ThemeId => typeof v === 'string' && (THEME_IDS as readonly string[]).includes(v)
+export const THEME_IDS = Object.keys(THEMES) as ThemeId[]
+export const isThemeId = (v: unknown): v is ThemeId => typeof v === 'string' && Object.hasOwn(THEMES, v)
+export const themesFor = (s: Scheme) => THEME_IDS.filter(id => THEMES[id].scheme === s)
 
 /** Colours for subjects, projects and habits. They stand beside a name, never alone. */
 export const HUES: Record<Scheme, Record<string, string>> = {
   light: { red: '#a6261f', orange: '#8f4409', yellow: '#6f5200', green: '#0b5e41', teal: '#0a5c66', blue: '#1b569a', indigo: '#4043a8', purple: '#643a90', pink: '#94265f', gray: '#4a5152' },
-  dark: { red: '#ff9080', orange: '#f0a56a', yellow: '#e3bd4a', green: '#66cfa4', teal: '#62c8d3', blue: '#86bbf4', indigo: '#aeb0ff', purple: '#c9a8ee', pink: '#f39ac4', gray: '#abb3b2' },
+  dark: { red: '#ff9a8c', orange: '#f5b27d', yellow: '#e8c65c', green: '#75d8ae', teal: '#70d0da', blue: '#95c4f7', indigo: '#b8baff', purple: '#d0b3f1', pink: '#f6a8cd', gray: '#b6bdbc' },
 }
 
-const kebab = (k: string) => `--${k.replace(/[A-Z]/g, c => `-${c.toLowerCase()}`).replace(/(\d)/, '-$1')}`
-/** CSS custom properties for a theme in a scheme (set on <html>, or on a preview). */
-export const themeVars = (id: ThemeId, scheme: Scheme): Record<string, string> =>
-  Object.fromEntries([...Object.entries(THEMES[id][scheme]), ...Object.entries(HUES[scheme])].map(([k, v]) => [kebab(k), v]))
+const rgb = (h: string) => [1, 3, 5].map(i => { const v = parseInt(h.slice(i, i + 2), 16) / 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4 })
+/** WCAG relative luminance. */
+export const luminance = (h: string) => { const [r, g, b] = rgb(h); return .2126 * r + .7152 * g + .0722 * b }
+export const contrast = (a: number, b: number) => (Math.max(a, b) + .05) / (Math.min(a, b) + .05)
+/** How bright (dark themes) or dark (light themes) the material may get behind words, so the weakest text keeps 4.6 : 1. */
+export const wallLimit = (t: Theme) => {
+  const words = [t.ink, t.ink2, t.late].map(luminance)
+  return t.scheme === 'dark' ? (Math.min(...words) + .05) / 4.6 - .05 : (Math.max(...words) + .05) * 4.6 - .05
+}
+
+const kebab = (k: string) => `--${k.replace(/(\d)/, '-$1')}`
+const PLAIN = ['ground', 'ink', 'ink2', 'late', 'paper', 'paper2', 'shutter', 'work', 'sky', 'hot', 'accent'] as const
+/** CSS custom properties of a theme (set on <html>, or on a preview). */
+export const themeVars = (id: ThemeId): Record<string, string> => {
+  const t = THEMES[id]
+  return { ...Object.fromEntries([...PLAIN.map(k => [kebab(k), t[k]]), ...Object.entries(HUES[t.scheme]).map(([k, v]) => [`--${k}`, v])]), '--veil': t.veil[0], '--veil-far': t.veil[1] }
+}
