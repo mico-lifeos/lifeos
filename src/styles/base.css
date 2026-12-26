@@ -69,6 +69,8 @@ dialog { border: 0; background: none; color: inherit; max-width: none; max-heigh
 .slab:not(.soft), .btn-primary, .btn[aria-pressed=true] { background: var(--ink); color: var(--ground); font-weight: 600 }
 .btn-sm { min-height: 38px; padding: 4px 13px; font-size: .9375rem }
 .btn-danger { color: var(--late) }
+/* A link inside a sentence has to look like one. */
+:is(p, .brief-from) a:not(.btn, .live) { text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent) }
 .btn-ghost, .text, .linkish { background: none; text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); font-weight: 400; border-radius: 3px }
 .btn-ghost { padding-inline: 10px } .btn-ghost.btn-danger { color: var(--late) }
 .text { padding: 10px 6px; margin: -10px 0 -10px -6px }
@@ -149,7 +151,7 @@ table.data { border-collapse: collapse; width: 100% } .data th { text-align: lef
 @media (hover: hover) {
   :is(.btn, .slab.soft, .pill, .tick, .segmented button):hover:not([aria-pressed=true], .btn-primary, .btn-ghost, :disabled), .icon-btn:hover:not(:disabled), .stepper button:hover:enabled { background-color: var(--wash-2) }
   :is(.slab:not(.soft), .btn-primary, [aria-pressed=true]):hover:not(:disabled) { background-color: color-mix(in srgb, var(--ink) 88%, var(--ground)) }
-  :is(.text, .btn-ghost, .linkish, summary):hover { text-decoration-color: currentColor }
+  :is(.text, .btn-ghost, .linkish, summary, p a, .brief-from a):hover { text-decoration-color: currentColor }
 }
 @media (pointer: coarse) { .btn-sm, .pill, .tick, .segmented button, .icon-btn.sm { min-height: var(--hit); min-width: var(--hit) } }
 [data-motion=reduced] *, [data-motion=reduced] ::before, [data-motion=reduced] ::after, [data-motion=reduced] ::backdrop { animation: none !important; transition: none !important }

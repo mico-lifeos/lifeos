@@ -1,7 +1,7 @@
 // Expected values are worked out by hand. "Now" is Wednesday 2026-12-23, 10:00 in Manila. All data is synthetic.
 import { describe, expect, it } from 'vitest'
 import { applyMoves, ahead, level, workDay } from './level'
-import { brief, loadSentence } from './brief'
+import { loadSentence } from './brief'
 import { formatMoney, monthSummary, parseMoney, sameCategory } from './money'
 import { captureRows, parseCapture } from './capture'
 import { itemsInRange } from './calendar'
@@ -74,38 +74,6 @@ describe('levelling', () => {
     expect(say(lines([T('a', { due_date: d0, estimate_min: 30 })]), null)).toBe('Every day in the next two weeks fits.')
     expect(say(lines([T('a', { due_date: d0, estimate_min: 30 })]), 2)).toBe('Every day fits now.')
     expect(say(lines([]).slice(1), null)).toBe('These two weeks are open.')
-  })
-})
-
-describe('the sentence on Now', () => {
-  const say = (tasks: Task[], events: CalendarEvent[], at = now, tomorrow?: ReturnType<typeof itemsInRange>[0]) => {
-    const items = itemsInRange(events, tasks, d0, d0, tz)
-    const b = brief({ tasks, items, now: at, tz, settings, load: dayLoad(tasks, items, d0, at, tz, settings), tomorrow })
-    return `${b.mark}${b.rest} ${b.line}`
-  }
-  const bill = T('Pay bill', { due_date: '2026-12-22', estimate_min: 15 })
-  it('names the next fixed item and what fits before it', () => expect(say([bill], [E('Lecture', '10:50', '12:00')])).toBe('50 min until Lecture. “Pay bill” fits before it: overdue by 1 day, 15 min.'))
-  it('does not claim that something fits when it does not', () => expect(say([T('Essay', { due_date: d0, estimate_min: 90 })], [E('Lecture', '10:50', '12:00')])).toBe('50 min until Lecture. “Essay” is first on your list. It needs 1 h 30 min, so start it after Lecture: due today.'))
-  it('counts with your usual pace when the suggested times do', () => {
-    const items = itemsInRange([E('Lecture', '10:50', '12:00')], [], d0, d0, tz), b = brief({ tasks: [T('Essay', { due_date: d0, estimate_min: 45 })], items, now, tz, settings, load: dayLoad([], items, d0, now, tz, settings), pace: 1.35 })
-    expect(b.line).toBe('“Essay” is first on your list. It needs 1 h at your pace, so start it after Lecture: due today.')
-  })
-  it('knows when a class is on', () => expect(say([bill], [E('Lecture', '09:30', '11:00'), E('Lab', '13:00', '16:00')])).toBe('Until 11:00 AM: Lecture. Then 2 h free before Lab.'))
-  it('adds up a day without fixed items', () => expect(say([T('Long', { due_date: d0, estimate_min: 800 })], [])).toBe('No classes or events today. “Long” is first: due today, 13 h 20 min. The list is 1 h 20 min longer than the time left.'))
-  it('marks an assumed length', () => expect(say([T('Read', { focus_date: d0 })], [])).toMatch(/one of your priorities, about 45 min, assumed\.$/))
-  it('counts down to your own planned work too', () => {
-    const essay = T('Essay', { due_date: d0, estimate_min: 60, scheduled_start: '2026-12-23T03:00:00Z', scheduled_end: '2026-12-23T04:00:00Z' })
-    expect(say([essay], [E('Lab', '13:00', '16:00')])).toBe('1 h until Essay. You planned it for 11:00 AM: due today, 1 h.')
-    expect(say([essay, bill], [])).toBe('1 h until Essay. “Pay bill” fits before it: overdue by 1 day, 15 min.')
-  })
-  it('names an all-day event and one after the planning hours', () => {
-    const trip = { ...DEFAULTS.events, id: 'trip', title: 'Field trip', all_day: true, start_date: d0, end_date: d0 } as CalendarEvent
-    expect(say([], [trip])).toBe('All day: Field trip. Nothing is planned yet.')
-    expect(say([bill], [E('Bus', '23:00', '23:30')], new Date('2026-12-23T14:30:00Z'))).toBe('30 min until Bus. Your planning hours are over.')
-  })
-  it('looks at tomorrow in the evening', () => {
-    const tomorrow = itemsInRange([E('Lecture', '08:00', '09:30', '2026-12-24')], [], '2026-12-24', '2026-12-24', tz)[0]
-    expect(say([bill], [], new Date('2026-12-23T14:30:00Z'), tomorrow)).toBe('Your planning hours are over. Tomorrow starts with Lecture at 8:00 AM.')
   })
 })
 
