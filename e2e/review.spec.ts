@@ -1,6 +1,6 @@
 // What the independent review of the release candidate found, each as the owner would meet it. “Now” is Monday 2026-12-28 with made-up records.
 import type { Page } from '@playwright/test'
-import { breath, expect, go, noHorizontalOverflow, openAdd, openLine, rows, setRows, signIn, test, toast } from './fixtures'
+import { add, breath, expect, go, noHorizontalOverflow, openAdd, openLine, rows, setRows, signIn, test, toast } from './fixtures'
 
 const DAY = '2026-12-28', TOM = '2026-12-29', at = (time: string, day = DAY) => new Date(`${day}T${time}:00+08:00`), iso = (time: string, day = DAY) => at(time, day).toISOString()
 const start = async (page: Page, time = '09:40', path = '#/today') => { await page.clock.setFixedTime(at(time)); await signIn(page, path) }
@@ -173,4 +173,64 @@ test('a time without AM or PM is a waking hour, and the add line says so', async
   await expect(app.getByText('3:00 is read as 3:00 PM.')).toBeVisible()
   await add.press('Enter')
   await expect.poll(async () => JSON.stringify([...(await rows(app, 'events')), ...(await rows(app, 'tasks'))].filter(r => /meet Ana/i.test(r.title as string)).map(r => r.start_at ?? r.due_at))).toBe(JSON.stringify([iso('15:00', TOM)]))
+})
+
+test('a panel whose opener has gone leaves the focus on the page', async ({ app }) => {
+  await start(app)
+  const link = app.getByRole('link', { name: 'Today’s briefing' })
+  await link.focus()
+  await app.keyboard.press('Enter')
+  await expect(app.getByRole('dialog')).toBeVisible()
+  await expect(app.locator('.brief-line')).toHaveCount(0) // it was read
+  await app.keyboard.press('Escape')
+  await expect(app.getByRole('dialog')).toHaveCount(0)
+  await expect.poll(() => app.evaluate(() => document.activeElement?.id)).toBe('main')
+  // An opener that is still there gets it back, as before.
+  const settings = app.getByRole('button', { name: /^Add or find/ }).first()
+  if (await settings.isVisible()) { await settings.focus(); await app.keyboard.press('Enter'); await app.keyboard.press('Escape'); await expect(settings).toBeFocused() }
+})
+
+test.describe('the calendar', () => {
+  test('cuts no time and no place in the week, and what overlaps keeps its time', async ({ app }) => {
+    test.skip(app.viewportSize()!.width < 1000, 'a phone shows one day at a time')
+    await app.setViewportSize({ width: 1440, height: 900 })
+    await start(app, '09:40', '?google#/calendar')
+    await expect(app.locator('.week .slat', { hasText: 'Site visit: flyover works' })).toBeVisible()
+    const blocks = await app.evaluate(() => [...document.querySelectorAll<HTMLElement>('.week .slat')].map(s => {
+      const box = s.getBoundingClientRect(), facts = [...s.querySelectorAll('.num > i:not(.flag)')].map(i => {
+        const r = document.createRange(); r.selectNodeContents(i); const t = r.getBoundingClientRect(), line = i.getBoundingClientRect()
+        const away = t.top >= line.bottom - 2 || t.left >= box.right - 1 || t.top >= box.bottom - 2
+        return { text: i.textContent!.replace(/^[, ]+/, ''), whole: !away && t.right <= box.right + 1 && t.bottom <= box.bottom + 3, away }
+      })
+      return { title: s.querySelector('b')!.textContent!, high: box.height, shown: facts.filter(f => f.whole).map(f => f.text), cut: facts.filter(f => !f.whole && !f.away).map(f => f.text) }
+    }))
+    expect(blocks.length).toBeGreaterThan(10)
+    expect(blocks.filter(b => b.cut.length)).toEqual([])
+    expect(blocks.find(b => b.title === 'Site visit: flyover works')!.shown).toEqual(['2:00 PM', 'to 5:00 PM', 'North gate'])
+    for (const b of blocks.filter(b => b.high > 70 && b.title !== 'DEMO 103 field work')) expect(b.shown, b.title).toContainEqual(expect.stringMatching(/^\d+:\d\d\s[AP]M$/))
+  })
+
+  test('names the lectures whole in the month, with their time', async ({ app }) => {
+    test.skip(app.viewportSize()!.width < 1000, 'a phone shows dots in the month')
+    await app.setViewportSize({ width: 1440, height: 900 })
+    await start(app, '09:40', '#/calendar?view=month')
+    const first = app.locator('.month td').filter({ hasText: 'DEMO 101 lecture' }).first()
+    await expect(first.locator('em')).toHaveText('8:00 AM')
+    expect(await first.locator('b', { hasText: 'DEMO 101' }).evaluate(b => b.scrollWidth <= b.clientWidth && b.scrollHeight <= b.clientHeight + 2)).toBe(true)
+  })
+})
+
+test('on a phone the add line stops before the close button, and only the newest message stands over the work', async ({ app }) => {
+  test.skip(app.viewportSize()!.width >= 760, 'phones only')
+  await start(app)
+  const box = await openAdd(app)
+  await box.fill('Quiz 2 DEMO 102 Friday 9am')
+  const [words, x] = await Promise.all([box.evaluate((e: HTMLInputElement) => { const r = e.getBoundingClientRect(); return { right: r.right - parseFloat(getComputedStyle(e).paddingRight), whole: e.scrollWidth <= e.clientWidth } }), app.locator('.find-close').boundingBox()])
+  expect(words.whole).toBe(true)
+  expect(words.right).toBeLessThanOrEqual(x!.x + 4)
+  await box.press('Enter')
+  await expect(app.locator('.toast:visible')).toHaveCount(1)
+  await add(app, 'Buy graph paper tomorrow')
+  await expect(app.locator('.toast:visible')).toHaveCount(1)
+  await expect(app.locator('.toast:visible')).toContainText('Buy graph paper')
 })

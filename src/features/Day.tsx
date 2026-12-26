@@ -32,11 +32,13 @@ const beside = (i: ItemView, d: DayView) => d.items.some(o => o.lane !== i.lane 
 export function Slat({ i, d, tall, span }: { i: ItemView; d: DayView; tall: number; span: number }) {
   const el = useRef<HTMLLIElement>(null)
   useLayoutEffect(() => { if (i.task && hasArrived(i.id)) anim(el.current?.firstElementChild, [{ transform: 'perspective(900px) rotateY(-88deg)' }, { transform: 'perspective(900px) rotateY(0)' }], { ms: 420, ease: EASE.sheet }) }, [i.task, i.id, i.start])
-  const cls = ['slat', i.past && 'past', i.now && 'live-now', i.task && i.kind !== 'exam' && 'work', i.idea && 'idea', i.done && 'done', i.free && 'loose', i.len < 50 && 'thin', d.items.some(o => o.start > i.start && o.start < i.end && o.start - i.start < 90) && 'tight', i.lanes > 1 && (beside(i, d) ? 'half' : i.lane > 0 && 'atop')].filter(Boolean).join(' ')
+  // A later item can lie on top of this one: only what stays in view counts for the words.
+  const px = tall / span, over = Math.min(i.end, ...d.items.filter(o => o.lane > i.lane && o.start > i.start && o.start < i.end && !beside(o, d)).map(o => o.start)), seen = (over - i.start) * px, lines = Math.max(1, Math.floor(seen < 42 ? (seen - 4) / 16 : (seen - 6) / 17))
+  const cls = ['slat', i.past && 'past', i.now && 'live-now', i.task && i.kind !== 'exam' && 'work', i.idea && 'idea', i.done && 'done', i.free && 'loose', i.len < 50 && 'thin', lines === 1 && 'single', seen < 42 && 'short', i.lanes > 1 && (beside(i, d) ? 'half' : i.lane > 0 && 'atop')].filter(Boolean).join(' ')
   const more = [i.place, i.done && 'done', i.conflict && !i.past && 'overlaps', i.idea && 'suggested'].filter(Boolean)
   return (
-    <li ref={el} className={cls} data-key={i.key} title={[i.title, hoursOf(i), ...more].join(', ')} style={css({ '--s': i.start, '--e': i.end, '--l': i.lane, '--n': i.lanes, '--lines': Math.max(1, Math.floor(((i.len * tall) / span - 6) / 17)) })}>
-      <Open i={i}><b>{i.title}</b><span className="num"><i>{clock(i.start)}</i><i className="rest">{!i.openEnd && ` to ${clock(i.end)}`}{more.map(m => <i key={m as string} className={m === 'overlaps' ? 'flag' : undefined}>, {m}</i>)}</i></span></Open>
+    <li ref={el} className={cls} data-key={i.key} title={[i.title, hoursOf(i), ...more].join(', ')} style={css({ '--s': i.start, '--e': i.end, '--l': i.lane, '--n': i.lanes, '--lines': lines > 3 ? lines - 1 : lines, '--under': `${Math.round((i.end - over) * px)}px` })}>
+      <Open i={i}><b>{i.title}</b><span className="num"><i>{clock(i.start)}</i>{!i.openEnd && <i className="rest"> to {clock(i.end)}</i>}{more.map(m => <i key={m as string} className={m === 'overlaps' ? 'rest flag' : 'rest'}><i className="sep">, </i>{m}</i>)}</span></Open>
     </li>
   )
 }

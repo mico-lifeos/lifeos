@@ -13,7 +13,7 @@ import { registerToastHost } from '../ui/toast'
 import { navigate } from './router'
 import { useWorld } from './world'
 
-const WHAT: Record<string, string> = { task: 'task', requirement: 'school work', event: 'event', inbox: 'Inbox item', note: 'note', money: 'money entry' }
+const WHAT: Record<string, string> = { task: 'as a task', requirement: 'as school work', event: 'as an event', inbox: 'as an Inbox item', note: 'as a note', money: '' }
 
 export function Find({ entries, start, onClose }: { entries: PaletteEntry[]; start?: string; onClose: () => void }) {
   const { v, external } = useWorld(), { ask: claude } = usePlatform()
@@ -42,7 +42,7 @@ export function Find({ entries, start, onClose }: { entries: PaletteEntry[]; sta
   type Row = 'add' | 'schedule' | 'answer' | 'claude' | 'unknown' | Hit
   const rows: Row[] = s.many ? [...(classes ? ['schedule' as const] : []), 'add'] : !typed ? s.hits : question && (question.id || claude || lost) ? [...(question.id ? ['answer' as const] : []), ...(claude ? ['claude' as const] : []), ...(lost ? ['unknown' as const] : []), ...s.hits, 'add'] : known ? [first, 'add', ...s.hits.slice(1)] : ['add', ...s.hits]
   const at = Math.min(picked ?? 0, rows.length - 1)
-  const says = (r: Row) => r === 'add' ? { title: s.many ? `Add ${s.lines.length} items` : s.as === 'money' ? 'Add a money entry' : `Add ${s.cap.title || s.text.trim()}`, sub: s.busy ? 'Saving…' : s.many ? 'One for each line' : s.as === 'money' ? '' : `as ${/^[aeI]/.test(WHAT[s.as]) ? 'an' : 'a'} ${WHAT[s.as]}` }
+  const says = (r: Row) => r === 'add' ? { title: s.many ? `Add ${s.lines.length} items` : s.as === 'money' ? 'Add a money entry' : `Add ${s.cap.title || s.text.trim()}`, sub: s.busy ? 'Saving…' : s.many ? 'One for each line' : WHAT[s.as] }
     : r === 'schedule' ? { title: `Add ${many(plan!.subjects.length, 'subject')} and ${many(classes, 'class time')}`, sub: 'Look at them first in Study' }
     : r === 'answer' ? { title: question!.label, sub: 'From what is in LifeOS' } : r === 'claude' ? { title: 'Ask Claude', sub: 'Sends the question and your open work' } : r === 'unknown' ? { title: 'LifeOS cannot answer that by itself', sub: 'See what you can ask' } : { title: r.title, sub: r.sub ?? (r.kind === 'command' ? 'Action' : r.kind === 'page' ? 'Page' : '') }
   const choose = (i: number) => {

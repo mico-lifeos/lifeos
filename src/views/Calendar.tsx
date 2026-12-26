@@ -74,12 +74,12 @@ function Column({ d, span: [a, b], wide }: { d: DayView; span: [number, number];
   const { v } = useWorld(), tall = useTall(), { open, setOpen, box, close } = usePop<HTMLDivElement>()
   const parts = [...d.items.map(i => ({ start: i.start, i })), ...d.gaps.filter(g => g.end - g.start >= 30).map(g => ({ start: g.start, end: g.end, i: null }))].sort((x, y) => x.start - y.start)
   const whole = [...d.exams.map(t => t.name), ...d.allDay.map(nameOf)]
-  const head = [whole.length === 1 ? whole[0] : whole.length ? `${whole.length} all day` : '', d.due.length + d.course.length ? `${d.due.length + d.course.length} due` : ''].filter(Boolean).join(', ')
+  const head = [whole.length === 1 ? whole[0] : whole.length ? `${whole.length} all day` : '', d.due.length + d.course.length ? `${d.due.length + d.course.length}\u00a0due` : ''].filter(Boolean).join(', ')
   return (
     <section className={['col', d.past && 'past', d.today && 'today'].filter(Boolean).join(' ')} data-column={d.iso} aria-label={long(d.iso)} style={css({ '--a': a, '--d': b - a, '--now': v.minute })}>
       <div className="col-head" ref={box}>
         <h2><a href={withQuery({ view: wide ? 'week' : 'day', on: d.iso === v.D0 ? null : d.iso })}><span>{formatDate(d.iso, { weekday: wide ? 'long' : 'short' })}</span> <b className="num">{Number(d.iso.slice(8))}</b></a></h2>
-        {head && <button type="button" className="heads" aria-expanded={open} onClick={() => setOpen(!open)}>{head}</button>}
+        {head && <button type="button" className="heads" aria-expanded={open} onClick={() => setOpen(!open)}><span>{head}</span></button>}
         {open && <div className="pop">
           {whole.length > 0 && <><p>All day</p><ul>{d.exams.map(t => <li key={t.id}><a href={withQuery({ task: t.id })} onClick={plain(() => { close(); openTask(t.id) })}><span>{t.name}</span><i>no time given</i></a></li>)}{d.allDay.map(i => <li key={i.key}><button type="button" onClick={() => { close(); openItem(i) }}><span>{nameOf(i)}</span></button></li>)}</ul></>}
           {d.due.length + d.course.length > 0 && <><p>Due {lower(v.dayName(d.iso))}</p><ul>{d.due.map(t => <li key={t.id}><a href={withQuery({ task: t.id })} onClick={plain(() => { close(); openTask(t.id) })}><span className={t.done ? 'struck' : undefined}>{t.title}</span>{t.dueTime !== null && t.dueTime !== 1439 && <i className="num">{clock(t.dueTime)}</i>}</a></li>)}{d.course.map(i => <li key={i.key}><button type="button" onClick={() => { close(); openItem(i) }}><span className={i.done ? 'struck' : undefined}>{i.title}</span>{i.startMin !== undefined && <i className="num">{clock(i.startMin)}</i>}</button></li>)}</ul></>}
@@ -100,13 +100,13 @@ function entries(d: DayView): Entry[] {
     ...d.allDay.map((i): Entry => ({ key: i.key, label: 'All day', title: nameOf(i), more: i.source === 'external' ? 'from your calendar' : '', kind: 'whole', color: null, done: false, late: false, open: () => openItem(i) })),
     ...d.items.map((i): Entry => ({ key: i.key, label: clock(i.start), title: i.title, more: [!i.openEnd && minutesLabel(i.len), i.place, i.area.name !== i.title && i.area.name, i.conflict && !i.past && 'overlaps'].filter(Boolean).join(', '), kind: 'time', color: i.area.color, done: i.done, late: false, open: () => { if (i.task) openTask(i.id); else if (i.item) openItem(i.item) }, to: i.task ? link(i.id) : undefined })),
     ...d.due.map((t: TaskView): Entry => ({ key: `due${t.id}`, label: t.dueTime !== null && t.dueTime !== 1439 ? `Due ${clock(t.dueTime)}` : 'Due', title: t.title, more: [t.area.name, t.stageLabel].filter(Boolean).join(', '), kind: 'due', color: t.area.color, done: t.done, late: t.late, open: () => openTask(t.id), to: link(t.id) })),
-    ...d.course.map((i): Entry => ({ key: i.key, label: i.startMin !== undefined ? `Due ${clock(i.startMin)}` : 'Due', title: i.title, more: ['in', i.from ?? 'Google Classroom'].join(' '), kind: 'due', color: null, done: !!i.done, late: false, open: () => openItem(i) })),
+    ...d.course.map((i): Entry => ({ key: i.key, label: i.startMin !== undefined && i.startMin !== 1439 ? `Due ${clock(i.startMin)}` : 'Due', title: i.title, more: ['in', i.from ?? 'Google Classroom'].join(' '), kind: 'due', color: null, done: !!i.done, late: false, open: () => openItem(i) })),
   ]
 }
 const Press = ({ e, children, title }: { e: Entry; children: ReactNode; title?: string }) => e.to ? <a href={e.to} title={title} onClick={plain(e.open)}>{children}</a> : <button type="button" title={title} onClick={e.open}>{children}</button>
 
 function Month({ from, on, phone }: { from: ISODate; on: ISODate; phone: boolean }) {
-  const { v } = useWorld(), tall = useTall(), weeks = [0, 1, 2, 3, 4, 5].map(w => addDays(from, w * 7)).filter(m => m.slice(0, 7) <= on.slice(0, 7)), room = phone ? 0 : Math.max(1, Math.floor(((tall + 64) / weeks.length - 52) / 24))
+  const { v } = useWorld(), tall = useTall(), weeks = [0, 1, 2, 3, 4, 5].map(w => addDays(from, w * 7)).filter(m => m.slice(0, 7) <= on.slice(0, 7)), space = (tall + 64) / weeks.length - 52, room = phone ? 0 : Math.max(1, Math.floor(space / 24))
   const { S } = v, width = S.plan_end - S.plan_start, part = (m: number) => `${Math.min(100, Math.max(0, ((m - S.plan_start) / width) * 100))}%`
   return (
     <div className="month">
@@ -115,12 +115,13 @@ function Month({ from, on, phone }: { from: ISODate; on: ISODate; phone: boolean
         <thead><tr>{Array.from({ length: 7 }, (_, i) => addDays(from, i)).map(d => <th key={d} scope="col"><abbr title={formatDate(d, { weekday: 'long' })}>{formatDate(d, { weekday: 'short' })}</abbr></th>)}</tr></thead>
         <tbody>{weeks.map(m => <tr key={m}>{Array.from({ length: 7 }, (_, i) => v.day(addDays(m, i))).map(d => {
           const list = entries(d), shown = list.length > room ? list.slice(0, Math.max(0, room - 1)) : list
+          const each = list.length > room ? 1 : Math.max(1, Math.min(3, Math.floor(space / Math.max(1, list.length) / 19))) // lines for each: a quiet day has room for the whole name and the time
           return (
             <td key={d.iso} className={[d.iso.slice(0, 7) !== on.slice(0, 7) && 'out', d.past && 'past', d.today && 'today'].filter(Boolean).join(' ') || undefined}>
               <a className="month-day" href={withQuery({ view: phone ? 'week' : 'day', on: d.today ? null : d.iso })}><b className="num">{Number(d.iso.slice(8))}</b><span className="vh">{long(d.iso)}, {list.length ? many(list.length, 'item') : 'nothing'}. Open this day.</span></a>
               <div className="light" aria-hidden="true">{d.today && <i style={{ left: 0, width: part(v.minute) }} />}{!d.past && d.items.filter(i => !i.free && !i.done).map(i => <i key={i.key} style={{ left: part(i.start), width: `calc(${part(i.end)} - ${part(i.start)})` } as CSSProperties} />)}</div>
               {phone && <div className="dots" aria-hidden="true">{list.slice(0, 5).map(e => <i key={e.key} className={e.kind} style={{ color: `var(--${e.color ?? 'gray'})` }} />)}</div>}
-              {!phone && <ul>{shown.map(e => <li key={e.key} className={[e.kind, e.done && 'done', e.late && 'late'].filter(Boolean).join(' ')}><Press e={e} title={`${e.label}, ${e.title}`}>{swatch(e.color ?? 'gray')}<span className="vh">{e.label}: </span>{e.title}</Press></li>)}
+              {!phone && <ul>{shown.map(e => { const time = each > 1 && /\d/.test(e.label), lines = each - (time ? 1 : 0); return <li key={e.key} className={[e.kind, e.done && 'done', e.late && 'late', each > 1 && 'roomy', lines > 1 && 'wraps'].filter(Boolean).join(' ')} style={css({ '--lines': lines })}><Press e={e} title={`${e.label}, ${e.title}`}>{swatch(e.color ?? 'gray')}<span className="vh">{e.label}: </span><b>{e.title}</b>{time && <em className="num" aria-hidden="true">{e.label}</em>}</Press></li> })}
                 {list.length > shown.length && <li><a className="more" href={withQuery({ view: 'day', on: d.today ? null : d.iso })}>{list.length - shown.length} more</a></li>}</ul>}
             </td>
           )

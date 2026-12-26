@@ -5,6 +5,9 @@ import { registerToastHost } from './toast'
 
 /** Native <dialog>: focus trap, Escape and focus return come from the platform. It slides in beside the page; a short question (`small`) stands in the middle. */
 // `dirty`: unsaved input asks before closing, so typed text is never silently discarded.
+/** A closed panel gives the focus back to what opened it. When that is gone, like a line that was read or a row that was deleted, the page has it, not nothing. */
+const settle = () => requestAnimationFrame(() => { if (document.activeElement === document.body && !document.querySelector('dialog[open]')) document.getElementById('main')?.focus({ preventScroll: true }) })
+
 export function Dialog({ open, onClose, title, children, footer, wide, small, dirty }: {
   open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; wide?: boolean; small?: boolean; dirty?: boolean
 }) {
@@ -19,10 +22,10 @@ export function Dialog({ open, onClose, title, children, footer, wide, small, di
       // showModal() focuses the first control, which is Close. Mark the field to type in with data-focus instead.
       d.querySelector<HTMLElement>('[data-focus]')?.focus()
     }
-    if (!open && d.open) d.close()
+    if (!open && d.open) { d.close(); settle() }
     return open && toastHost.current ? registerToastHost(toastHost.current) : undefined
   }, [open])
-  useLayoutEffect(() => { const d = ref.current; return () => { if (d?.open) d.close() } }, []) // closing, not only removing, returns the focus
+  useLayoutEffect(() => { const d = ref.current; return () => { if (d?.open) { d.close(); settle() } } }, []) // closing, not only removing, returns the focus
   const close = async () => { if (!dirty || await confirmDiscard()) onClose() }
   return (
     <dialog ref={ref} className={`dialog ${wide ? 'wide' : small ? 'ask-box' : ''}`} aria-labelledby={id}

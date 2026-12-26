@@ -144,7 +144,7 @@ table.data { border-collapse: collapse; width: 100% } .data th { text-align: lef
 .toast { display: flex; align-items: center; gap: 4px; padding: 4px 6px 4px 18px; background: var(--ink); color: var(--ground); border-radius: var(--round); animation: grow .2s var(--out) } .toast p { flex: 1; min-width: 0; padding: 10px 0; line-height: 1.35 }
 .toast.error { box-shadow: inset 4px 0 var(--late) } .toast button { font-weight: 600; min-height: 44px; padding: 0 10px } .toast .x { display: grid; place-items: center; width: 40px; padding: 0 } .toast :focus-visible { outline-color: currentColor }
 @media (min-width: 1000px) { .toasts { left: 490px; translate: none; max-width: calc(100vw - 800px) } .dialog .toasts { left: 24px; max-width: calc(100vw - 608px) } .dialog.wide .toasts { max-width: max(320px, calc(100vw - 828px)) } }
-@media (max-width: 759px) { .toasts { top: auto; bottom: calc(var(--tabs) + 10px); width: calc(100vw - 24px); max-width: none } }
+@media (max-width: 759px) { .toast:not(.error, :last-child) { display: none } .toasts { top: auto; bottom: calc(var(--tabs) + 10px); width: calc(100vw - 24px); max-width: none } }
 
 @media (hover: hover) {
   :is(.btn, .slab.soft, .pill, .tick, .segmented button):hover:not([aria-pressed=true], .btn-primary, .btn-ghost, :disabled), .icon-btn:hover:not(:disabled), .stepper button:hover:enabled { background-color: var(--wash-2) }
