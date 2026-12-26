@@ -1,12 +1,12 @@
 // The morning briefing: what today holds, what is due, what changed, what comes first. Worked out from the kept records alone, so the same records
 // at the same minute always give the same briefing. No AI, no network, no saving; whatever a source says is shown as text.
 import type { Line } from './ask'
-import { nameOf } from './calendar'
+import { inClass, nameOf } from './calendar'
 import { addDays, clock, clockRange, diffDays, formatTime, localMinutes, long, minutesLabel, zoned } from './dates'
 import { SOURCE, STATUS, alike, changeSaid, dated, daysOf, drift, freshness, isDone, present, standIns, visible, type Health, type Shown } from './sources'
 import { isOpen } from './tasks'
 import type { BriefSettings, Briefing, ISODate, ISOTime, SourceItem, SourceState } from './types'
-import { lower, type TaskView, type View } from './view'
+import { hoursOf, lower, type ItemView, type TaskView, type View } from './view'
 import { cap, cut, many, plain, words } from './words'
 
 const HOUR = 3_600_000, DAY = 24 * HOUR
@@ -41,7 +41,7 @@ export interface BriefContent extends Record<string, unknown> {
   /** A source failed in a way that may pass, so another run makes sense. */ again: boolean
 }
 
-interface Duty { title: string; day: ISODate | null; /** The last moment for it. */ by: number; late: boolean; /** The deadline passed, but nobody knows whether it was handed in. */ unclear: boolean; handed: boolean; exam: boolean; task: TaskView | null; item: Shown | null; line: Line }
+interface Duty { title: string; subject: string | null; day: ISODate | null; /** The last moment for it. */ by: number; late: boolean; /** The deadline passed, but nobody knows whether it was handed in. */ unclear: boolean; handed: boolean; exam: boolean; task: TaskView | null; item: Shown | null; line: Line }
 
 const join = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(', ') || undefined
 /** At most twelve lines; the last one then says how many are left. */
@@ -51,6 +51,16 @@ const list = (names: string[]) => (names.length < 2 ? names.join('') : `${names.
 const when = (v: View, d: ISODate, at: ISOTime | null) => `${lower(v.dayName(d))}${at ? `, ${formatTime(at, v.tz)}` : ''}`
 const origin = (i: Shown): Partial<Line> => ({ from: SOURCE[i.source], ...(i.url && i.url.length <= 500 && { url: i.url }) })
 const course = (v: View, w: Shown) => v.db.subjects.find(s => s.id === w.subject)?.name ?? w.container_name
+/** “one task is late”, “one task and two pieces of work in Google Classroom are late”: the tasks are counted as on the Tasks page. */
+export function lateSaid(late: Duty[], say = (n: number) => words(n).toLowerCase()) {
+  const own = late.filter(d => d.task?.late).length, outer = late.length - own, from = [...new Set(late.flatMap(d => (d.task?.late || !d.item ? [] : [d.item.source])))]
+  return `${[own && `${say(own)} task${own === 1 ? '' : 's'}`, outer && `${say(outer)} piece${outer === 1 ? '' : 's'} of work in ${from.length === 1 ? `${from[0] === 'classroom_list' ? 'the ' : ''}${SOURCE[from[0]]}` : 'Classroom'}`].filter(Boolean).join(' and ')} ${late.length === 1 ? 'is' : 'are'} late`
+}
+/** “one exam”, “two exams and one quiz”; with deadlines before them: “nine deadlines, one exam and one quiz”. */
+export function testsSaid(titles: string[], say = (n: number) => words(n).toLowerCase(), before = '') {
+  const quizzes = titles.filter(t => /\bquiz/i.test(t)).length, exams = titles.length - quizzes
+  return list([before, exams > 0 && `${say(exams)} exam${exams === 1 ? '' : 's'}`, quizzes > 0 && `${say(quizzes)} quiz${quizzes === 1 ? '' : 'zes'}`].filter((s): s is string => !!s))
+}
 export interface Outer { items: SourceItem[]; states: SourceState[] }
 
 /** Everything with a deadline, each piece of work once and soonest first: the owner's tasks, and the coursework that no task stands for. Changes after `since` are named in the line. */
@@ -65,19 +75,26 @@ export function duties(v: View, { items, states }: Outer, since = Infinity) {
     const day = daysOf(w, tz)?.[0] ?? null, by = day ? Date.parse(w.due_at ?? zoned(day, '23:59', tz)) : Infinity, over = by < t0, handed = isDone(w.status), late = w.status === 'missing' || (over && w.status === 'assigned' && readAt(w) >= by)
     return { day, by, handed, late, unclear: over && !late && !handed }
   }
+  const tests = v.exams(v.D0, addDays(v.D0, 60)), held = new Map(tests.flatMap(x => (x.task && x.at !== null ? [[x.task.id, v.at(x.day, x.at)] as const] : [])))
   const all: Duty[] = db.tasks.filter(t => isOpen(t) && !t.parent_id).flatMap((raw): Duty[] => {
-    const t = v.taskView(raw), w = of.get(t.id) ?? null, s = w && standing(w), whole = t.dueTime === null || t.dueTime === 1439, mine = t.due ? Date.parse(raw.due_at ?? zoned(t.due, '23:59', tz)) : Infinity
+    const t = v.taskView(raw), w = of.get(t.id) ?? null, s = w && standing(w), at = held.get(t.id) ?? (t.dueTime === null || t.dueTime === 1439 ? null : raw.due_at), mine = t.due ? Date.parse(at ?? raw.due_at ?? zoned(t.due, '23:59', tz)) : Infinity
     if (mine === Infinity && !(s && (s.day || s.late))) return []
-    const theirs = !!s && s.by < mine, by = Math.min(mine, s?.by ?? Infinity), handed = !!s?.handed, late = !handed && (t.late || !!s?.late), day = theirs ? s.day : t.due, other = w && !handed ? drift(w, raw, tz) : null, title = t.moment ? nameOf({ kind: 'exam', title: t.title }) : t.title
-    return [{ title, day, by, late, handed, unclear: !late && !!s?.unclear, exam: t.moment, task: t, item: w, line: {
-      title: cut(title), when: t.late ? t.dueText : !day ? 'no deadline given' : late || by < t0 ? `was due ${dated(day, theirs ? w!.due_at : raw.due_at, tz)}` : when(v, day, theirs ? w!.due_at : whole ? null : raw.due_at), late: late || undefined, path: `/today?task=${t.id}`,
-      why: join(t.area.name, w && (handed ? `${STATUS[w.status]}, still open in LifeOS` : w.status !== 'assigned' && STATUS[w.status]), t.waiting && 'waiting', w && !handed && mark(w), other && `${SOURCE[w!.source]} says ${other.says}`), ...(w && origin(w)) } }]
+    const theirs = !!s && s.by < mine, by = Math.min(mine, s?.by ?? Infinity), handed = !!s?.handed, late = !handed && (t.late || !!s?.late), day = theirs ? s.day : t.due, other = w && !handed ? drift(w, raw, tz) : null
+    return [{ title: t.name, subject: raw.subject_id, day, by, late, handed, unclear: !late && !!s?.unclear, exam: t.moment, task: t, item: w, line: {
+      title: cut(t.name), when: t.late ? t.dueText : !day ? 'no deadline given' : late || (by < t0 && !t.moment) ? `was due ${dated(day, theirs ? w!.due_at : raw.due_at, tz)}` : when(v, day, theirs ? w!.due_at : at), late: late || undefined, path: `/today?task=${t.id}`,
+      why: join(t.area.name, t.moment && !!day && !late && !(theirs ? w!.due_at : at) && 'no time given', w && (handed ? `${STATUS[w.status]}, still open in LifeOS` : w.status !== 'assigned' && STATUS[w.status]), t.waiting && 'waiting', w && !handed && mark(w), other && `${SOURCE[w!.source]} says ${other.says}`), ...(w && origin(w)) } }]
   })
   for (const w of works) {
     const t = stand.get(w.id), s = standing(w)
     if (s.handed || (t && (isOpen(t) || w.source === 'classroom_list')) || (!s.day && !s.late) || (s.unclear && s.by < t0 - 7 * DAY)) continue
-    all.push({ title: w.title, ...s, exam: false, task: null, item: w, line: { title: cut(w.title), when: !s.day ? 'no deadline given' : s.by < t0 ? `was due ${dated(s.day, w.due_at, tz)}` : `${when(v, s.day, w.due_at)}${w.due_at ? '' : ', no time given'}`, late: s.late || undefined,
+    all.push({ title: w.title, subject: w.subject, ...s, exam: false, task: null, item: w, line: { title: cut(w.title), when: !s.day ? 'no deadline given' : s.by < t0 ? `was due ${dated(s.day, w.due_at, tz)}` : `${when(v, s.day, w.due_at)}${w.due_at ? '' : ', no time given'}`, late: s.late || undefined,
       why: join(course(v, w), t && 'done in LifeOS', s.unclear ? 'not known whether it was handed in' : (w.status !== 'assigned' || !!t) && STATUS[w.status], mark(w)), ...origin(w) } })
+  }
+  // Exams that stand only in the calendar, such as the ones saved from a syllabus.
+  for (const x of tests) if (!x.task) {
+    const at = x.at === null ? null : v.at(x.day, x.at)
+    all.push({ title: x.title, subject: x.subject, day: x.day, by: Date.parse(at ?? zoned(x.day, '23:59', tz)), late: false, unclear: false, handed: false, exam: true, task: null, item: null, line: {
+      title: cut(x.title), when: when(v, x.day, at), why: join(db.subjects.find(s => s.id === x.subject)?.name, !at && 'no time given'), ...(x.item!.source === 'external' ? { url: x.item!.url, from: x.item!.from } : { path: `/calendar?view=day${x.day === v.D0 ? '' : `&on=${x.day}`}` }) } })
   }
   all.sort((a, b) => a.by - b.by || a.title.localeCompare(b.title))
   return { all, shown, works, stand, standing, mark }
@@ -104,7 +121,7 @@ export function makeBriefing(v: View, { items, states, past }: Outer & { past: P
   const { D0, tz, now, db } = v, t0 = +now, today = v.day(), last = past.flatMap(b => (b.day < D0 && b.made_at ? [Date.parse(b.made_at)] : [])), since = Math.max(...last, t0 - 7 * DAY)
   const { used, sources, sure, blind } = freshness(states, now, tz), found = duties(v, { items, states }, since), { all } = found
   const on = (d: ISODate) => lower(v.dayName(d)), onDay = (d: ISODate) => `/calendar?view=day${d === D0 ? '' : `&on=${d}`}`, horizon = addDays(D0, 7)
-  const late = all.filter(d => d.late || d.by < t0), due = all.filter(d => !d.late && d.by >= t0 && d.by <= t0 + DAY), lateN = late.filter(d => d.late).length, dueNow = due.filter(d => !d.handed)
+  const late = all.filter(d => d.late || (d.by < t0 && !d.exam)), due = all.filter(d => !d.late && !d.exam && d.by >= t0 && d.by <= t0 + DAY), behind = late.filter(d => d.late), dueNow = due.filter(d => !d.handed)
   const { work, events } = newsSince(v, found, since), told = new Set([...late, ...due].map(d => d.item?.id)), news = work.filter(w => !told.has(w.id)), soon = news.filter(w => !w.day || w.day <= horizon)
 
   // The timetable in LifeOS and the outside calendar name different times for the same class.
@@ -117,14 +134,14 @@ export function makeBriefing(v: View, { items, states, past }: Outer & { past: P
       return [{ title: cut(c.title), when: `${on(d)}, ${clockRange(c.start, c.end)}`, why: `${o.item?.from ?? 'the calendar'} says ${clockRange(o.start, o.end)}`, path: onDay(d), url: o.item?.url, from: o.item?.from }]
     })
   })
-  const busy = today.items.filter(i => !i.done && !i.free && !i.past && !i.idea), overlaps = busy.flatMap((a, i) => busy.slice(i + 1).flatMap((b): Line[] => (b.start < a.end && a.start < b.end && !apart.has(`${a.key}\n${b.key}`) && !apart.has(`${b.key}\n${a.key}`) ? [{ title: `${cut(a.title, 70)} and ${cut(b.title, 70)}`, when: `today, ${clockRange(Math.max(a.start, b.start), Math.min(a.end, b.end))}`, why: 'at the same time', path: onDay(D0) }] : [])))
+  const till = (i: ItemView) => (i.openEnd ? i.start + 1 : i.end), busy = today.items.filter(i => !i.done && !i.free && !i.past && !i.idea), overlaps = busy.flatMap((a, i) => busy.slice(i + 1).flatMap((b): Line[] => (b.start < till(a) && a.start < till(b) && !(a.item && b.item && inClass(a.item, b.item)) && !apart.has(`${a.key}\n${b.key}`) && !apart.has(`${b.key}\n${a.key}`) ? [{ title: `${cut(a.title, 70)} and ${cut(b.title, 70)}`, when: a.openEnd || b.openEnd ? `today at ${clock(Math.max(a.start, b.start))}` : `today, ${clockRange(Math.max(a.start, b.start), Math.min(a.end, b.end))}`, why: 'at the same time', path: onDay(D0) }] : [])))
 
   // ---------------------------------------------------------------- what comes first
-  const m = v.moment(), lead = m.task, leadDuty = lead && all.find(d => d.task?.id === lead.id), outer = [...late.filter(d => d.late), ...dueNow].filter(d => !d.task)
-  const lines: Line[] = [...outer.filter(d => d.by < (leadDuty?.by ?? Infinity)).map(d => d.line), ...(lead ? [{ title: cut(lead.title), when: lead.dueText, why: join(...m.why.map((r, i) => (i ? r[0].toLowerCase() + r.slice(1) : r))), late: lead.late || undefined, path: `/today?task=${lead.id}` }] : []), ...[...late.filter(d => d.late), ...dueNow].filter(d => !d.exam).map(d => d.line),
-    ...v.open().filter(t => t.group === 'Today').map((t): Line => ({ title: cut(t.title), when: t.dueText, why: t.area.name || undefined, path: `/today?task=${t.id}` }))]
+  const m = v.moment(), lead = m.task, leadDuty = lead && all.find(d => d.task?.id === lead.id), outer = [...behind, ...dueNow].filter(d => !d.task)
+  const lines: Line[] = [...outer.filter(d => d.by < (leadDuty?.by ?? Infinity)).map(d => d.line), ...(lead ? [{ title: cut(lead.title), when: lead.dueText, why: join(...m.why.map((r, i) => (i ? r[0].toLowerCase() + r.slice(1) : r))), late: lead.late || undefined, path: `/today?task=${lead.id}` }] : []), ...[...behind, ...dueNow].filter(d => !d.exam).map(d => d.line),
+    ...v.open().filter(t => t.group === 'Today' && !t.moment).map((t): Line => ({ title: cut(t.title), when: t.dueText, why: t.area.name || undefined, path: `/today?task=${t.id}` }))]
   const key = (l: Line) => l.path ?? l.url ?? l.title, first = lines.filter((l, i) => lines.findIndex(x => key(x) === key(l)) === i).slice(0, 3)
-  const recall = v.recall(), prepare = all.filter(d => d.exam && !d.handed && d.by > t0 + DAY && d.day! <= horizon).map((d): Line => { const n = recall.filter(t => t.subject_id === d.task!.raw.subject_id).length; return { ...d.line, why: join(d.line.why, n > 0 && `${many(n, 'topic')} to recall`) } })
+  const recall = v.recall(), prepare = all.filter(d => d.exam && !d.handed && !d.late && d.day! > D0 && d.day! <= horizon).map((d): Line => { const n = d.subject ? recall.filter(t => t.subject_id === d.subject).length : 0; return { ...d.line, why: join(d.line.why, n > 0 && `${many(n, 'topic')} to recall`) } })
 
   // ---------------------------------------------------------------- room and the week
   const { free, demand, assumed, over } = today.load, best = [...today.gaps].sort((a, b) => b.end - b.start - (a.end - a.start))[0], are = (n: number) => (n === 1 || n === 60 ? 'is' : 'are')
@@ -133,25 +150,31 @@ export function makeBriefing(v: View, { items, states, past }: Outer & { past: P
     demand > 0 && `Open work for today needs ${long(demand)}${assumed ? `; ${many(assumed, 'task has', 'tasks have')} no estimate and ${assumed === 1 ? 'counts' : 'count'} as ${minutesLabel(v.S.default_estimate)}${assumed === 1 ? '' : ' each'}` : ''}.`,
     over > 0 && `That is ${long(over)} more than fits.`,
   ].filter((s): s is string => !!s)
-  const days = v.outlook(7).days.slice(0, 7).map(d => { const mine = all.filter(x => x.day === d.iso && x.by >= t0 && !x.late && !x.handed); return { day: d.iso, due: mine.length, exams: mine.filter(x => x.exam).map(x => cut(x.title, 80)), over: d.over > 0 } })
-  const total = days.reduce((n, d) => n + d.due, 0), full = [...days].sort((a, b) => b.due - a.due || a.day.localeCompare(b.day))[0], heavy = days.filter(d => d.over)
+  const days = v.outlook(7).days.slice(0, 7).map(d => { const mine = all.filter(x => x.day === d.iso && x.by >= t0 && !x.late && !x.handed); return { day: d.iso, due: mine.filter(x => !x.exam).length, exams: mine.filter(x => x.exam).map(x => cut(x.title, 80)), over: d.over > 0 } })
+  const total = days.reduce((n, d) => n + d.due, 0), held = days.flatMap(d => d.exams), full = [...days].sort((a, b) => b.due - a.due || a.day.localeCompare(b.day))[0], heavy = days.filter(d => d.over)
   const known = sure ? '' : ' that LifeOS knows of'
-  const week = { say: `${total ? `${words(total)} deadline${total === 1 ? '' : 's'}` : `No deadline${known}`} in the next seven days${total > 1 && full.due > 1 && full.due < total ? `, ${lower(words(full.due)).toLowerCase()} of them ${/^(today|tomorrow)$/.test(on(full.day)) ? '' : 'on '}${on(full.day)}` : ''}.${heavy.length ? ` ${cap(list(heavy.map(d => on(d.day))))} ${heavy.length === 1 ? 'holds' : 'hold'} more work than fits.` : ''}`, days }
+  const week = { say: `${total ? testsSaid(held, undefined, `${words(total)} deadline${total === 1 ? '' : 's'}`) : held.length ? `${cap(testsSaid(held))}, and no deadline${known}` : `No deadline${known}`} in the next seven days${total > 1 && full.due > 1 && full.due < total ? `, ${words(full.due).toLowerCase()} of ${held.length ? 'the deadlines' : 'them'} ${/^(today|tomorrow)$/.test(on(full.day)) ? '' : 'on '}${on(full.day)}` : ''}.${heavy.length ? ` ${cap(list(heavy.map(d => on(d.day))))} ${heavy.length === 1 ? 'holds' : 'hold'} more work than fits.` : ''}`, days }
 
   // ---------------------------------------------------------------- the sentences at the top
-  const ahead = today.items.filter(i => !i.task && !i.idea && !i.past && !i.done), next = ahead.find(i => !i.now && !i.free) ?? null, running = ahead.find(i => i.now && !i.free), exam = dueNow.find(d => d.exam && d.day === D0), one = dueNow[0], old = late.find(d => d.late)
+  const set = (i: ItemView) => (!i.task || i.kind === 'exam') && !i.idea, ahead = today.items.filter(i => set(i) && !i.past && !i.done), next = ahead.find(i => !i.now && !i.free) ?? null, running = ahead.find(i => i.now && i.kind === 'exam') ?? ahead.find(i => i.now && !i.free), named = running ?? next, one = dueNow[0], old = behind[0]
+  // An exam is named even when something else comes first or nobody gave its time: today's, else tomorrow's.
+  const tests = all.filter(d => d.exam && !d.handed && !d.late && !(named?.kind === 'exam' && d.day === D0 && d.by === Date.parse(v.at(D0, named.start)))), near = [D0, addDays(D0, 1)].map(x => tests.filter(d => d.day === x)).find(l => l.length) ?? []
+  const timed = (d: Duty) => /\d/.test(d.line.when), tail = behind.length ? `, and ${lateSaid(behind)}` : '', fall = (n: number) => (n === 1 ? 'one deadline falls' : `${words(n).toLowerCase()} deadlines fall`)
+  const first_ = running ? `${cut(running.title, 90)} ${running.openEnd ? `began at ${clock(running.start)}` : `runs until ${clock(running.end)}`}.` : next ? `Your ${today.items.some(i => i.past && set(i)) ? 'next' : 'first'} commitment is at ${clock(next.start)}: ${cut(next.title, 90)}.` : today.items.some(set) ? 'Nothing with a fixed time is left today.' : 'Today has no fixed times.'
+  const exam = near.length > 0 && `${near.length < 3 ? list(near.map(d => cut(d.title, 90))) : cap(testsSaid(near.map(d => d.title)))} ${near.length === 1 ? 'is' : 'are'} ${near.length > 1 ? on(near[0].day!) : timed(near[0]) ? near[0].line.when.replace(', ', ' at ') : `${near[0].line.when}, with no time given`}${tail || (dueNow.length ? `, and ${fall(dueNow.length)} in the next 24 hours` : '')}.`
   const say = [
-    running ? `${running.title} runs until ${clock(running.end)}.` : next ? `Your ${today.items.some(i => i.past && !i.task) ? 'next' : 'first'} commitment is at ${clock(next.start)}: ${cut(next.title, 90)}.` : today.items.some(i => !i.task && !i.idea) ? 'Nothing with a fixed time is left today.' : 'Today has no fixed times.',
-    exam ? `${cut(exam.title, 90)} is ${exam.line.when.replace(', ', ' at ')}${lateN ? `, and ${lateN === 1 ? 'one piece of work is' : `${many(lateN, '', 'pieces')} of work are`} late` : dueNow.length > 1 ? `, and ${dueNow.length === 2 ? 'one more deadline falls' : `${dueNow.length - 1} more deadlines fall`} in the next 24 hours` : ''}.`
-      : dueNow.length ? `${dueNow.length === 1 ? `${cut(one.title, 90)} is due ${one.line.when.replace(/, no time given$/, '').replace(', ', ' at ')}` : `${words(dueNow.length)} deadlines fall in the next 24 hours`}${lateN ? `, and ${lateN === 1 ? 'one piece of work is' : `${words(lateN).toLowerCase()} pieces of work are`} late` : ''}.`
-      : lateN ? `${lateN === 1 ? `${cut(old!.title, 90)} is late` : `${words(lateN)} pieces of work are late`}; nothing else${known} is due in the next 24 hours.` : `Nothing${known} is due in the next 24 hours.`,
+    // An exam today without a time could be at any hour, so it is said first.
+    exam && near[0].day === D0 && !near.every(timed) ? exam : first_,
+    exam ? (near[0].day === D0 && !near.every(timed) ? first_ : exam)
+      : dueNow.length ? `${dueNow.length === 1 ? `${cut(one.title, 90)} is due ${one.line.when.replace(/, no time given$/, '').replace(', ', ' at ')}` : `${cap(fall(dueNow.length))} in the next 24 hours`}${tail}.`
+      : old ? `${behind.length > 1 ? cap(lateSaid(behind)) : `${cut(old.title, 90)} ${old.exam ? old.line.when : 'is late'}`}; nothing else${known} is due in the next 24 hours.` : `Nothing${known} is due in the next 24 hours.`,
     blind.length > 0 && `${list(blind)} ${blind.length === 1 ? 'is' : 'are'} not up to date, so something may be missing here.`,
   ].filter((s): s is string => !!s)
 
   return { state: blind.length ? 'partial' : 'ready', content: {
     v: 1, day: D0, say, sure, again: used.some((s, i) => s.enabled && !sources[i].sure && sources[i].act === 'try again'), sources,
-    agenda: most(ahead.map((i): Line => ({ title: cut(i.title), when: i.start < 0 ? `until ${clock(i.end)}` : clockRange(i.start, i.end), why: join(cut(i.place, 80), !alike(i.area.name, i.title) && i.area.name, i.conflict && 'overlaps another'), path: i.external ? undefined : onDay(D0), url: i.item?.url, from: i.item?.from }))),
-    allDay: most(today.allDay.map((i): Line => ({ title: cut(nameOf(i)), when: i.endDate > D0 ? `until ${on(i.endDate)}` : 'all day', path: i.source === 'external' ? undefined : onDay(D0), url: i.url, from: i.from }))),
+    agenda: most(ahead.map((i): Line => ({ title: cut(i.title), when: i.start < 0 ? `until ${clock(i.end)}` : hoursOf(i), why: join(cut(i.place, 80), !alike(i.area.name, i.title) && i.area.name, i.conflict && 'overlaps another'), path: i.external ? undefined : i.task ? `/today?task=${i.id}` : onDay(D0), url: i.item?.url, from: i.item?.from }))),
+    allDay: most([...today.exams.map((t): Line => ({ title: cut(t.name), when: 'no time given', path: `/today?task=${t.id}` })), ...today.allDay.map((i): Line => ({ title: cut(nameOf(i)), when: i.endDate > D0 ? `until ${on(i.endDate)}` : 'all day', path: i.source === 'external' ? undefined : onDay(D0), url: i.url, from: i.from }))]),
     due: most(due.map(d => d.line)), late: most(late.map(d => d.line)), news: most(soon.map(w => w.line)), later: news.length - soon.length, changes: most([...classes, ...overlaps, ...events.map(c => c.line)]), first, prepare, room, week } }
 }
 /** Days since a briefing was made, for the ones that may be let go. */

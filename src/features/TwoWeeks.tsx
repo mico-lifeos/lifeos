@@ -92,7 +92,7 @@ export function TwoWeeks() {
         <details><summary>Show as a table</summary><div className="table-wrap"><table className="data">
           <caption className="vh">Work and room, {daysText(from, to, v.D0)}</caption>
           <thead><tr><th scope="col">Day</th><th scope="col">Work</th><th scope="col">Room</th><th scope="col">Classes and events</th><th scope="col">Too much</th><th scope="col">Tasks</th></tr></thead>
-          <tbody>{days.map(d => <tr key={d.iso}><th scope="row">{v.dayName(d.iso)}</th><td>{minutesLabel(d.total)}</td><td>{minutesLabel(d.capacity)}</td><td>{minutesLabel(d.committed)}</td><td>{d.over ? minutesLabel(d.over) : ''}</td><td>{[...d.exams, ...d.work].map(w => w.title).join(', ')}</td></tr>)}</tbody>
+          <tbody>{days.map(d => <tr key={d.iso}><th scope="row">{v.dayName(d.iso)}</th><td>{minutesLabel(d.total)}</td><td>{minutesLabel(d.capacity)}</td><td>{minutesLabel(d.committed)}</td><td>{d.over ? minutesLabel(d.over) : ''}</td><td>{[...d.exams.filter(x => !d.work.some(w => w.id === x.id)), ...d.work].map(w => w.title).join(', ')}</td></tr>)}</tbody>
         </table></div></details>
         <details><summary>How this is counted</summary><p>Work counts on the time you gave it, else on the day you chose, else on its deadline. Late work counts today. A full day is {minutesLabel(v.S.daily_limit)} of work, less when classes and events take the time. Work without an estimate counts as {minutesLabel(v.S.default_estimate)}. Evening out moves whole tasks to the nearest day with room, never past a deadline.</p></details>
         {later > 0 && <p className="hint">{many(later, 'more task')} {later === 1 ? 'is' : 'are'} set for after {formatDate(to, { month: 'long', day: 'numeric' })}.</p>}

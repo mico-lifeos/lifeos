@@ -33,6 +33,8 @@ export interface CalItem {
   url?: string
   /** Marked "free" in the connected calendar: shown, but not counted as busy. */
   free?: boolean
+  /** Nobody said when it ends: shown as “from 2:00 PM”. The end only keeps its place in the day. */
+  openEnd?: boolean
   /** Outside items only: where it takes place, and the source by its name. */
   place?: string
   from?: string
@@ -44,8 +46,18 @@ export interface CalItem {
   conflict?: boolean
 }
 
-/** An exam says that it is one, also where its title does not. */
-export const nameOf = (i: Pick<CalItem, 'kind' | 'title'>) => (i.kind === 'exam' && !/\b(exams?|quiz(zes)?|tests?|midterms?|finals?|orals?|recitation|defen[cs]e)\b/i.test(i.title) ? `${i.title} exam` : i.title)
+/** An exam, quiz or recitation says what it is, also where its title does not. */
+export const nameOf = (i: Pick<CalItem, 'kind' | 'title'> & { what?: string }) => (i.kind === 'exam' && !/\b(exam(ination)?s?|quiz(zes)?|tests?|midterms?|finals?|prelims?|orals?|recitation|defen[cs]e)\b/i.test(i.title) ? `${i.title} ${i.what ?? 'exam'}` : i.title)
+
+const LONG: Record<string, string> = { lab: 'laboratory', lec: 'lecture', midterms: 'midterm', finals: 'final', prelims: 'prelim' }
+/** What tells one exam of a subject from another: “Midterm Examination in Fluid Mechanics” is the midterm, “Laboratory midterm” is another exam. */
+export function examWords(title: string, subject?: { name: string; code: string | null } | null) {
+  let s = title.toLowerCase()
+  for (const k of [subject?.name, subject?.code, subject?.code?.replace(/\W/g, '')]) if (k && k.length > 2) s = s.split(k.toLowerCase()).join(' ')
+  return [...new Set((s.match(/[a-z0-9]+/g) ?? []).map(w => LONG[w] ?? w).filter(w => !/^(exams?|examinations?|in|of|for|the|and|on)$/.test(w)))].sort().join(' ')
+}
+/** An exam held in the hour of its own class takes the place of that class: no clash. */
+export const inClass = (a: Pick<CalItem, 'kind' | 'subjectId'>, b: Pick<CalItem, 'kind' | 'subjectId'>) => !!a.subjectId && a.subjectId === b.subjectId && [a.kind, b.kind].sort().join() === 'class,exam'
 
 export function eventItems(events: CalendarEvent[], from: ISODate, to: ISODate, tz: string): CalItem[] {
   const out: CalItem[] = []
@@ -108,15 +120,15 @@ export function taskItems(tasks: Task[], from: ISODate, to: ISODate, tz: string)
   return out
 }
 
-/** Marks overlapping timed commitments and execution blocks on the same day. Deadlines never conflict. */
+/** Marks timed commitments and execution blocks that overlap. Deadlines never conflict; where nobody said when an exam ends, only its start can run into something. */
 export function markConflicts(items: CalItem[]): CalItem[] {
   const timed = items.filter(i => !i.allDay && i.kind !== 'deadline' && !i.done && !i.free && i.start && i.end)
-    .sort((a, b) => a.start!.localeCompare(b.start!))
+    .map(i => { const from = Date.parse(i.start!); return { i, from, to: i.openEnd ? from + 60_000 : Date.parse(i.end!) } }).sort((a, b) => a.from - b.from)
   const hit = new Set<string>()
   for (let i = 0; i < timed.length; i++) {
     for (let j = i + 1; j < timed.length; j++) {
-      if (timed[j].start! >= timed[i].end!) break
-      hit.add(timed[i].key); hit.add(timed[j].key)
+      if (timed[j].from >= timed[i].to) break
+      if (!inClass(timed[i].i, timed[j].i)) { hit.add(timed[i].i.key); hit.add(timed[j].i.key) }
     }
   }
   return items.map(i => (hit.has(i.key) ? { ...i, conflict: true } : i))

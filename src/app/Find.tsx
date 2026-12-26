@@ -1,7 +1,7 @@
 // The one field that adds and finds. You write where the sentence stands; what it means shows below before anything is saved.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as RKeyboardEvent } from 'react'
 import { X } from 'lucide-react'
-import { answer, asks, type Answer as Said } from '../domain/ask'
+import { UNKNOWN, answer, asks, type Answer as Said } from '../domain/ask'
 import { formatDate, minutesLabel } from '../domain/dates'
 import type { Hit } from '../domain/search'
 import { parseSchedule } from '../domain/schedule'
@@ -37,17 +37,20 @@ export function Find({ entries, start, onClose }: { entries: PaletteEntry[]; sta
   // Enter adds, unless the text is the start of something that exists and says nothing new.
   const known = typed && words.length > 2 && !s.money && s.kind === null && !!first && !first.faded && (!s.cap.spans.length || first.title.toLowerCase().startsWith(words))
     && (first.title.toLowerCase().startsWith(words) || (['page', 'subject', 'command'].includes(first.kind) && ` ${first.title.toLowerCase()}`.includes(` ${words}`)))
-  type Row = 'add' | 'schedule' | 'answer' | 'claude' | Hit
-  const rows: Row[] = s.many ? [...(classes ? ['schedule' as const] : []), 'add'] : !typed ? s.hits : question && (question.id || claude) ? [...(question.id ? ['answer' as const] : []), ...(claude ? ['claude' as const] : []), ...s.hits, 'add'] : known ? [first, 'add', ...s.hits.slice(1)] : ['add', ...s.hits]
+  // A question that no rule here fits is still a question: with its mark it is never added as a task by Enter.
+  const lost = !!question && !question.id && !claude && s.text.trim().endsWith('?')
+  type Row = 'add' | 'schedule' | 'answer' | 'claude' | 'unknown' | Hit
+  const rows: Row[] = s.many ? [...(classes ? ['schedule' as const] : []), 'add'] : !typed ? s.hits : question && (question.id || claude || lost) ? [...(question.id ? ['answer' as const] : []), ...(claude ? ['claude' as const] : []), ...(lost ? ['unknown' as const] : []), ...s.hits, 'add'] : known ? [first, 'add', ...s.hits.slice(1)] : ['add', ...s.hits]
   const at = Math.min(picked ?? 0, rows.length - 1)
   const says = (r: Row) => r === 'add' ? { title: s.many ? `Add ${s.lines.length} items` : s.as === 'money' ? 'Add a money entry' : `Add ${s.cap.title || s.text.trim()}`, sub: s.busy ? 'Saving…' : s.many ? 'One for each line' : s.as === 'money' ? '' : `as ${/^[aeI]/.test(WHAT[s.as]) ? 'an' : 'a'} ${WHAT[s.as]}` }
     : r === 'schedule' ? { title: `Add ${many(plan!.subjects.length, 'subject')} and ${many(classes, 'class time')}`, sub: 'Look at them first in Study' }
-    : r === 'answer' ? { title: question!.label, sub: 'From what is in LifeOS' } : r === 'claude' ? { title: 'Ask Claude', sub: 'Sends the question and your open work' } : { title: r.title, sub: r.sub ?? (r.kind === 'command' ? 'Action' : r.kind === 'page' ? 'Page' : '') }
+    : r === 'answer' ? { title: question!.label, sub: 'From what is in LifeOS' } : r === 'claude' ? { title: 'Ask Claude', sub: 'Sends the question and your open work' } : r === 'unknown' ? { title: 'LifeOS cannot answer that by itself', sub: 'See what you can ask' } : { title: r.title, sub: r.sub ?? (r.kind === 'command' ? 'Action' : r.kind === 'page' ? 'Page' : '') }
   const choose = (i: number) => {
     const r = rows[i]
     if (r === 'add') void s.submit()
     else if (r === 'schedule') { session.set('lifeos.schedule', s.text); s.type(''); onClose(); navigate('/study?add=schedule') }
     else if (r === 'answer') setSaid(answer(question!.id!, v, { items: external.rows, states: external.states }, s.text))
+    else if (r === 'unknown') setSaid(UNKNOWN)
     else if (r === 'claude') { const q = s.text; s.type(''); onClose(); navigate(`/claude?q=${encodeURIComponent(q)}`) }
     else if (r) s.go(r)
   }

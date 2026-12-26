@@ -7,7 +7,7 @@ import { stageOf } from '../domain/academics'
 import { itemsInRange } from '../domain/calendar'
 import { addDays, daysText, formatDate, localDate, minutesLabel, startOfWeek } from '../domain/dates'
 import { focusBy, habitAdherence, onTime } from '../domain/insights'
-import { compareTasks, dueDay, isOpen, isOverdue } from '../domain/tasks'
+import { compareTasks, dueDay, isOpen } from '../domain/tasks'
 import type { Task } from '../domain/types'
 import { many } from '../domain/words'
 import { usePlatform } from '../platform'
@@ -18,7 +18,7 @@ import { Reschedule } from './Reschedule'
 import { TaskRow } from './TaskRow'
 
 export function WeekReview() {
-  const { v: { db, now, tz, D0: d0, S }, external } = useWorld(), settings = useSettings(), backend = useBackend(), { ask } = usePlatform()
+  const { v, external } = useWorld(), { db, now, tz, D0: d0, S } = v, settings = useSettings(), backend = useBackend(), { ask } = usePlatform()
   const [offset, setOffset] = useState(0), [summary, setSummary] = useState<{ week: string; text: string; busy?: boolean } | null>(null)
   const from = addDays(startOfWeek(d0, S.week_start), offset * 7), to = addDays(from, 6), nextFrom = addDays(to, 1), nextTo = addDays(to, 7)
   const outer = useMemo(() => external.items.filter(i => i.date <= nextTo && i.endDate >= nextFrom), [external.items, nextFrom, nextTo])
@@ -28,7 +28,7 @@ export function WeekReview() {
     const inWeek = (iso: string | null) => !!iso && localDate(iso, tz) >= from && localDate(iso, tz) <= to
     return {
       completed: top.filter(t => t.status === 'completed' && inWeek(t.completed_at)).sort((a, b) => a.completed_at!.localeCompare(b.completed_at!)),
-      late: top.filter(t => isOverdue(t, now, tz)).sort(first),
+      late: top.filter(t => v.taskView(t).late).sort(first),
       nextWeek: top.filter(t => { const d = dueDay(t, tz); return isOpen(t) && d && d >= nextFrom && d <= nextTo }).sort(first),
       nextEvents: itemsInRange(db.events, [], nextFrom, nextTo, tz).length + outer.length,
       milestones: db.milestones.filter(m => inWeek(m.completed_at)),
@@ -41,7 +41,7 @@ export function WeekReview() {
       focus: focusBy(db.focus_sessions, from, to, tz, () => null).get(null) ?? 0,
       habits: habitAdherence(db.habits, db.habit_logs, from, to, d0),
     }
-  }, [db, outer, from, to, nextFrom, nextTo, now, tz, d0])
+  }, [v, db, outer, from, to, nextFrom, nextTo, now, tz, d0])
 
   async function summarize() {
     setSummary({ week: from, text: '', busy: true })
@@ -49,7 +49,8 @@ export function WeekReview() {
     try { const r = await ask!.text(prompt, { onText: text => setSummary({ week: from, text, busy: true }) }); setSummary({ week: from, text: r.text }) }
     catch (e) { setSummary(null); toast({ tone: 'error', message: problem(e) }) }
   }
-  const list = (tasks: Task[], more?: { late?: boolean; hideDue?: boolean }) => <ul className="tlist">{tasks.map(t => <TaskRow key={t.id} task={t} hideDue={more?.hideDue} side={more?.late && <Reschedule tasks={[t]} label={`Move ${t.title}`} short="Move" />} />)}</ul>
+  const movable = w.late.filter(t => !v.taskView(t).moment) // an exam that is over cannot be moved, only closed
+  const list = (tasks: Task[], more?: { late?: boolean; hideDue?: boolean }) => <ul className="tlist">{tasks.map(t => <TaskRow key={t.id} task={t} hideDue={more?.hideDue} side={more?.late && !v.taskView(t).moment && <Reschedule tasks={[t]} label={`Move ${t.title}`} short="Move" />} />)}</ul>
   const n = w.completed.length, figures: (false | [string, string | number])[] = [[w.milestones.length === 1 ? 'Milestone reached' : 'Milestones reached', w.milestones.length], w.onTime.total > 0 && ['Deadlines met', `${w.onTime.met} of ${w.onTime.total}`], w.focus > 0 && ['Tracked focus', minutesLabel(w.focus)],
     w.habits.planned > 0 && ['Habit days', `${w.habits.done} of ${w.habits.planned}`], ['Study sessions and reviews', w.study.length + w.reviewed.length], ['In the inbox', w.inbox]]
 
@@ -63,7 +64,7 @@ export function WeekReview() {
       <div className="cols closing">
         <ol className="routine">
           <li><h3>Clear the inbox</h3>{w.inbox ? <p>{many(w.inbox, 'item')} still to sort. <a href={href('/tasks?view=inbox')}>Open the inbox</a></p> : <p className="hint">The inbox is empty.</p>}</li>
-          <li><h3>Deal with late work</h3>{w.late.length ? <>{w.late.length > 1 && <Reschedule tasks={w.late} label="Move all late tasks" />}{list(w.late, { late: true })}</> : <p className="hint">Nothing is late.</p>}</li>
+          <li><h3>Deal with late work</h3>{w.late.length ? <>{movable.length > 1 && <Reschedule tasks={movable} label="Move all late tasks" />}{list(w.late, { late: true })}</> : <p className="hint">Nothing is late.</p>}</li>
           <li><h3>Give every project a next step</h3>{w.noNext.length ? <ul className="lines">{w.noNext.map(p => <li key={p.id}><a href={href(`/tasks?view=project&id=${p.id}`)}><b>{p.name}</b></a><span className="late">No next step</span></li>)}</ul> : <p className="hint">Every active project has one.</p>}</li>
           <li><h3>Look at the week after</h3><p className="hint">{many(w.nextWeek.length, 'deadline')}, {many(w.nextEvents, 'event')}.</p>{w.nextWeek.length > 0 && list(w.nextWeek)}<p><a href={href('/tasks?due=week')}>All work due in the next 7 days</a></p></li>
           <li><h3>Save a backup</h3><p>There are no automatic backups. A weekly export keeps a copy you control, and every LifeOS can read it back.</p><button type="button" className="slab soft" onClick={() => void saveBackup(backend, d0)}>Download a backup</button></li>

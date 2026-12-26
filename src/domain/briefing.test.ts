@@ -83,7 +83,7 @@ describe('deadlines', () => {
     expect(b.late.map(l => [l.title, !!l.late])).toEqual([['missing', true], ['Reading', true], ['unknown', false], ['passed', true]])
     expect(b.late[2].why).toBe('Structural Analysis, not known whether it was handed in')
     expect(b.due).toEqual([])
-    expect(b.say[1]).toBe('Three pieces of work are late; nothing else is due in the next 24 hours.')
+    expect(b.say[1]).toBe('One task and two pieces of work in Google Classroom are late; nothing else is due in the next 24 hours.')
   })
   it('does not call work late that Classroom was not asked about since', () => {
     const b = make({}, [W('passed', { due_at: iso('23:59', '2026-12-27') })], [state('google_classroom', { ok_at: iso('18:00', '2026-12-27') })])
@@ -99,8 +99,8 @@ describe('deadlines', () => {
   it('puts an exam of today first and prepares for the next ones', () => {
     const exam = (task_id: string) => ({ ...DEFAULTS.academic_requirements, id: `r${task_id}`, task_id, requirement_type: 'quiz' }) as AcademicRequirement
     const b = make({ tasks: [T('q1', { title: 'Quiz 2', subject_id: 'fm', due_at: iso('13:00') }), T('q2', { title: 'Beams', subject_id: 'sa', due_at: iso('09:00', '2026-12-30') }), T('a', { due_date: D0 })], academic_requirements: [exam('q1'), exam('q2')], study_topics: [{ ...DEFAULTS.study_topics, id: 's', subject_id: 'sa', title: 'Shear', status: 'learning', next_review_on: D0, sort_order: 0, created_at: '' } as never] })
-    expect(b.say[1]).toBe('Quiz 2 is today at 1:00 PM, and one more deadline falls in the next 24 hours.')
-    expect(b.prepare).toMatchObject([{ title: 'Beams exam', when: 'Wednesday, 9:00 AM', why: 'Structural Analysis, 1 topic to recall' }])
+    expect(b.say).toEqual(['Your first commitment is at 1:00 PM: Quiz 2.', 'a is due today.'])
+    expect(b.prepare).toMatchObject([{ title: 'Beams quiz', when: 'Wednesday, 9:00 AM', why: 'Structural Analysis, 1 topic to recall' }])
   })
 })
 

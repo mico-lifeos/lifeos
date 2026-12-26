@@ -14,6 +14,7 @@ import { openTask } from '../features/editors'
 import { InboxList } from '../features/InboxList'
 import { NotesFor } from '../features/NotesFor'
 import { PROJECT_STATUS, ProjectForm } from '../features/ProjectForm'
+import { Missing } from '../features/Outside'
 import { Row, swatch } from '../features/TaskRow'
 import { toast } from '../ui/toast'
 import { useMedia } from '../ui/useMedia'
@@ -39,6 +40,7 @@ export default function Tasks() {
       <div className="aside">
         <h1 tabIndex={-1} className={project || subject ? 'named' : undefined}>{head}</h1>
         {project ? <About key={id} p={project} /> : subject ? <p className="lead">{v.subject(id)!.work.length ? `${many(v.subject(id)!.work.length, 'open task')} for this subject.` : 'Nothing is open for this subject.'} <a href={href(`/study/${id}`)}>Open it in Study</a></p> : null}
+        {(view === 'open' || view === 'today') && <Missing />}
         <ul className="scopes">{scopes.map(([key, name, n]) => <li key={key}><a href={href(key === 'open' ? '/tasks' : `/tasks?view=${key}`)} aria-current={view === key || (key === 'projects' && !!project) || undefined}>{name}{n > 0 && <i className="num">{n}</i>}</a></li>)}</ul>
       </div>
       <div className="work" key={view + id}>

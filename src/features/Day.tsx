@@ -5,7 +5,7 @@ import { withQuery } from '../app/router'
 import { useWorld } from '../app/world'
 import type { CalItem } from '../domain/calendar'
 import { clock, clockMark, clockRange, formatDate, hhmm, long, minutesLabel, zoned } from '../domain/dates'
-import { frame, type DayView, type ItemView } from '../domain/view'
+import { frame, hoursOf, type DayView, type ItemView } from '../domain/view'
 import { PHONE, useMedia } from '../ui/useMedia'
 import { usePop } from '../ui/usePop'
 import { useTaskActions } from './actions'
@@ -22,7 +22,7 @@ const movable = (i: CalItem | null) => !!i && i.source === 'event' && !i.recurri
 /** A link to a task on this page (it can open in a new tab), or a button for an event. */
 export function Open({ i, children, className, focusable = true }: { i: ItemView; children: ReactNode; className?: string; focusable?: boolean }) {
   const o = { className, tabIndex: focusable ? undefined : -1 }
-  return i.task ? <a {...o} href={withQuery({ task: i.id })} data-row={i.id} data-drag={i.done ? undefined : i.id} draggable={false} onClick={plain(() => openTask(i.id))}>{children}</a>
+  return i.task ? <a {...o} href={withQuery({ task: i.id })} data-row={i.id} data-drag={i.done || i.kind === 'exam' ? undefined : i.id} draggable={false} onClick={plain(() => openTask(i.id))}>{children}</a>
     : <button {...o} type="button" data-row={i.key} data-drag={movable(i.item) ? i.key : undefined} onClick={() => i.item && openItem(i.item)}>{children}</button>
 }
 /** A plain press stays on the page; with Ctrl, Cmd or Shift the browser does what it always does with a link. */
@@ -32,11 +32,11 @@ const beside = (i: ItemView, d: DayView) => d.items.some(o => o.lane !== i.lane 
 export function Slat({ i, d, tall, span }: { i: ItemView; d: DayView; tall: number; span: number }) {
   const el = useRef<HTMLLIElement>(null)
   useLayoutEffect(() => { if (i.task && hasArrived(i.id)) anim(el.current?.firstElementChild, [{ transform: 'perspective(900px) rotateY(-88deg)' }, { transform: 'perspective(900px) rotateY(0)' }], { ms: 420, ease: EASE.sheet }) }, [i.task, i.id, i.start])
-  const cls = ['slat', i.past && 'past', i.now && 'live-now', i.task && 'work', i.idea && 'idea', i.done && 'done', i.free && 'loose', i.len < 50 && 'thin', d.items.some(o => o.start > i.start && o.start < i.end && o.start - i.start < 90) && 'tight', i.lanes > 1 && (beside(i, d) ? 'half' : i.lane > 0 && 'atop')].filter(Boolean).join(' ')
+  const cls = ['slat', i.past && 'past', i.now && 'live-now', i.task && i.kind !== 'exam' && 'work', i.idea && 'idea', i.done && 'done', i.free && 'loose', i.len < 50 && 'thin', d.items.some(o => o.start > i.start && o.start < i.end && o.start - i.start < 90) && 'tight', i.lanes > 1 && (beside(i, d) ? 'half' : i.lane > 0 && 'atop')].filter(Boolean).join(' ')
   const more = [i.place, i.done && 'done', i.conflict && !i.past && 'overlaps', i.idea && 'suggested'].filter(Boolean)
   return (
-    <li ref={el} className={cls} data-key={i.key} title={[i.title, clockRange(i.start, i.end), ...more].join(', ')} style={css({ '--s': i.start, '--e': i.end, '--l': i.lane, '--n': i.lanes, '--lines': Math.max(1, Math.floor(((i.len * tall) / span - 6) / 17)) })}>
-      <Open i={i}><b>{i.title}</b><span className="num"><i>{clock(i.start)}</i><i className="rest"> to {clock(i.end)}{more.map(m => <i key={m as string} className={m === 'overlaps' ? 'flag' : undefined}>, {m}</i>)}</i></span></Open>
+    <li ref={el} className={cls} data-key={i.key} title={[i.title, hoursOf(i), ...more].join(', ')} style={css({ '--s': i.start, '--e': i.end, '--l': i.lane, '--n': i.lanes, '--lines': Math.max(1, Math.floor(((i.len * tall) / span - 6) / 17)) })}>
+      <Open i={i}><b>{i.title}</b><span className="num"><i>{clock(i.start)}</i><i className="rest">{!i.openEnd && ` to ${clock(i.end)}`}{more.map(m => <i key={m as string} className={m === 'overlaps' ? 'flag' : undefined}>, {m}</i>)}</i></span></Open>
     </li>
   )
 }
@@ -88,7 +88,7 @@ export function Strip({ d }: { d: DayView }) {
   return <>
     <div className="strip" aria-hidden="true" style={css({ '--a': a, '--d': b - a })}>
       <i className="gone" style={css({ '--s': a, '--e': Math.min(b, Math.max(a, v.minute)) })} />
-      {d.items.map(i => <i key={i.key} data-key={i.key} className={[i.past && 'past', i.now && 'live-now', i.task && 'work', i.done && 'done'].filter(Boolean).join(' ')} style={css({ '--s': i.start, '--e': i.end })} />)}
+      {d.items.map(i => <i key={i.key} data-key={i.key} className={[i.past && 'past', i.now && 'live-now', i.task && i.kind !== 'exam' && 'work', i.done && 'done'].filter(Boolean).join(' ')} style={css({ '--s': i.start, '--e': i.end })} />)}
     </div>
     <div className="strip-hours num" aria-hidden="true" style={css({ '--a': a, '--d': b - a })}>{every(a + 60, b - 60, 240).map(h => <i key={h} style={css({ '--s': h })}>{clockMark(h)}</i>)}</div>
   </>
@@ -96,7 +96,7 @@ export function Strip({ d }: { d: DayView }) {
 export function DayList({ d }: { d: DayView }) {
   return (
     <section className="daylist"><h2>The day</h2><ol>
-      {pieces(d, 10).map(p => (p.i ? <li key={p.i.key} className={[p.i.done && 'done', p.i.idea && 'idea', p.i.past && 'past'].filter(Boolean).join(' ')}><Open i={p.i}><b className="num">{clock(p.i.start)}</b><span>{p.i.title}<i>{[minutesLabel(p.i.len), p.i.place, p.i.now && 'now', p.i.done && 'done', p.i.idea && 'suggested'].filter(Boolean).join(', ')}</i></span></Open></li> : <FreeRow key={`g${p.end}`} start={p.start} end={p.end} day={d.iso} />))}
+      {pieces(d, 10).map(p => (p.i ? <li key={p.i.key} className={[p.i.done && 'done', p.i.idea && 'idea', p.i.past && 'past'].filter(Boolean).join(' ')}><Open i={p.i}><b className="num">{clock(p.i.start)}</b><span>{p.i.title}<i>{[!p.i.openEnd && minutesLabel(p.i.len), p.i.place, p.i.now && 'now', p.i.done && 'done', p.i.idea && 'suggested'].filter(Boolean).join(', ')}</i></span></Open></li> : <FreeRow key={`g${p.end}`} start={p.start} end={p.end} day={d.iso} />))}
     </ol></section>
   )
 }

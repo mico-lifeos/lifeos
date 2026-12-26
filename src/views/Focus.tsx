@@ -9,7 +9,7 @@ import type { FocusSession, Task } from '../domain/types'
 export default function Focus() {
   const { v } = useWorld(), focus = useFocus(), { data } = useTables('tasks')
   if (focus.running) return <Running key={focus.running.id} s={focus.running} task={data.tasks.find(t => t.id === focus.running!.task_id)} />
-  const next = v.moment().task ?? v.open()[0]
+  const next = v.moment().task ?? v.open().find(t => !t.moment)
   return <div className="page"><h1 className="mid" tabIndex={-1}>Nothing is running.</h1><p className="lead" style={{ marginTop: 18 }}>{next ? <>Next would be {next.title}, <span className="num">{next.takes}</span>.</> : 'Nothing is open.'}</p>
     <div className="do" style={{ marginTop: 28 }}>{next && <button type="button" className="slab" onClick={() => void focus.begin(next.raw)}>Start it</button>}<button type="button" className="slab soft" onClick={() => void focus.begin()}>Start without a task</button><a className="slab soft" href={href('/today')}>Back to Today</a></div></div>
 }

@@ -211,6 +211,10 @@ describe('Claude actions', () => {
     expect(day('2026-12-24', { ...facts, external: [], externalTo: '' })).toMatch(/was not read/) // connected, but it did not answer
     expect(day('2026-12-24', { ...facts, external: [], externalTo: null as never })).toBe('- nothing scheduled\nFree: 840 min') // none connected
     expect(brief(facts)).toMatch(/Tomorrow:\n- 08:00-16:00 event: "Site work"/)
+    const held = { ...facts, data: { ...facts.data, tasks: [T('mid', { title: 'Midterm', due_at: '2026-12-24T14:00:00+08:00' })], academic_requirements: [{ id: 'r', task_id: 'mid', requirement_type: 'exam' } as never] } }
+    expect(brief(held)).toMatch(/Tomorrow:\n(?:.*\n)*- 14:00-end not known exam: "Midterm"/)
+    expect(brief(held)).toMatch(/"Midterm", exam on 2026-12-24 14:00/)
+    expect(brief(held)).toContain('own next action: none')
     expect(String(tools(facts, c, () => {}).find(t => t.name === 'workload')!.execute({ days: 2 }))).toContain('2026-12-24: 0 min due (0 tasks, 0 assumed), 360 min free')
   })
   it('knows the way back, with the version it left behind', () => {

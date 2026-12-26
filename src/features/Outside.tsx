@@ -2,6 +2,7 @@
 import { useMemo, useState } from 'react'
 import { href } from '../app/router'
 import { useWorld } from '../app/world'
+import { duties } from '../domain/briefing'
 import type { CalItem } from '../domain/calendar'
 import { formatDate, formatTime } from '../domain/dates'
 import { SOURCE, STATUS, changeSaid, dated, daysOf, drift, health, isDone, moment, present, standIns, visible, type Shown } from '../domain/sources'
@@ -10,12 +11,20 @@ import type { TaskView } from '../domain/view'
 import { cap } from '../domain/words'
 import { Dialog } from '../ui/ui'
 import { useTaskActions } from './actions'
-import { openTask } from './editors'
+import { openExternal, openTask } from './editors'
 
 /** Said on the pages that show outside events, and only when a source needs the owner. */
 export function Trouble() {
   const { external: { trouble: t } } = useWorld()
   return t && <p className="note warn" role="status">{t.text} <a href={href('/settings?part=connections')}>{t.act === 'sign in' ? 'Connect it again' : 'See the connection'}</a></p>
+}
+
+/** Coursework that a source calls late and that is no late task here. The pages count the owner's tasks, so it is named beside that number. */
+export function Missing() {
+  const { v, external: { rows, states } } = useWorld()
+  const late = useMemo(() => duties(v, { items: rows, states }).all.filter(d => d.item && d.late && !d.task?.late), [v, rows, states]), from = [...new Set(late.map(d => d.item!.source))]
+  if (!late.length) return null
+  return <p className="also-late">{from.length === 1 ? `${from[0] === 'classroom_list' ? 'The ' : ''}${SOURCE[from[0]]}` : 'Classroom'} {late.some(d => d.task) || v.counts().late > 0 ? 'also lists' : 'lists'} {late.slice(0, 3).map((d, n) => <span key={d.item!.id}>{n > 0 && (n === Math.min(late.length, 3) - 1 && late.length <= 3 ? ' and ' : ', ')}<button type="button" className="live" onClick={() => openExternal({ key: `w:${d.item!.id}`, sourceId: d.item!.external_id, kind: 'deadline', title: d.item!.title, source: 'external' })}><span>{d.item!.title}</span></button></span>)}{late.length > 3 && ` and ${late.length - 3} more`} as late.</p>
 }
 
 /** Everything outside that may be shown, and which task stands for which coursework. */
