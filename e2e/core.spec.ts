@@ -389,6 +389,16 @@ test.describe('layout and accessibility', () => {
     }
   })
 
+  test('phone: a page without a place at the bottom still shows its name and its menu', async ({ app: page }, info) => {
+    test.skip(!info.project.use.isMobile, 'phone layout only')
+    await signIn(page, '#/money')
+    const menu = page.getByRole('button', { name: 'Money options' })
+    await expect(menu).toBeInViewport()
+    await menu.click()
+    await page.getByRole('banner').getByRole('link', { name: 'Notes' }).click()
+    await expect(page.getByRole('button', { name: 'Notes options' })).toBeInViewport()
+  })
+
   test('touch targets are large enough on a phone', async ({ app: page }, info) => {
     test.skip(!info.project.use.isMobile, 'phone layout only')
     await signIn(page)
