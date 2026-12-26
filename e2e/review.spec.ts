@@ -72,6 +72,11 @@ test('late work that only Classroom knows is named beside the number of late tas
 })
 
 /** Another day for a task, through its panel. */
+/** Undo in the older of two messages. A phone shows only the newest, so that one is closed first. */
+const undoOlder = async (page: Page, text: string) => {
+  if (page.viewportSize()!.width < 760) { await toast(page).getByRole('button', { name: 'Dismiss' }).last().click(); await breath(page) }
+  await toast(page).locator('.toast', { hasText: text }).getByRole('button', { name: 'Undo' }).click()
+}
 const move = async (page: Page, title: string, day: string) => { const p = await openLine(page, title); await p.getByLabel('Another day').fill(day); await p.getByLabel('Another day').blur(); await expect.poll(async () => (await rows(page, 'tasks')).filter(t => t.title === title).map(t => t.focus_date)).toContain(day); await breath(page); await page.keyboard.press('Escape'); await expect(page.getByRole('dialog')).toBeHidden() }
 
 test.describe('undo', () => {
@@ -102,7 +107,7 @@ test.describe('undo', () => {
     const title = 'Cut balsa members', day = async () => (await task(app, title))[0].focus_date
     await move(app, title, TOM)
     await move(app, title, '2027-01-02')
-    await toast(app).locator('.toast', { hasText: 'moved to tomorrow' }).getByRole('button', { name: 'Undo' }).click()
+    await undoOlder(app, 'moved to tomorrow')
     await expect(toast(app)).toContainText('“Cut balsa members” was changed after that, so it stays as it is now')
     expect(await day()).toBe('2027-01-02')
   })
@@ -134,7 +139,7 @@ test.describe('a repeating task', () => {
     await app.clock.setFixedTime(at('09:42'))
     await move(app, title, '2027-01-02')
     const both = async () => expect.poll(async () => (await open(app)).map(t => t.id).sort()).toEqual([was.id, next.id].sort())
-    await toast(app).locator('.toast', { hasText: 'comes back' }).getByRole('button', { name: 'Undo' }).click()
+    await undoOlder(app, 'comes back')
     await expect(toast(app)).toContainText('The next “Strength session: lower body” stays, because you changed it')
     await both()
   })
@@ -191,6 +196,16 @@ test('a panel whose opener has gone leaves the focus on the page', async ({ app 
 })
 
 test.describe('the calendar', () => {
+  test('keeps every day of the week within a phone', async ({ app }) => {
+    test.skip(app.viewportSize()!.width >= 760, 'phones only')
+    await start(app, '09:40', '?google#/calendar')
+    for (let i = 0; i < 7; i++) {
+      await go(app, `#/calendar?on=${new Date(Date.UTC(2026, 11, 28 + i)).toISOString().slice(0, 10)}`)
+      await expect(app.locator('.slat, .gap').first()).toBeAttached()
+      await noHorizontalOverflow(app)
+    }
+  })
+
   test('cuts no time and no place in the week, and what overlaps keeps its time', async ({ app }) => {
     test.skip(app.viewportSize()!.width < 1000, 'a phone shows one day at a time')
     await app.setViewportSize({ width: 1440, height: 900 })

@@ -49,7 +49,7 @@ describe('capture', () => {
   it('moves a past date to next year and says so', () => { const c = P('Pay rent Jan 5'); expect(c.date).toBe('2027-01-05'); expect(c.notes).toHaveLength(1) })
   it('keeps plain text whole', () => expect(P('call the registrar about units')).toMatchObject({ kind: 'inbox', title: 'call the registrar about units', spans: [] }))
   it('says how it reads the line', () => {
-    const say = (s: string, k: 'task' | 'requirement' | 'event') => describeCapture(P(s), k, d0)
+    const say = (s: string, k: 'task' | 'requirement' | 'event') => describeCapture(P(s), k, d0).replace(/\u00a0/g, ' ')
     expect(say('study tomorrow 7pm for 1h', 'task')).toBe('Planned tomorrow, 7:00 PM, for 1 h')
     expect(say('Quiz 3 fri 9am 45min', 'requirement')).toBe('Due Fri, Dec 25, 9:00 AM')
     expect(say('meeting tomorrow 1-3pm', 'event')).toBe('Event tomorrow, 1:00 PM to 3:00 PM')

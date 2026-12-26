@@ -100,15 +100,17 @@ Roll back the app with `git revert -m 1 <merge>` and a push. The new tables may 
 
 ## 4. Backups and restore
 
-**Make a backup** (weekly, and before any import): Settings → Data → **Full backup (JSON)**. The file
+**Make a backup** (weekly, and before any import): Settings → Your data → **Save a full backup**. The file
 holds every record without account identifiers. Keep it private.
 
-**Restore** into an empty or damaged account: Settings → Data → Import mode **Replace** → choose the
+**Restore** into an empty or damaged account: Settings → Your data → How to bring it back: **Replace everything** → choose the
 file → review the counts → type `REPLACE`. Before replacing, the app downloads an automatic backup of
 what is currently there. Replace deletes the current records and inserts the file's records in
 dependency order. This procedure is covered by an automated test (export, wipe, restore, compare counts).
 
-**Merge** adds records from a file and skips ones that already exist (same id).
+If the connection breaks while records are being replaced, repeat it with the backup file that was saved first.
+
+**Add what is missing** adds records from a file and skips ones that already exist (same id).
 
 ## 5. Verifying a hosted project
 

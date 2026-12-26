@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useMemo, useState, type FormEvent } from 'react'
 import { navigate } from '../app/router'
 import { useTables, useWrite } from '../data/store'
 import { safeUrl } from '../domain/tasks'
 import { PRIORITY_LABEL, type Link, type Priority, type Project, type ProjectStatus } from '../domain/types'
-import { Dialog, Field } from '../ui/ui'
+import { Dialog, Field, useFollow } from '../ui/ui'
 
 export const PROJECT_STATUS: Record<ProjectStatus, string> = { active: 'Active', planned: 'Planned', on_hold: 'On hold', completed: 'Completed', archived: 'Archived' }
 
@@ -16,10 +16,9 @@ export function ProjectForm({ project, onClose }: { project?: Project; onClose: 
     priority: (project?.priority ?? 2) as Priority, deadline: project?.deadline ?? '', category: project?.category_id ?? '', subject: project?.subject_id ?? '', goal: project?.goal_id ?? '',
     links: (project?.links ?? []).map(l => (l.label ? `${l.label} | ${l.url}` : l.url)).join('\n'), notes: project?.notes ?? '',
   }), [project?.updated_at]) // eslint-disable-line react-hooks/exhaustive-deps
-  const [f, setF] = useState(init)
+  const [f, setF] = useFollow(init)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
-  useEffect(() => setF(init), [init])
   const up = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF(s => ({ ...s, [k]: v }))
 
   async function save(e: FormEvent) {

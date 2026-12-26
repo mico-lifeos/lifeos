@@ -11,7 +11,7 @@ import { DEFAULT_LADDER } from '../domain/study'
 import { COLORS, type CalendarEvent, type Color, type ISODate, type StudyTopic, type Subject, type Term, type TopicStatus } from '../domain/types'
 import type { SubjectView } from '../domain/view'
 import { many, pc } from '../domain/words'
-import { Cell, DateField, Dialog, Field, Segmented, TimeField, ask } from '../ui/ui'
+import { Cell, DateField, Dialog, Field, Segmented, TimeField, ask, useFollow } from '../ui/ui'
 import { quoted, useTaskActions } from './actions'
 import { openEvent, openTask } from './editors'
 import { ScheduleImport } from './ScheduleImport'
@@ -36,9 +36,8 @@ export function StudyPanel({ s, term }: { s: SubjectView | null; term?: Term }) 
 
 /** A longer text that saves when it is left. */
 function Words({ label, hint, value, onSave, rows = 4 }: { label: string; hint?: string; value: string; onSave: (v: string) => unknown; rows?: number }) {
-  const [v, setV] = useState(value), latest = useRef({ v, value, onSave })
+  const [v, setV] = useFollow(value), latest = useRef({ v, value, onSave })
   latest.current = { v, value, onSave }
-  useEffect(() => setV(value), [value])
   const save = () => { const { v, value, onSave } = latest.current; if (v.trim() !== value) onSave(v.trim()) }
   useEffect(() => () => save(), []) // the panel may close while the text still has the focus
   return <Field label={label} hint={hint} className="full"><textarea className="textarea" rows={rows} maxLength={5000} value={v} onChange={e => setV(e.target.value)} onBlur={save} /></Field>

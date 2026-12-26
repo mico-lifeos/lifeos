@@ -87,6 +87,6 @@ export async function allFields(page: Page) {
 }
 
 export async function noHorizontalOverflow(page: Page) {
-  const [sw, iw] = await page.evaluate(() => [document.documentElement.scrollWidth, window.innerWidth])
-  expect(sw, 'horizontal overflow').toBeLessThanOrEqual(iw)
+  // Against the window that was asked for: innerWidth grows with a page that is too wide on a phone. A page that slides in may be wider for a moment.
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), { message: 'horizontal overflow', timeout: 2000 }).toBeLessThanOrEqual(page.viewportSize()!.width)
 }

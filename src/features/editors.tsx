@@ -1,5 +1,5 @@
 // Task and event forms. openTask(id) shows a saved task in the sheet beside the page (TaskSheet); the full form is for new tasks and the rarer fields.
-import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from 'react'
+import { useMemo, useState, useSyncExternalStore, type FormEvent } from 'react'
 import { setQuery, stepBack, useRoute } from '../app/router'
 import type { CalItem } from '../domain/calendar'
 import { useSettings, useTables, useWrite } from '../data/store'
@@ -7,7 +7,7 @@ import { addDays, clock, clockRange, formatDate, glue, localDate, localTime, lon
 import { isOpen, safeUrl } from '../domain/tasks'
 import type { CalendarEvent, EventKind, Link, Priority, Recurrence, RequirementType, SubmissionState, Task, TaskKind, TaskStatus } from '../domain/types'
 import { PRIORITY_LABEL, STATUS_LABEL } from '../domain/types'
-import { Dialog, Field, Segmented, TimeField, ask, confirmDiscard } from '../ui/ui'
+import { Dialog, Field, Segmented, TimeField, ask, confirmDiscard, useFollow } from '../ui/ui'
 import { toast } from '../ui/toast'
 import { useTaskActions } from './actions'
 import { OutsideDialog, type Outer } from './Outside'
@@ -97,11 +97,10 @@ function TaskEditor({ id, defaults, onClose }: { id?: string; defaults?: Partial
     submission: (req?.submission_state ?? 'not_submitted') as SubmissionState,
     submissionUrl: req?.submission_url ?? '',
   }), [task?.updated_at, req?.updated_at]) // eslint-disable-line react-hooks/exhaustive-deps
-  const [f, setF] = useState(init)
+  const [f, setF] = useFollow(init)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [newSub, setNewSub] = useState('')
-  useEffect(() => setF(init), [init])
   const dirty = JSON.stringify(f) !== JSON.stringify(init)
   const up = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF(s => ({ ...s, [k]: v }))
   const subtasks = id ? data.tasks.filter(t => t.parent_id === id).sort((a, b) => a.sort_order - b.sort_order) : []
@@ -308,11 +307,10 @@ function EventEditor({ id, defaults, occurrence, onClose }: { id?: string; defau
       recurrence: (src.recurrence ?? null) as Recurrence | null,
     }
   }, [ev?.updated_at]) // eslint-disable-line react-hooks/exhaustive-deps
-  const [f, setF] = useState(init)
+  const [f, setF] = useFollow(init)
   const [scope, setScope] = useState<'this' | 'all'>('all')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  useEffect(() => setF(init), [init])
   const dirty = JSON.stringify(f) !== JSON.stringify(init)
   const up = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF(s => ({ ...s, [k]: v }))
   const recurringInstance = !!(ev?.recurrence && occurrence)

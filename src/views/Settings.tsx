@@ -18,7 +18,7 @@ import { BriefingSettings, Sources } from '../features/Connections'
 import { ClaudeSettings, DeviceSettings } from '../features/SurfaceSettings'
 import { swatch } from '../features/TaskRow'
 import { platform } from '../platform'
-import { Card, Dialog, Field, Loading, Segmented, TimeField, ask } from '../ui/ui'
+import { Card, Dialog, Field, Loading, Segmented, TimeField, ask, useFollow } from '../ui/ui'
 import { toast } from '../ui/toast'
 
 const PARTS = [['look', 'Look'], ['planning', 'Planning'], ['categories', 'Categories'], ['connections', 'Connections'], ['device', 'This device'], ['data', 'Your data'], ['account', 'Account and privacy']] as const
@@ -57,8 +57,7 @@ function Value({ label, hint, value, read, save, ...input }: { label: string; hi
 function Planning() {
   const S = useSettings(), store = useSaveSettings(), save = (row: Partial<UserSettings>) => void store(row)
   const zones = useMemo(() => { try { return Intl.supportedValuesOf('timeZone') } catch { return ['Asia/Manila', 'UTC'] } }, [])
-  const [hours, setHours] = useState({ from: hhmm(S.plan_start), to: hhmm(S.plan_end) }), [err, setErr] = useState('')
-  useEffect(() => setHours({ from: hhmm(S.plan_start), to: hhmm(S.plan_end) }), [S.plan_start, S.plan_end])
+  const [hours, setHours] = useFollow(useMemo(() => ({ from: hhmm(S.plan_start), to: hhmm(S.plan_end) }), [S.plan_start, S.plan_end])), [err, setErr] = useState('')
   const leave = () => {
     if (![hours.from, hours.to].every(t => /^\d\d:/.test(t))) return
     const plan_start = mins(hours.from), plan_end = mins(hours.to) || 1440

@@ -2,7 +2,7 @@
 // Recognised fragments are returned as spans so the UI can show what was understood before anything is saved.
 // Whatever is not recognised stays in the title: text is never dropped. "Quoted text" is taken literally.
 // When a fragment has a second common meaning (3m is a length, 1/2 a part, Tom a person, p1 a page), it stays text.
-import { addDays, addMonths, daysInMonth, isISODate, localDate, localMinutes, makeDate, parts, weekday, zoned } from './dates'
+import { addDays, addMonths, daysInMonth, isISODate, localDate, localMinutes, makeDate, parts, weekday, zoned, glue } from './dates'
 import type { CalendarEvent, Category, InboxItem, ISODate, Note, Priority, Project, Recurrence, RequirementType, Subject, Task } from './types'
 
 export type CaptureKind = 'task' | 'requirement' | 'event' | 'inbox' | 'note'
@@ -276,9 +276,9 @@ function plannedMinutes(c: Capture, kind: CaptureKind): number | null {
 export function describeCapture(c: Capture, kind: CaptureKind, today: ISODate): string {
   if (kind === 'inbox' || kind === 'note' || !c.date) return ''
   const day = describeDay(c.date, today).replace(/^To/, 'to'), at = c.time ? `, ${formatClock(c.time)}` : ''
-  if (kind === 'event') return c.time ? `Event ${day}${at}${c.endTime ? ` to ${formatClock(c.endTime)}` : ''}` : `All-day event ${day}`
+  if (kind === 'event') return c.time ? glue(`Event ${day}${at}${c.endTime ? ` to ${formatClock(c.endTime)}` : ''}`) : `All-day event ${day}`
   const m = plannedMinutes(c, kind)
-  return m ? `Planned ${day}${at}, for ${m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`}` : `Due ${day}${at}`
+  return glue(m ? `Planned ${day}${at}, for ${m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`}` : `Due ${day}${at}`)
 }
 
 export type CaptureRows =

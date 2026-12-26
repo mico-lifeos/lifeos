@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { expect, noHorizontalOverflow, rows, signIn, test, toast } from './fixtures'
+import { expect, go, noHorizontalOverflow, rows, signIn, test, toast } from './fixtures'
 
 const FILES = ['syllabus.pdf', 'syllabus.docx'] as const, at = (name: string) => `e2e/fixtures/${name}`
 const structural = '00000000-0000-4000-9000-000000000101'
@@ -101,6 +101,22 @@ test('a score is typed where it stands and can be taken back', async ({ app }) =
   await expect(app.getByRole('heading', { level: 1 })).toHaveText('You need 100% on what is left to finish with 85%.')
   await toast(app).getByRole('button', { name: 'Undo' }).click()
   await expect(app.getByRole('heading', { level: 1 })).toHaveText('You need 94.4% on what is left to finish with 85%.')
+})
+
+test('what is typed at the moment a field appears is kept', async ({ app }) => {
+  await signIn(app)
+  await app.evaluate(() => new MutationObserver((_, seen) => {
+    const field = document.querySelector<HTMLInputElement>('input[aria-label^="Points for Final exam"]')
+    if (!field) return
+    seen.disconnect()
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, '90')
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  }).observe(document.body, { childList: true, subtree: true }))
+  await go(app, `#/study/${structural}`)
+  const final = app.getByRole('textbox', { name: /^Points for Final exam/ })
+  await expect(final).toHaveValue('90')
+  await final.press('Enter')
+  await expect(app.getByRole('heading', { level: 1 })).toHaveText('You need 100% on what is left to finish with 85%.')
 })
 
 test('a subject is put away and brought back', async ({ app }) => {

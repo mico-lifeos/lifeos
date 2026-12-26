@@ -100,10 +100,16 @@ export class Boundary extends Component<{ children: ReactNode; fallback?: (e: Er
   }
 }
 
+/** State that starts as `value` and follows it. Set while drawing: an effect would run after the first paint and wipe what was typed before it. */
+export function useFollow<T>(value: T, also?: () => void) {
+  const [v, setV] = useState(value), [from, setFrom] = useState(value)
+  if (!Object.is(from, value)) { setFrom(value); setV(value); also?.() }
+  return [v, setV] as const
+}
+
 /** A value that is changed where it stands: it saves with Enter or when it is left, and Escape brings the old one back. `onSave` answers with the reason when a value will not do. */
 export function Cell({ value, label, onSave, className = 'input', ...more }: { value: string; label: string; onSave: (v: string) => string | void } & Omit<ComponentProps<'input'>, 'value' | 'onChange' | 'onBlur' | 'onKeyDown'>) {
-  const [v, setV] = useState(value), [bad, setBad] = useState(''), id = useId()
-  useEffect(() => { setV(value); setBad('') }, [value])
+  const [bad, setBad] = useState(''), [v, setV] = useFollow(value, () => setBad('')), id = useId()
   const save = () => { const next = v.trim(); setBad((next !== value && onSave(next)) || ''); if (next === value) setV(value) }
   return <>
     <input {...more} className={className} aria-label={label} aria-invalid={!!bad || undefined} aria-describedby={bad ? id : undefined} value={v} onChange={e => { setV(e.target.value); setBad('') }} onBlur={save}
@@ -114,8 +120,7 @@ export function Cell({ value, label, onSave, className = 'input', ...more }: { v
 
 /** A date that saves when the field is left: browsers report half-typed dates as real ones. */
 export function DateField({ label, value, onSave }: { label: string; value: string; onSave: (d: string) => unknown }) {
-  const [v, setV] = useState(value)
-  useEffect(() => setV(value), [value])
+  const [v, setV] = useFollow(value)
   return <input className="input narrow" type="date" aria-label={label} value={v} onChange={e => setV(e.target.value)} onBlur={() => { if (v !== value) onSave(v) }} />
 }
 
@@ -189,7 +194,7 @@ export const confirmDiscard = () => ask({ title: 'Discard unsaved changes?', bod
 export function ConfirmHost() {
   const q = useSyncExternalStore(cb => { questionSubs.add(cb); return () => questionSubs.delete(cb) }, () => question)
   const [typed, setTyped] = useState('')
-  useEffect(() => setTyped(''), [q])
+  useFollow(q, () => setTyped(''))
   if (!q) return null
   const ready = !q.typed || typed.trim().toUpperCase() === q.typed
   return (

@@ -16,10 +16,10 @@ import { useWorld } from './world'
 const WHAT: Record<string, string> = { task: 'as a task', requirement: 'as school work', event: 'as an event', inbox: 'as an Inbox item', note: 'as a note', money: '' }
 
 export function Find({ entries, start, onClose }: { entries: PaletteEntry[]; start?: string; onClose: () => void }) {
-  const { v, external } = useWorld(), { ask: claude } = usePlatform()
+  const { v, external, ready, error, fault } = useWorld(), { ask: claude } = usePlatform()
   const box = useRef<HTMLDialogElement>(null), field = useRef<HTMLInputElement & HTMLTextAreaElement>(null), toasts = useRef<HTMLDivElement>(null), list = useRef<HTMLDivElement>(null)
   const s = useCapture(entries, onClose)
-  const [picked, setPicked] = useState<number | null>(null), [said, setSaid] = useState<Said | null>(null)
+  const [picked, setPicked] = useState<number | null>(null), [said, setSaid] = useState<'answer' | 'unknown' | null>(null)
   useLayoutEffect(() => {
     const d = box.current!, from = document.activeElement as HTMLElement | null
     d.showModal(); document.documentElement.dataset.finding = ''
@@ -49,8 +49,8 @@ export function Find({ entries, start, onClose }: { entries: PaletteEntry[]; sta
     const r = rows[i]
     if (r === 'add') void s.submit()
     else if (r === 'schedule') { session.set('lifeos.schedule', s.text); s.type(''); onClose(); navigate('/study?add=schedule') }
-    else if (r === 'answer') setSaid(answer(question!.id!, v, { items: external.rows, states: external.states }, s.text))
-    else if (r === 'unknown') setSaid(UNKNOWN)
+    else if (r === 'answer') setSaid('answer')
+    else if (r === 'unknown') setSaid('unknown')
     else if (r === 'claude') { const q = s.text; s.type(''); onClose(); navigate(`/claude?q=${encodeURIComponent(q)}`) }
     else if (r) s.go(r)
   }
@@ -61,6 +61,9 @@ export function Find({ entries, start, onClose }: { entries: PaletteEntry[]; sta
   // What this leaves of the day it lands on.
   const day = !s.many && typed && !question && s.as !== 'inbox' && s.as !== 'note' && s.as !== 'money' ? v.day(s.cap.date ?? v.D0) : null
   const left = day && !day.past ? day.load.free - day.load.demand - (s.cap.estimate ?? v.S.default_estimate) : null
+  // Worked out while it is shown, so that a question asked before the records are here is answered from them and not from nothing.
+  const reply: Said | null = said === 'unknown' ? UNKNOWN : !said || !question?.id ? null : ready ? answer(question.id, v, { items: external.rows, states: external.states }, s.text)
+    : { ...UNKNOWN, head: error || fault ? 'LifeOS could not read your records, so it has no answer.' : 'Reading your records', lines: [], source: '' }
   const props = { ref: field, id: 'q', value: s.text, autoComplete: 'off', spellCheck: false, placeholder: 'Add or find anything', onKeyDown: onKey, onChange: (e: { target: { value: string } }) => { s.type(e.target.value); setPicked(null); setSaid(null) },
     onPaste: (e: React.ClipboardEvent) => { const t = e.clipboardData.getData('text'); if (/\S\s*\n\s*\S/.test(t) && !s.many) { e.preventDefault(); s.type([s.text, t].filter(Boolean).join('\n')) } } }
   useEffect(() => { if (s.many) field.current?.focus() }, [s.many])
@@ -72,7 +75,7 @@ export function Find({ entries, start, onClose }: { entries: PaletteEntry[]; sta
         {s.many ? <textarea {...props} className="q-many" rows={Math.min(9, s.text.split('\n').length + 1)} />
           : <input {...props} type="text" enterKeyHint="done" autoCapitalize="sentences" role="combobox" aria-expanded="true" aria-controls="q-list" aria-autocomplete="list" aria-activedescendant={rows.length ? `q-${at}` : undefined} />}
         {s.error && <p className="form-error" role="alert">{s.error}</p>}
-        {said ? <Answer said={said} onGo={path => { s.type(''); onClose(); navigate(path) }} /> : <>
+        {reply ? <Answer said={reply} onGo={path => { s.type(''); onClose(); navigate(path) }} /> : <>
           {left !== null && <p className="peek">{formatDate(day!.iso, { weekday: 'long', month: 'long', day: 'numeric' })}: {left >= 0 ? `${minutesLabel(left)} stays free after this` : `${minutesLabel(-left)} more than the day can hold`}.</p>}
           <div className="find-list" id="q-list" ref={list} role={s.many ? 'group' : 'listbox'} aria-label={typed ? 'What you can do with this' : 'Go to'}>
             {rows.map((r, i) => { const x = says(r), key = typeof r === 'string' ? r : `${r.kind}${r.id}`
@@ -95,7 +98,7 @@ function Answer({ said, onGo }: { said: Said; onGo: (path: string) => void }) {
     <section className="answer" aria-live="polite" aria-label="Answer">
       <h2>{said.head}</h2>
       {said.lines.length > 0 && <Lines lines={said.lines} onGo={onGo} />}
-      <p className="hint small">{said.source}</p>
+      {said.source && <p className="hint small">{said.source}</p>}
     </section>
   )
 }

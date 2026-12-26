@@ -23,7 +23,7 @@ guests, files and grades out of its questions, so they never arrive. The sign-in
 
 ## Switching it on
 
-1. **Backup.** Settings, Your data, Full backup.
+1. **Backup.** Settings, Your data, Save a full backup.
 2. **Database.** Apply the migrations up to `20261225010000_sources` (docs/operations.md, 2d), then run `supabase/checks/verify-security.sql`: every row must be true.
 3. **Google.** In the Google Cloud console create a project, switch on the Google Calendar API and the Google Classroom API, fill in the consent screen with the four permissions above, and create an OAuth client of the
    type Web application. Its only redirect address: `https://<ref>.supabase.co/functions/v1/google/callback`.
