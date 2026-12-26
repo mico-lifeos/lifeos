@@ -7,7 +7,7 @@ import { useTables, useWrite } from '../data/store'
 import { addDays, clockRange, dayIn, formatDate, isISODate, localDate, localTime, minutesOf, weekday, zoned } from '../domain/dates'
 import { SUBJECT_COLORS } from '../domain/schedule'
 import { dayOf } from '../domain/days'
-import { already, missing, pack, readSyllabus, termOf, unpack, type FactKind, type Found, type Have } from '../domain/syllabus'
+import { already, examsOn, missing, pack, readSyllabus, termOf, unpack, type FactKind, type Found, type Have } from '../domain/syllabus'
 import type { CalendarEvent, Subject, Syllabus as Kept, SyllabusFact, TableName, Term } from '../domain/types'
 import type { SubjectView } from '../domain/view'
 import { many, pc, plain } from '../domain/words'
@@ -155,7 +155,7 @@ function Check({ doc, s, term, onDone }: { doc: Opened; s: SubjectView | null; t
     return <li key={f.key} id={`f-${f.key}`} data-off={!here && !f.on || undefined}>
       <label className="check"><input type="checkbox" checked={!!here || f.on} disabled={!!here || (!f.date && f.kind === 'date') || f.key === 'name-own'} onChange={e => up(f.key, { on: e.target.checked })} /><span className={f.kind === 'topic' || f.kind === 'objective' || f.kind === 'weight' || f.kind === 'class' || f.kind === 'date' ? 'vh' : ''}>{f.kind === 'topic' || f.kind === 'objective' || f.kind === 'weight' || f.kind === 'class' || f.kind === 'date' ? `Save ${name}` : LABEL[f.kind]}</span></label>
       <div className="value">{value}{here && <span className="hint">Already here</span>}
-        {why && <p className="form-error">{why}</p>}{was && <p className="note">It is {was} now. {f.on ? 'Saving replaces that.' : 'Tick this to replace it.'}</p>}{!here && f.note && <p className="hint">{f.note}.</p>}
+        {why && <p className="form-error">{why}</p>}{was && <p className="note">It is {was} now. {f.on ? 'Saving replaces that.' : 'Tick this to replace it.'}</p>}{!here && f.note && <p className="hint">{f.note}.</p>}{!here && examsOn(f, have).length > 0 && <p className="note">“{examsOn(f, have)[0].title}” is on that day already. Leave this out if it is the same exam.</p>}
         {f.source.text && <p className="source">{f.source.page ? `Page ${f.source.page}: ` : ''}<q>{quote(f.source.text)}</q></p>}</div></li> }
 
   return <div className="review-doc">

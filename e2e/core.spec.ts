@@ -354,6 +354,7 @@ test.describe('layout and accessibility', () => {
       for (const r of routes) {
         await go(page, r)
         await page.waitForTimeout(700) // the page has arrived: half-faded text has no contrast to judge
+        await page.waitForFunction(() => new Promise(done => { const y = scrollY; setTimeout(() => done(y === scrollY), 200) })) // and rests: a row gliding under the header is half covered
         await noHorizontalOverflow(page)
         const seen = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
         for (const v of seen.violations) if (v.impact === 'serious' || v.impact === 'critical') found.push(`${r} ${v.id}: ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | ')}`)

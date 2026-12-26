@@ -40,6 +40,11 @@ describe('capture', () => {
     ['pay dues 1/15', { date: '2027-01-15' }], ['study p2', { priority: 3, title: 'study' }], ['jan 5 - 2 plates', { date: '2027-01-05' }], ['wait until friday', { date: '2026-12-25', recurrence: null }],
   ])('reads “%s”', (text, x) => expect(P(text)).toMatchObject(x))
   it('takes quoted text literally', () => expect(P('"Friday report" tomorrow')).toMatchObject({ title: 'Friday report', date: '2026-12-24' }))
+  it.each([
+    ['study group tomorrow 1:00-2:30', '13:00', '14:30', '1:00 to 2:30 is read as 1:00 PM to 2:30 PM.'], ['meet Ana tomorrow 3:00', '15:00', null, '3:00 is read as 3:00 PM.'], ['plates tomorrow 5:00-6:30', '17:00', '18:30', '5:00 to 6:30 is read as 5:00 PM to 6:30 PM.'],
+    ['site work tomorrow 8:00-5:00', '08:00', '17:00', '8:00 to 5:00 is read as 8:00 AM to 5:00 PM.'], ['review tomorrow 11:00-1:00', '11:00', '13:00', '11:00 to 1:00 is read as 11:00 AM to 1:00 PM.'],
+    ['class tomorrow 7:00-8:30', '07:00', '08:30', null], ['run tomorrow 6:15', '06:15', null, null], ['flight tomorrow 02:00', '02:00', null, null], ['call tomorrow 14:00', '14:00', null, null], ['night shift tomorrow 22:00-6:00', '22:00', '06:00', null], ['group tomorrow 11-1pm', '11:00', '13:00', null],
+  ])('reads a time without AM or PM as a waking hour, and says so: %s', (text, time, endTime, note) => { const c = P(text); expect([c.time, c.endTime, c.notes[0] ?? null]).toEqual([time, endTime, note]) })
   it('starts a weekly repeat today when the time is still ahead', () => expect(P('Gym every mon wed fri 5:30pm')).toMatchObject({ title: 'Gym', date: d0, time: '17:30', recurrence: { freq: 'weekly', byWeekday: [1, 3, 5], anchor: d0 } }))
   it('moves a past date to next year and says so', () => { const c = P('Pay rent Jan 5'); expect(c.date).toBe('2027-01-05'); expect(c.notes).toHaveLength(1) })
   it('keeps plain text whole', () => expect(P('call the registrar about units')).toMatchObject({ kind: 'inbox', title: 'call the registrar about units', spans: [] }))

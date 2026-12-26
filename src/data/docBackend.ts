@@ -4,6 +4,7 @@
 // and idempotent completion of repeating tasks.
 // Lists come from the store's live copy. Every change to an existing row first asks storage for that row as it is now, because the
 // live copy of a device that slept is old, and checking an edit against it would let the edit replace newer work.
+import { canonical } from '../domain/ids'
 import { DEFAULTS } from '../domain/defaults'
 import { FOREIGN_KEYS, KEY, type TableName } from '../domain/types'
 import { ConflictError, type Backend, type CompleteResult, type Damaged, type Row } from './backend'
@@ -24,8 +25,7 @@ export interface DocStore {
   onChange?(cb: (table: TableName) => void): () => void
 }
 
-/** JSON with sorted keys: stores may return nested objects with their keys in another order. */
-export const canonical = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x))
+export { canonical }
 
 const coded = (message: string, code: string) => Object.assign(new Error(message), { code })
 /** Always later than the version it replaces, even within one millisecond. */
@@ -95,7 +95,8 @@ export function docBackend(kind: Backend['kind'], store: DocStore, owner: string
       for (const r of rows as Doc[]) {
         if (r.user_id !== undefined && r.user_id !== owner) throw coded('new row violates row-level security policy', '42501')
         const at = stamp()
-        const row: Doc = { ...DEFAULTS[table], [pk]: crypto.randomUUID(), ...r, user_id: owner, created_at: at, updated_at: at }
+        const made = typeof r.created_at === 'string' && +new Date(r.created_at) <= +new Date(at) ? r.created_at : at // a backup or an Undo brings its own
+        const row: Doc = { ...DEFAULTS[table], [pk]: crypto.randomUUID(), ...r, user_id: owner, created_at: made, updated_at: at }
         const old = have.get(row[pk] as string)
         if (old) {
           // The same insert sent again after a lost reply is a success, not a duplicate.

@@ -6,14 +6,14 @@ import { STAGE_LABEL, toStage, type Stage } from '../domain/academics'
 import type { CalItem } from '../domain/calendar'
 import { clock, localDate, localMinutes, localTime, minutesLabel, relativeDay, today, hhmm, zoned } from '../domain/dates'
 import { loggedOn } from '../domain/habits'
-import { stableId } from '../domain/ids'
+import { canonical, stableId } from '../domain/ids'
 import type { Move } from '../domain/level'
 import type { Proposal } from '../domain/plan'
-import { nextTaskOccurrence } from '../domain/recurrence'
+import { nextTaskOccurrence, taskBaseDate } from '../domain/recurrence'
 import { DEFAULT_LADDER, review } from '../domain/study'
 import { SOURCE, type Shown } from '../domain/sources'
 import { isOpen, isOverdue, safeUrl } from '../domain/tasks'
-import type { AcademicRequirement, Assessment, Habit, HabitLog, ISODate, InboxItem, SourceItem, StudyTopic, Subject, Tables, Task } from '../domain/types'
+import { FOREIGN_KEYS, KEY, type AcademicRequirement, type Assessment, type CalendarEvent, type Habit, type HabitLog, type ISODate, type InboxItem, type SourceItem, type StudyTopic, type Subject, type TableName, type Tables, type Task, type TaskStatus } from '../domain/types'
 import { lower } from '../domain/view'
 import { arrive, swing } from '../app/motion'
 import { toast } from '../ui/toast'
@@ -23,6 +23,13 @@ const COPIED = ['kind', 'title', 'notes', 'priority', 'category_id', 'project_id
 /** A long title is cut, so the message and its Undo stay readable. */
 export const quoted = (s: string) => `“${s.length > 48 ? `${s.slice(0, 46).trimEnd()}…` : s}”`
 const plural = (n: number, one = 'task') => `${n} ${one}${n === 1 ? '' : 's'}`
+/** A record as it was, ready to be put back. The day it was made stays; the rest is the store's. */
+const bare = <T extends object>(r: T) => { const { user_id: _u, updated_at: _m, ...rest } = r as Record<string, unknown>; return rest as Partial<T> }
+/** Whether a field still holds what was written. The database writes an instant in its own way. */
+const holds = (now: unknown, wrote: unknown) => canonical(now ?? null) === canonical(wrote ?? null)
+  || (typeof now === 'string' && typeof wrote === 'string' && /^\d{4}-\d\d-\d\dT/.test(wrote) && +new Date(now) === +new Date(wrote))
+type Step<T extends TableName> = { key: string; name: string; was: Partial<Tables[T]>; wrote: Partial<Tables[T]> }
+type Link = { from: TableName; column: string; key: string; id: string }
 
 export function useTaskActions() {
   const write = useWrite()
@@ -34,14 +41,32 @@ export function useTaskActions() {
     const d0 = () => today(tz)
     const dayName = (d: ISODate) => lower(relativeDay(d, d0()))
     const undo = (run: () => unknown) => ({ label: 'Undo', run: () => void run() })
+    const rows = <T extends TableName>(t: T) => qc.getQueryData<Tables[T][]>(['table', t]) ?? []
+    /** All of a table: what is loaded, else asked for. */
+    const every = async <T extends TableName>(t: T): Promise<Tables[T][]> => qc.getQueryData<Tables[T][]>(['table', t]) ?? await backend.list(t).catch(() => [])
+    const field = (r: object | undefined, k: string) => (r as Record<string, unknown> | undefined)?.[k]
+    const find = (t: TableName, key: string) => (rows(t) as object[]).find(r => field(r, KEY[t]) === key)
+
+    /** Undo of a change: the old values come back where what was written still stands. Anything newer stays, and the owner is told. */
+    async function restore<T extends TableName>(table: T, steps: Step<T>[]) {
+      const newer = steps.filter(s => { const x = find(table, s.key); return !x || Object.entries(s.wrote).some(([k, v]) => !holds(field(x, k), v)) })
+      await Promise.all(steps.filter(s => !newer.includes(s)).map(s => write.update(table, s.key, Object.fromEntries(Object.keys(s.wrote).map(k => [k, field(s.was, k) ?? null])) as Partial<Tables[T]>, { force: true })))
+      if (newer.length) toast({ message: steps.length === 1 ? `${quoted(newer[0].name)} was changed after that, so it stays as it is now` : `${newer.length} of ${steps.length} were changed after that and stay as they are now` })
+      return !newer.length
+    }
+    const back = <T extends TableName>(table: T, key: string, name: string, was: Partial<Tables[T]>, wrote: Partial<Tables[T]>) => undo(() => restore(table, [{ key, name, was, wrote }]))
+
+    /** Where other records point at these. Deleting empties such links, so an Undo has to fill them again. */
+    const linksTo = async (table: TableName, ids: string[]): Promise<Link[]> => (await Promise.all(FOREIGN_KEYS.filter(([, , to, end]) => to === table && end === 'null').map(async ([from, column]) =>
+      (await every(from) as object[]).map(r => ({ from, column, key: field(r, KEY[from]) as string, id: field(r, column) as string })).filter(l => ids.includes(l.id))))).flat()
+    /** One that points somewhere else by now is left alone. */
+    const relink = (links: Link[]) => Promise.all(links.filter(l => [null, undefined, l.id].includes(field(find(l.from, l.key), l.column) as string | null | undefined)).map(l => write.update(l.from, l.key, { [l.column]: l.id } as never, { force: true, quiet: true })))
 
     /** Saves changes to one or more tasks as one step. Undo gives back exactly the fields that were touched. */
     async function change(list: [Task, Partial<Task>][], message: string) {
       const saved = (await Promise.all(list.map(async ([t, p]) => ((await write.update('tasks', t.id, p)) ? ([t, p] as const) : null)))).filter(x => x !== null)
       if (!saved.length) return false
-      toast({ message: saved.length < list.length ? `${saved.length} of ${list.length} saved` : message, action: undo(() => {
-        for (const [t, p] of saved) void write.update('tasks', t.id, Object.fromEntries(Object.keys(p).map(k => [k, t[k as keyof Task]])) as Partial<Task>, { force: true })
-      }) })
+      toast({ message: saved.length < list.length ? `${saved.length} of ${list.length} saved` : message, action: undo(() => restore('tasks', saved.map(([t, p]) => ({ key: t.id, name: t.title, was: t, wrote: p })))) })
       return true
     }
 
@@ -51,7 +76,16 @@ export function useTaskActions() {
       const { user_id: _u, created_at: _c, updated_at: _t, subject: _s, ...row } = i as Shown
       return !!(await write.insert('source_items', [{ ...row, ...patch }]))
     }
-    const reopen = (t: Task) => write.update('tasks', t.id, { status: 'todo', completed_at: null })
+
+    /** Whether somebody has worked on the next one of a repeat since it was put on the list. */
+    const worked = async (n: Task) => +new Date(n.updated_at) - +new Date(n.created_at) > 1000 || rows('tasks').some(t => t.parent_id === n.id) || (await every('focus_sessions')).some(s => s.task_id === n.id)
+    /** What follows when a finished task is open again. A repeat has one open task at a time, so the next one waits, unless somebody worked on it. */
+    async function opened(t: Task, status: TaskStatus = 'todo') {
+      const next = t.series_id && t.completed_at ? rows('tasks').find(x => x.id !== t.id && x.series_id === t.series_id && isOpen(x) && Math.abs(+new Date(x.created_at) - +new Date(t.completed_at!)) < 10_000) : null
+      const step: Step<'tasks'> = { key: t.id, name: t.title, was: t, wrote: { status, completed_at: null } }, said = `${quoted(t.title)} is open again`, day = next && taskBaseDate(next, tz)
+      if (!next || await worked(next)) return void toast({ message: next ? `${said}. The next one${day ? `, ${dayName(day)},` : ''} stays, because you changed it` : said, action: undo(() => restore('tasks', [step])) })
+      if (await write.remove('tasks', [next.id])) toast({ message: `${said}. The next one waits until it is done`, action: undo(async () => { if (await restore('tasks', [step])) await write.insert('tasks', [bare(next)]) }) })
+    }
 
     async function complete(t: Task) {
       const next = t.recurrence && !t.parent_id ? nextTaskOccurrence(t, tz, new Date(), qc.getQueryData<Task[]>(['table', 'tasks'])) : null
@@ -69,34 +103,33 @@ export function useTaskActions() {
       toast({
         message: back ? `Done. ${quoted(t.title)} comes back ${dayName(back)}` : `Done: ${quoted(t.title)}`,
         action: undo(async () => {
-          await write.update('tasks', t.id, { status: t.status === 'completed' ? 'todo' : t.status, completed_at: null }, { force: true })
-          if (created) await write.remove('tasks', [created.id])
+          if (field(find('tasks', t.id), 'status') === 'completed') await write.update('tasks', t.id, { status: t.status === 'completed' ? 'todo' : t.status, completed_at: null }, { force: true })
+          const next = created && rows('tasks').find(x => x.id === created.id)
+          if (next && await worked(next)) toast({ message: `The next ${quoted(t.title)} stays, because you changed it` })
+          else if (next) await write.remove('tasks', [next.id])
         }),
       })
     }
 
     async function toggle(t: Task) {
-      if (t.status === 'completed') { if (await reopen(t)) toast({ message: `${quoted(t.title)} is open again` }) }
+      if (t.status === 'completed') { if (await write.update('tasks', t.id, { status: 'todo', completed_at: null })) await opened(t) }
       else await complete(t)
     }
 
-    /** Deletes tasks (with subtasks and requirement detail). Undo restores the snapshot. */
+    /** Deletes tasks (with subtasks and requirement detail). Undo restores the snapshot, and what pointed at them. */
     async function remove(tasks: Task[]) {
-      const all = qc.getQueryData<Task[]>(['table', 'tasks']) ?? []
       const ids = new Set(tasks.map(t => t.id))
-      const subs = all.filter(t => t.parent_id && ids.has(t.parent_id) && !ids.has(t.id))
-      const reqs = (qc.getQueryData<AcademicRequirement[]>(['table', 'academic_requirements']) ?? []).filter(r => ids.has(r.task_id))
+      const subs = rows('tasks').filter(t => t.parent_id && ids.has(t.parent_id) && !ids.has(t.id))
+      const reqs = rows('academic_requirements').filter(r => ids.has(r.task_id)), links = await linksTo('tasks', [...ids, ...subs.map(t => t.id)])
       const ok = await write.remove('tasks', [...ids])
       if (!ok) return false
       toast({
         message: tasks.length === 1 ? `Deleted ${quoted(tasks[0].title)}` : `Deleted ${plural(tasks.length)}`,
         action: undo(async () => {
-          const strip = <T extends object>(r: T) => { const { user_id: _u, created_at: _c, updated_at: _m, ...rest } = r as Record<string, unknown>; return rest as Partial<T> }
-          const parents = tasks.map(strip)
-          if (await write.insert('tasks', parents)) {
-            if (subs.length) await write.insert('tasks', subs.map(strip))
-            if (reqs.length) await write.insert('academic_requirements', reqs.map(strip))
-          }
+          if (!await write.insert('tasks', tasks.map(bare))) return
+          if (subs.length) await write.insert('tasks', subs.map(bare))
+          if (reqs.length) await write.insert('academic_requirements', reqs.map(bare))
+          await relink(links)
         }),
       })
       return true
@@ -107,7 +140,7 @@ export function useTaskActions() {
     const at = (d: ISODate, m: number, len: number) => { const start = zoned(d, hhmm(m), tz); return { scheduled_start: start, scheduled_end: new Date(+new Date(start) + len * 60_000).toISOString() } }
 
     return {
-      toggle, complete, reopen, remove, change,
+      toggle, complete, opened, remove, change,
       /** The day the work happens; the deadline stays. A late task takes its deadline along. A task with a time keeps its time of day. */
       moveTo(t: Task, d: ISODate | null) {
         if (d && isOverdue(t, new Date(), tz)) return change([[t, { focus_date: d, scheduled_start: null, scheduled_end: null, ...(t.due_at ? { due_date: null, due_at: zoned(d, localTime(t.due_at, tz), tz) } : { due_date: d, due_at: null }) }]], `${quoted(t.title)} is due ${dayName(d)} now`)
@@ -122,7 +155,7 @@ export function useTaskActions() {
       /** An appointment taken to another time; it keeps its length. */
       async moveEvent(i: CalItem, d: ISODate, m: number) {
         const was = { start_at: i.start!, end_at: i.end! }, to = at(d, m, (+new Date(i.end!) - +new Date(i.start!)) / 60_000), next = { start_at: to.scheduled_start, end_at: to.scheduled_end }
-        if (next.start_at !== was.start_at && await write.update('events', i.sourceId, next)) toast({ message: `${quoted(i.title)} is set for ${dayName(d)}, ${clock(m)}`, action: undo(() => write.update('events', i.sourceId, was, { force: true })) })
+        if (next.start_at !== was.start_at && await write.update('events', i.sourceId, next)) toast({ message: `${quoted(i.title)} is set for ${dayName(d)}, ${clock(m)}`, action: back('events', i.sourceId, i.title, was, next) })
       },
       setLength: (t: Task, n: number) => write.update('tasks', t.id, { estimate_min: n, ...(t.scheduled_start && { scheduled_end: new Date(+new Date(t.scheduled_start) + n * 60_000).toISOString() }) }),
       keepPlan: (blocks: Proposal[]) => (arrive(blocks.map(b => b.task.id)), change)(blocks.map(b => [b.task, { scheduled_start: b.start, scheduled_end: b.end, focus_date: d0() }]), blocks.length === 1 ? `${quoted(blocks[0].task.title)} has a time now` : `${plural(blocks.length)} have a time now`),
@@ -132,32 +165,41 @@ export function useTaskActions() {
         if (!(await write.update('tasks', t.id, ch.task))) return
         if (req) await write.update('academic_requirements', t.id, ch.req); else await write.insert('academic_requirements', [{ task_id: t.id, ...ch.req }])
         toast({ message: `${quoted(t.title)}: ${STAGE_LABEL[s].toLowerCase()}`, action: undo(async () => {
-          await write.update('tasks', t.id, { status: t.status, completed_at: t.completed_at }, { force: true })
+          if (!await restore('tasks', [{ key: t.id, name: t.title, was: t, wrote: ch.task }])) return
           if (req) await write.update('academic_requirements', t.id, { submission_state: req.submission_state, submitted_at: req.submitted_at }, { force: true }); else await write.remove('academic_requirements', [t.id])
         }) })
       },
       async target(s: Subject, v: number) {
         const n = Math.max(1, Math.min(100, Math.round(v)))
-        if (n !== s.target_percent && await write.update('subjects', s.id, { target_percent: n })) toast({ message: `Target set to ${n}%`, action: undo(() => write.update('subjects', s.id, { target_percent: s.target_percent }, { force: true })) })
+        if (n !== s.target_percent && await write.update('subjects', s.id, { target_percent: n })) toast({ message: `Target set to ${n}%`, action: back('subjects', s.id, s.name, s, { target_percent: n }) })
       },
       /** Out of the tabs and menus, or back again. Its records stay. */
       async shelve(s: Subject, on: boolean) {
-        if (await write.update('subjects', s.id, { archived: on })) toast({ message: on ? `${quoted(s.name)} is archived` : `${quoted(s.name)} is back`, action: undo(() => write.update('subjects', s.id, { archived: !on }, { force: true })) })
+        if (await write.update('subjects', s.id, { archived: on })) toast({ message: on ? `${quoted(s.name)} is archived` : `${quoted(s.name)} is back`, action: back('subjects', s.id, s.name, { archived: !on }, { archived: on }) })
       },
       /** A mark given, changed or taken back. The day it was given stays, or is today. */
       async score(a: Assessment, score: number | null) {
-        const old = { score: a.score, graded_on: a.graded_on }
-        if (await write.update('assessments', a.id, { score, graded_on: score === null ? a.graded_on : a.graded_on ?? d0() }))
-          toast({ message: score === null ? `${quoted(a.title)} is open again` : `${quoted(a.title)}: ${score} of ${Number(a.max_score)}`, action: undo(() => write.update('assessments', a.id, old, { force: true })) })
+        const next = { score, graded_on: score === null ? a.graded_on : a.graded_on ?? d0() }
+        if (await write.update('assessments', a.id, next))
+          toast({ message: score === null ? `${quoted(a.title)} is open again` : `${quoted(a.title)}: ${score} of ${Number(a.max_score)}`, action: back('assessments', a.id, a.title, a, next) })
       },
-      /** Takes records without records of their own away, and puts the same ones back on Undo. */
-      async drop<K extends 'assessments' | 'grading_categories' | 'study_topics' | 'events' | 'terms'>(table: K, rows: Tables[K][], message: string) {
-        if (rows.length && await write.remove(table, rows.map(r => r.id))) toast({ message, action: undo(() => write.insert(table, rows.map(r => { const { created_at: _c, updated_at: _u, ...rest } = r; return rest }) as never)) })
+      /** Takes records without records of their own away. Undo puts the same ones back, and what pointed at them. */
+      async drop<K extends 'assessments' | 'grading_categories' | 'study_topics' | 'events' | 'terms'>(table: K, list: Tables[K][], message: string) {
+        const ids = list.map(r => r.id), links = await linksTo(table, ids)
+        if (!list.length || !await write.remove(table, ids)) return false
+        toast({ message, action: undo(async () => { if (await write.insert(table, list.map(bare) as never)) await relink(links) }) })
+        return true
+      },
+      /** One occurrence off its series. */
+      async skip(e: CalendarEvent, day: ISODate) {
+        if (!await write.update('events', e.id, { exdates: [...e.exdates, day] })) return false
+        toast({ message: 'Occurrence removed', action: undo(() => write.update('events', e.id, { exdates: (rows('events').find(x => x.id === e.id) ?? e).exdates.filter(d => d !== day) }, { force: true })) })
+        return true
       },
       async recall(t: StudyTopic, outcome: 'good' | 'again') {
         const n = review(t, outcome, d0(), review_ladder?.length ? review_ladder : DEFAULT_LADDER)
         if (await write.update('study_topics', t.id, n)) toast({ message: n.next_review_on ? `${quoted(t.title)} comes back ${dayName(n.next_review_on)}` : `${quoted(t.title)} is mastered`,
-          action: undo(() => write.update('study_topics', t.id, { status: t.status, step: t.step, last_reviewed_on: t.last_reviewed_on, next_review_on: t.next_review_on }, { force: true })) })
+          action: back('study_topics', t.id, t.title, t, n) })
       },
       /** The log id comes from the habit and date, so two devices cannot record the same day twice. */
       async habit(h: Habit, logs: HabitLog[], day: ISODate = d0()) {
@@ -184,11 +226,11 @@ export function useTaskActions() {
       /** Says which task stands for a piece of coursework, or that none does. */
       async link(i: Shown, t: Task | null) {
         if (!(await note(i, { task_id: t?.id ?? null }))) return false
-        toast({ message: t ? `Linked to ${quoted(t.title)}` : `${quoted(i.title)} is no longer linked`, action: undo(() => note(i, { task_id: i.task_id }, true)) })
+        toast({ message: t ? `Linked to ${quoted(t.title)}` : `${quoted(i.title)} is no longer linked`, action: back('source_items', i.id, i.title, i, { task_id: t?.id ?? null }) })
         return true
       },
       async hide(i: Shown | SourceItem, hidden: boolean) {
-        if (await note(i, { hidden })) toast({ message: `${quoted(i.title)} ${hidden ? 'is hidden' : 'shows again'}`, action: undo(() => note(i, { hidden: !hidden }, true)) })
+        if (await note(i, { hidden })) toast({ message: `${quoted(i.title)} ${hidden ? 'is hidden' : 'shows again'}`, action: back('source_items', i.id, i.title, { hidden: !hidden }, { hidden }) })
       },
     }
   }, [write, backend, qc, tz, default_estimate, review_ladder])

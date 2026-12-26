@@ -1,6 +1,7 @@
 // Reads a syllabus: what the course is, when it meets, what counts, what it covers and when its exams are.
 // Deterministic, and only what stands in the document: every fact keeps the line it came from, and whatever had to be read with care says so.
 import { minutesOf, clock } from './dates'
+import { examWords } from './calendar'
 import { DATE, dayOf } from './days'
 import { plain } from './words'
 import { parseSchedule, parseTimes } from './schedule'
@@ -224,6 +225,8 @@ function settle(all: Found[]) {
 // ------------------------------------------------------------------ what LifeOS has already
 
 export interface Have { subject: Subject | null; categories: GradingCategory[]; topics: StudyTopic[]; events: CalendarEvent[]; tasks: Task[]; day: (iso: string) => ISODate; time: (iso: string) => string }
+/** The exams of the subject that LifeOS has on the day of this one. Lecture and laboratory can have theirs on the same day. */
+export const examsOn = (f: Found, h: Have) => (f.kind === 'date' && f.what === 'exam' && f.date ? h.events.filter(e => e.kind === 'exam' && (e.start_date ?? (e.start_at && h.day(e.start_at))) === f.date) : [])
 /** The record a fact is already in, if any, so saving a syllabus twice adds nothing. */
 export function already(f: Found, h: Have): { table: string; id: string } | null {
   const s = h.subject, hit = (table: string, r?: { id: string } | null | false) => (r ? { table, id: r.id } : null)
@@ -237,7 +240,7 @@ export function already(f: Found, h: Have): { table: string; id: string } | null
     case 'weight': return hit('grading_categories', h.categories.find(c => plain(c.name) === plain(f.text) && Number(c.weight) === f.percent))
     case 'topic': return hit('study_topics', h.topics.find(t => plain(t.title) === plain(f.text)))
     case 'class': return hit('events', h.events.find(e => e.kind === 'class' && e.start_at && h.time(e.start_at) === f.start && JSON.stringify([...(e.recurrence?.byWeekday ?? [])].sort()) === JSON.stringify([...f.days!].sort())))
-    case 'date': return f.what === 'exam' ? hit('events', h.events.find(e => e.kind === 'exam' && f.date && (e.start_date ?? (e.start_at && h.day(e.start_at))) === f.date))
+    case 'date': return f.what === 'exam' ? hit('events', examsOn(f, h).find(e => examWords(e.title, s) === examWords(f.text, s) || (!!f.start && !!e.start_at && h.time(e.start_at) === f.start)))
       : hit('tasks', h.tasks.find(t => plain(t.title) === plain(f.text) && (t.due_date ?? (t.due_at && h.day(t.due_at))) === f.date))
   }
 }

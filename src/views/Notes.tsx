@@ -60,7 +60,7 @@ function Editor({ note, subjects, projects }: { note: Note; subjects: { id: stri
   async function remove() {
     await Promise.all([t.commit(), b.commit()])
     if (t.dirty() || b.dirty()) return // not saved: the notice above says why, and nothing is deleted
-    const { user_id: _u, created_at: _c, updated_at: _m, ...snap } = { ...note, title: title.trim() || NEW, body: body || null }
+    const { user_id: _u, updated_at: _m, ...snap } = { ...note, title: title.trim() || NEW, body: body || null }
     if (await write.remove('notes', [note.id])) { keepText(`note:${note.id}:title`, null); keepText(`note:${note.id}:body`, null); navigate('/notes'); toast({ message: `Deleted “${snap.title}”`, action: { label: 'Undo', run: () => void write.insert('notes', [snap]) } }) }
   }
   return (

@@ -38,6 +38,8 @@ describe('owner account', () => {
     await expect(as(db, OWNER, `insert into public.tasks (title, user_id) values ('x', '${INTRUDER}')`)).rejects.toThrow(/row-level security/)
   })
   it('cannot change user_id or created_at of an existing record', async () => {
+    const [old] = await as<{ made: string }>(db, OWNER, `insert into public.tasks (title, created_at) values ('From a backup', '2026-11-02T01:00:00Z') returning to_char(created_at at time zone 'utc', 'YYYY-MM-DD HH24') as made`)
+    expect(old.made).toBe('2026-11-02 01') // a backup brings the day a record was made
     const [t] = await as<{ id: string; created_at: string }>(db, OWNER, `insert into public.tasks (title) values ('Keep owner') returning id, created_at`)
     const [r] = await as<{ user_id: string; created_at: string }>(db, OWNER,
       `update public.tasks set user_id = '${INTRUDER}', created_at = '2000-01-01' where id = $1 returning user_id, created_at`, [t.id])

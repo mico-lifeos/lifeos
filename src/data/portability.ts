@@ -1,8 +1,8 @@
 // Export (JSON / CSV / ICS) and validated JSON import. Import is a trust boundary: every row is parsed with a
 // strict schema (unknown keys dropped, user_id never imported; the database assigns ownership).
 import { z } from 'zod'
-import { isISODate, localTime, zoned } from '../domain/dates'
-import { toRRule } from '../domain/recurrence'
+import { addDays, diffDays, isISODate, localDate, localTime, today, zoned } from '../domain/dates'
+import { between, toRRule } from '../domain/recurrence'
 import { FOREIGN_KEYS, KEY, TABLE_ORDER, type CalendarEvent, type TableName, type Task } from '../domain/types'
 import { cap, many } from '../domain/words'
 import type { Backend, Damaged } from './backend'
@@ -276,7 +276,7 @@ export async function applyImport(backend: Backend, plan: ImportPlan, mode: 'mer
   let written = 0
   for (const t of TABLE_ORDER) {
     let list = plan.rows[t] ?? []
-    const strip = (r: Record<string, unknown>) => { const { created_at: _c, updated_at: _u, ...rest } = r; return rest }
+    const strip = ({ created_at: made, updated_at: _u, ...rest }: Record<string, unknown>) => (typeof made === 'string' && +new Date(made) <= Date.now() ? { ...rest, created_at: made } : rest) // a record keeps the day it was made
     if (t === 'tasks') { // parents before subtasks
       list = [...list.filter(r => !r.parent_id), ...list.filter(r => r.parent_id)]
     }
@@ -307,19 +307,44 @@ const icsEscape = (s: string) => s.replace(/\\/g, '\\\\').replace(/;/g, '\\;').r
 const icsDate = (d: string) => d.replaceAll('-', '')
 const icsStamp = (iso: string) => new Date(iso).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '')
 const fold = (line: string) => { const out: string[] = []; let s = line; while (s.length > 74) { out.push(s.slice(0, 74)); s = ' ' + s.slice(74) } out.push(s); return out.join('\r\n') }
-const nextDay = (d: string) => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10) }
 
-/** iCalendar of events and task deadlines. Times are exported in UTC; all-day values as dates. */
+/** The hours of a time zone between two days, as a calendar file needs them: one block, and one for every change of the clock. */
+function icsZone(tz: string, from: string, to: string) {
+  const MIN = 60_000, DAY = 1440 * MIN, day = (d: string) => Date.parse(`${d}T00:00:00Z`)
+  const offset = (ms: number) => { const iso = new Date(ms).toISOString(); return Math.round((Date.parse(`${localDate(iso, tz)}T${localTime(iso, tz)}:00Z`) - Math.floor(ms / MIN) * MIN) / MIN) }
+  const say = (m: number) => `${m < 0 ? '-' : '+'}${String(Math.floor(Math.abs(m) / 60)).padStart(2, '0')}${String(Math.abs(m) % 60).padStart(2, '0')}`
+  const block = (kind: string, at: string, before: number, after: number) => [`BEGIN:${kind}`, `DTSTART:${at}`, `TZOFFSETFROM:${say(before)}`, `TZOFFSETTO:${say(after)}`, `END:${kind}`]
+  let was = offset(day(from) - DAY)
+  const out = ['BEGIN:VTIMEZONE', `TZID:${tz}`, ...block('STANDARD', '19700101T000000', was, was)]
+  for (let ms = day(from); ms <= day(to) + DAY; ms += DAY) {
+    const next = offset(ms)
+    if (next === was) continue
+    let lo = ms - DAY, hi = ms
+    while (hi - lo > MIN) { const mid = lo + Math.floor((hi - lo) / MIN / 2) * MIN; if (offset(mid) === was) lo = mid; else hi = mid }
+    out.push(...block(next > was ? 'DAYLIGHT' : 'STANDARD', icsStamp(new Date(hi + was * MIN).toISOString()).slice(0, -1), was, next))
+    was = next
+  }
+  return [...out, 'END:VTIMEZONE']
+}
+
+/** iCalendar of events and task deadlines. Single times are exported in UTC, all-day values as dates, and what repeats in the owner's own zone:
+ *  “every Monday” in UTC would be Tuesday in Manila for a class before 8:00 AM. */
 export function toICS(events: CalendarEvent[], tasks: Task[], tz: string) {
   const now = icsStamp(new Date().toISOString())
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//LifeOS//EN', 'CALSCALE:GREGORIAN']
+  const timed = events.filter(e => e.recurrence && !e.all_day && e.start_at && e.end_at), starts = timed.map(e => localDate(e.start_at!, tz)).sort()
+  if (timed.length) lines.push(...icsZone(tz, starts[0], [...timed.map(e => e.recurrence!.until ?? ''), addDays(today(tz), 1100)].sort().at(-1)!))
   for (const e of events) {
     lines.push('BEGIN:VEVENT', `UID:${e.id}@lifeos`, `DTSTAMP:${now}`, `SUMMARY:${icsEscape(e.title)}`)
-    if (e.all_day && e.start_date && e.end_date) lines.push(`DTSTART;VALUE=DATE:${icsDate(e.start_date)}`, `DTEND;VALUE=DATE:${icsDate(nextDay(e.end_date))}`)
+    // The first day of a calendar file's rule always counts, so it has to be one that fits.
+    const d = e.all_day ? e.start_date : e.start_at && localDate(e.start_at, tz), wait = e.recurrence && d ? diffDays(d, between(e.recurrence, d, d, addDays(d, 400))[0] ?? d) : 0
+    const own = (day: string, iso: string) => `;TZID=${tz}:${icsDate(day)}T${localTime(iso, tz).replace(':', '')}00`
+    if (e.all_day && e.start_date && e.end_date) lines.push(`DTSTART;VALUE=DATE:${icsDate(addDays(e.start_date, wait))}`, `DTEND;VALUE=DATE:${icsDate(addDays(e.end_date, wait + 1))}`)
+    else if (e.start_at && e.end_at && e.recurrence) for (const [name, at] of [['DTSTART', e.start_at], ['DTEND', e.end_at]]) lines.push(name + own(addDays(localDate(at, tz), wait), at))
     else if (e.start_at && e.end_at) lines.push(`DTSTART:${icsStamp(e.start_at)}`, `DTEND:${icsStamp(e.end_at)}`)
     if (e.recurrence) {
       lines.push(`RRULE:${toRRule(e.recurrence, !e.all_day && e.recurrence.until ? icsStamp(zoned(e.recurrence.until, '23:59', tz)) : undefined)}`)
-      for (const x of e.exdates) lines.push(e.all_day ? `EXDATE;VALUE=DATE:${icsDate(x)}` : `EXDATE:${icsStamp(zoned(x, localTime(e.start_at!, tz), tz))}`)
+      for (const x of e.exdates) lines.push(e.all_day ? `EXDATE;VALUE=DATE:${icsDate(x)}` : `EXDATE${own(x, e.start_at!)}`)
     }
     if (e.location) lines.push(`LOCATION:${icsEscape(e.location)}`)
     if (e.notes) lines.push(`DESCRIPTION:${icsEscape(e.notes)}`)
@@ -328,7 +353,7 @@ export function toICS(events: CalendarEvent[], tasks: Task[], tz: string) {
   for (const t of tasks) {
     if (t.parent_id || t.status === 'archived' || (!t.due_date && !t.due_at)) continue
     lines.push('BEGIN:VEVENT', `UID:${t.id}-due@lifeos`, `DTSTAMP:${now}`, `SUMMARY:${icsEscape(`Due: ${t.title}`)}`)
-    if (t.due_date) lines.push(`DTSTART;VALUE=DATE:${icsDate(t.due_date)}`, `DTEND;VALUE=DATE:${icsDate(nextDay(t.due_date))}`)
+    if (t.due_date) lines.push(`DTSTART;VALUE=DATE:${icsDate(t.due_date)}`, `DTEND;VALUE=DATE:${icsDate(addDays(t.due_date, 1))}`)
     else lines.push(`DTSTART:${icsStamp(t.due_at!)}`, `DTEND:${icsStamp(t.due_at!)}`)
     lines.push('CATEGORIES:DEADLINE', 'TRANSP:TRANSPARENT', 'END:VEVENT')
   }

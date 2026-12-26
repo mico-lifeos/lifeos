@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { linesOf, type Bit } from './pages'
-import { already, missing, pack, readSyllabus, standsIn, termOf, unpack, type Found, type Have, type Line } from './syllabus'
+import { already, examsOn, missing, pack, readSyllabus, standsIn, termOf, unpack, type Found, type Have, type Line } from './syllabus'
 import type { Term } from './types'
 
 const doc = (text: string, page: number | null = 1): Line[] => text.split('\n').map((t, i) => ({ text: t, page, line: i + 1 }))
@@ -120,9 +120,12 @@ describe('reading a syllabus', () => {
     const base = { user_id: '', created_at: '', updated_at: '' }
     const have = { subject: { id: 's', name: 'Structural theory', code: 'CE411', professor: 'Engr. B. Other', units: 3, objectives: 'Draw influence lines for beams and trusses' }, topics: [{ ...base, id: 't', title: 'Analysis of trusses' }],
       categories: [{ ...base, id: 'c', name: 'Quizzes', weight: 30 }, { ...base, id: 'd', name: 'Plates and Projects', weight: 20 }], tasks: [{ ...base, id: 'k', title: 'Submission of design project', due_date: '2027-05-14' }],
-      events: [{ ...base, id: 'e', kind: 'class', start_at: '2027-01-11T01:00:00Z', recurrence: { byWeekday: [1, 3, 5] } }, { ...base, id: 'x', kind: 'exam', start_at: '2027-03-08T01:00:00Z' }],
+      events: [{ ...base, id: 'e', kind: 'class', start_at: '2027-01-11T01:00:00Z', recurrence: { byWeekday: [1, 3, 5] } }, { ...base, id: 'x', kind: 'exam', title: 'Midterm exam', start_at: '2027-03-08T01:00:00Z' }],
       day: (iso: string) => at(iso).slice(0, 10), time: (iso: string) => at(iso).slice(11, 16) } as unknown as Have
     expect(f.filter(x => already(x, have)).map(x => x.text || x.kind)).toEqual(expect.arrayContaining(['CE 411', 'Structural Theory', 'class', 'Draw influence lines for beams and trusses', 'Analysis of Trusses', 'Quizzes', 'Midterm Examination', 'Submission of Design Project']))
+    const exam = f.find(x => x.text === 'Midterm Examination')!, lab = { ...exam, text: 'Laboratory Midterm', start: undefined, end: undefined }
+    expect([already(lab, have), examsOn(lab, have).map(e => e.id)]).toEqual([null, ['x']]) // two exams on one day are two
+    expect(already({ ...lab, start: '09:00' }, have)).toEqual({ table: 'events', id: 'x' }) // the same hour is the same exam, whatever it is called
     expect(f.filter(x => !already(x, have)).map(x => x.text)).toEqual(expect.arrayContaining(['Engr. Ana Example', 'Plates and Projects', 'Influence Lines'])) // another weight or instructor is a change, not the same
   })
 

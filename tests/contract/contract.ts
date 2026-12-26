@@ -149,6 +149,13 @@ export const CONTRACT: Check[] = [
     await b.remove('source_state', [k.id])
     await b.remove('briefings', [d.id])
   } },
+  { name: 'keeps the day a record was made when it comes back, and takes no day from the future', async run(b) {
+    const [old, odd] = await b.insert('tasks', [{ title: 'From a backup', created_at: '2026-11-02T01:00:00.000Z' }])
+      .then(async ([x]) => [x, (await b.insert('inbox_items', [{ content: 'Now' }]))[0]])
+    same(+new Date(old.created_at), Date.parse('2026-11-02T01:00:00.000Z'), 'the day in the backup')
+    same(Math.abs(Date.now() - +new Date(odd.created_at)) < 3_600_000, true, 'a new record is made now')
+    await b.remove('tasks', [old.id]); await b.remove('inbox_items', [odd.id])
+  } },
   { name: 'exports, wipes and restores everything with the same ids', async run(b) {
     await b.insert('source_items', [{ source: 'google_calendar', account: 'Personal', container_id: 'main', external_id: 'e1', kind: 'event', title: 'Dentist', status: 'confirmed', start_date: '2026-12-26', end_date: '2026-12-26', seen_at: '2026-12-25T00:00:00.000Z', was: { title: 'Dentist?' } }])
     await b.insert('briefings', [{ day: '2026-12-25', state: 'ready', made_by: 'open', tried_at: '2026-12-25T00:00:00.000Z', made_at: '2026-12-25T00:00:01.000Z', content: { say: 'Nothing is due.' } }])
@@ -161,7 +168,7 @@ export const CONTRACT: Check[] = [
     const plan = planImport(file, now, 'replace')
     same(plan.errors, [], 'the export reads back cleanly')
     await applyImport(b, plan, 'replace', now)
-    const strip = (rows: Record<string, unknown>[]) => rows.map(({ created_at: _c, updated_at: _u, user_id: _i, ...r }) => canonical(r)).sort()
+    const strip = (rows: Record<string, unknown>[]) => rows.map(({ created_at: made, updated_at: _u, user_id: _i, ...r }) => canonical({ ...r, made: +new Date(made as string) })).sort() // the day a record was made is part of it
     for (const t of TABLE_ORDER) if (t !== 'user_settings') same(strip((await b.list(t)) as unknown as Record<string, unknown>[]), strip(now[t]), `${t} after restore`)
     // Importing the same file again in merge mode adds nothing.
     for (const t of TABLE_ORDER) now[t] = (await b.list(t)) as unknown as Record<string, unknown>[]

@@ -16,3 +16,6 @@ export function stableId(...parts: string[]): string {
   const h = [a, b, c, d].map(n => (n >>> 0).toString(16).padStart(8, '0')).join('')
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-${((parseInt(h[16], 16) & 3) | 8).toString(16)}${h.slice(17, 20)}-${h.slice(20)}`
 }
+
+/** JSON with sorted keys: stores may return nested objects with their keys in another order. */
+export const canonical = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x))

@@ -1,6 +1,6 @@
 // What the independent review of the release candidate found, each as the owner would meet it. “Now” is Monday 2026-12-28 with made-up records.
 import type { Page } from '@playwright/test'
-import { expect, go, noHorizontalOverflow, openAdd, rows, setRows, signIn, test } from './fixtures'
+import { breath, expect, go, noHorizontalOverflow, openAdd, openLine, rows, setRows, signIn, test, toast } from './fixtures'
 
 const DAY = '2026-12-28', TOM = '2026-12-29', at = (time: string, day = DAY) => new Date(`${day}T${time}:00+08:00`), iso = (time: string, day = DAY) => at(time, day).toISOString()
 const start = async (page: Page, time = '09:40', path = '#/today') => { await page.clock.setFixedTime(at(time)); await signIn(page, path) }
@@ -69,4 +69,108 @@ test('late work that only Classroom knows is named beside the number of late tas
   await expect(app.locator('.also-late')).toBeVisible()
   await also.getByRole('button').first().click()
   await expect(app.getByRole('dialog').getByText('Google Classroom').first()).toBeVisible()
+})
+
+/** Another day for a task, through its panel. */
+const move = async (page: Page, title: string, day: string) => { const p = await openLine(page, title); await p.getByLabel('Another day').fill(day); await p.getByLabel('Another day').blur(); await expect.poll(async () => (await rows(page, 'tasks')).filter(t => t.title === title).map(t => t.focus_date)).toContain(day); await breath(page); await page.keyboard.press('Escape'); await expect(page.getByRole('dialog')).toBeHidden() }
+
+test.describe('undo', () => {
+  const task = async (page: Page, title: string) => (await rows(page, 'tasks')).filter(t => t.title === title)
+
+  test('a deleted task comes back with its focus time, its marks, its link to Classroom and the day it was made', async ({ app }) => {
+    await start(app, '09:40', '?google#/tasks')
+    const [t] = await task(app, 'Plate 5: shear and moment diagrams'), sessions = await rows(app, 'focus_sessions'), items = await rows(app, 'source_items'), marks = await rows(app, 'assessments')
+    const session = { ...sessions[0], id: crypto.randomUUID(), task_id: t.id }, item = items.find(i => i.kind === 'work' && !i.task_id)!, mark = marks.find(m => !m.task_id)!
+    await setRows(app, 'focus_sessions', [...sessions, session])
+    await setRows(app, 'source_items', items.map(i => (i.id === item.id ? { ...i, task_id: t.id } : i)))
+    await setRows(app, 'assessments', marks.map(m => (m.id === mark.id ? { ...m, task_id: t.id } : m)))
+    await setRows(app, 'tasks', (await rows(app, 'tasks')).map(x => (x.id === t.id ? { ...x, created_at: '2026-11-02T01:00:00.000Z' } : x)))
+    await fresh(app)
+    const linked = async () => [(await rows(app, 'focus_sessions')).find(r => r.id === session.id), (await rows(app, 'source_items')).find(r => r.id === item.id), (await rows(app, 'assessments')).find(r => r.id === mark.id)].map(r => r?.task_id)
+    expect(await linked()).toEqual([t.id, t.id, t.id])
+    await (await openLine(app, t.title as string)).getByRole('button', { name: 'All fields' }).click()
+    await app.getByRole('dialog', { name: /^Edit/ }).getByRole('button', { name: 'Delete' }).click()
+    await expect(toast(app)).toContainText('Deleted “Plate 5')
+    await expect.poll(linked).toEqual([null, null, null])
+    await toast(app).getByRole('button', { name: 'Undo' }).click()
+    await expect.poll(linked).toEqual([t.id, t.id, t.id])
+    expect((await task(app, t.title as string)).map(x => +new Date(x.created_at as string))).toEqual([Date.parse('2026-11-02T01:00:00.000Z')])
+  })
+
+  test('of the older of two moves leaves the newer one alone', async ({ app }) => {
+    await start(app, '09:40', '#/tasks')
+    const title = 'Cut balsa members', day = async () => (await task(app, title))[0].focus_date
+    await move(app, title, TOM)
+    await move(app, title, '2027-01-02')
+    await toast(app).locator('.toast', { hasText: 'moved to tomorrow' }).getByRole('button', { name: 'Undo' }).click()
+    await expect(toast(app)).toContainText('“Cut balsa members” was changed after that, so it stays as it is now')
+    expect(await day()).toBe('2027-01-02')
+  })
+})
+
+test.describe('a repeating task', () => {
+  const title = 'Strength session: lower body', open = async (page: Page) => (await rows(page, 'tasks')).filter(t => t.title === title && t.status !== 'completed')
+  const tick = async (page: Page) => page.getByRole('checkbox', { name: new RegExp(title) }).first().click()
+  test('that is opened again has one open copy, and Undo puts both back', async ({ app }) => {
+    await start(app, '09:40', '#/tasks')
+    const [was] = await open(app)
+    await tick(app)
+    await expect.poll(async () => (await open(app)).map(t => t.id === was.id)).toEqual([false])
+    const [next] = await open(app)
+    await go(app, '#/tasks?view=done')
+    await breath(app)
+    await tick(app)
+    await expect(toast(app)).toContainText('is open again. The next one waits until it is done')
+    await expect.poll(async () => (await open(app)).map(t => t.id)).toEqual([was.id])
+    await toast(app).locator('.toast', { hasText: 'is open again' }).getByRole('button', { name: 'Undo' }).click()
+    await expect.poll(async () => (await open(app)).map(t => t.id)).toEqual([next.id])
+  })
+  test('keeps the next one when it was changed, and says so', async ({ app }) => {
+    await start(app, '09:40', '#/tasks')
+    const [was] = await open(app)
+    await tick(app)
+    await expect(toast(app)).toContainText('comes back')
+    const [next] = (await open(app)).filter(t => t.id !== was.id)
+    await app.clock.setFixedTime(at('09:42'))
+    await move(app, title, '2027-01-02')
+    const both = async () => expect.poll(async () => (await open(app)).map(t => t.id).sort()).toEqual([was.id, next.id].sort())
+    await toast(app).locator('.toast', { hasText: 'comes back' }).getByRole('button', { name: 'Undo' }).click()
+    await expect(toast(app)).toContainText('The next “Strength session: lower body” stays, because you changed it')
+    await both()
+  })
+})
+
+test('Study says when Classroom and the task name different days, and leads to the task', async ({ app }) => {
+  await start(app, '09:40', '?google#/today')
+  await go(app, `#/study/${(await rows(app, 'tasks')).find(t => t.title === 'Plate 5: shear and moment diagrams')!.subject_id}`)
+  const plate = app.getByRole('region', { name: 'In Google Classroom' }).getByRole('listitem').filter({ hasText: 'Your task says' })
+  await expect(plate).toHaveText(/Due Fri, Jan 1, 11:59\sPM\. Your task says Thu, Dec 31\. Compare/)
+  await plate.getByRole('button', { name: 'Compare' }).click()
+  await expect(app.getByText('It is due Fri, Jan 1, 11:59 PM there.')).toBeVisible()
+})
+
+test('the grade instrument says what its numbers rest on', async ({ app }) => {
+  await start(app, '09:40', '#/study')
+  const id = new URL(app.url()).hash.match(/study\/([^?]+)/)?.[1] ?? (await app.locator('.courses a[aria-current]').getAttribute('href'))!.match(/study\/([^?]+)/)![1]
+  const cats = (await rows(app, 'grading_categories')).filter(c => c.subject_id === id), marks = (await rows(app, 'assessments')).filter(a => a.subject_id === id)
+  const over = cats.filter(c => marks.some(m => m.category_id === c.id) && marks.filter(m => m.category_id === c.id).every(m => m.score != null)).map(c => c.name as string)
+  expect(over.length).toBeGreaterThan(0)
+  const note = app.getByText(/^Taken as finished, because every mark there has points: /)
+  for (const name of over) await expect(note).toContainText(name)
+  await expect(app.getByRole('list', { name: 'The hundred points of this course' }).getByRole('button').first()).toContainText('From the marks entered so far. A new one in the same part changes it.')
+  // One more mark that is still to come opens the part again.
+  const [first] = cats.filter(c => over.includes(c.name as string)), one = marks.find(m => m.category_id === first.id)!
+  await setRows(app, 'assessments', [...(await rows(app, 'assessments')), { ...one, id: crypto.randomUUID(), title: 'One more', score: null, graded_on: null }])
+  await fresh(app)
+  await expect(app.getByRole('heading', { name: 'Marks' })).toBeVisible()
+  await expect(note.filter({ hasText: first.name as string })).toHaveCount(0)
+})
+
+test('a time without AM or PM is a waking hour, and the add line says so', async ({ app }) => {
+  await start(app)
+  const add = await openAdd(app)
+  await add.fill('meet Ana tomorrow 3:00')
+  await expect(app.getByText('3:00 is read as 3:00 PM.')).toBeVisible()
+  await add.press('Enter')
+  await expect.poll(async () => JSON.stringify([...(await rows(app, 'events')), ...(await rows(app, 'tasks'))].filter(r => /meet Ana/i.test(r.title as string)).map(r => r.start_at ?? r.due_at))).toBe(JSON.stringify([iso('15:00', TOM)]))
 })

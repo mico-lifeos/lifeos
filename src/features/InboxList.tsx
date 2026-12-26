@@ -74,7 +74,7 @@ export function InboxList() {
     if (await done(i, 'archived')) toast({ message: 'Archived', action: { label: 'Undo', run: () => void write.update('inbox_items', i.id, { processed_at: null, outcome: null }, { force: true }) } })
   }
   async function remove(i: InboxItem) {
-    const { user_id: _u, created_at: _c, updated_at: _m, ...snap } = i
+    const { user_id: _u, updated_at: _m, ...snap } = i
     if (await write.remove('inbox_items', [i.id])) toast({ message: 'Deleted', action: { label: 'Undo', run: () => void write.insert('inbox_items', [snap]) } })
   }
 

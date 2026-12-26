@@ -14,10 +14,10 @@ export function GradeGauge({ course, target, onTarget }: { course: { parts: Shar
   const need = set ? a.need : open, spare = set ? a.spare : 0, at = [got, got + need, best].map(v => clamp(v)), edges = [0, ...at, 100], mid = (k: number) => (edges[k] + edges[k + 1]) / 2
   const shown = tenths([got, need, spare, Math.max(0, lost)]), of = (k: 'got' | 'open' | 'lost') => parts.filter(p => p[k] >= .05).map(p => [p.name, p[k]] as const)
   const rows = [
-    { k: 0, key: 'got', name: 'Earned', say: 'Safe, whatever happens next.', head: 'Earned in', of: of('got') },
-    { k: 1, key: 'need', name: set ? 'Needed' : 'Still open', say: !set ? 'Nothing here is decided yet.' : a.beyond > 0 ? `Even all of it ends ${pc(a.beyond)} short of ${target}%.` : `Take an average of ${pc(a.percent ?? 0)}% on what is left.`, head: 'Still open in', of: of('open') },
+    { k: 0, key: 'got', name: 'Earned', say: 'From the marks entered so far. A new one in the same part changes it.', head: 'Earned in', of: of('got') },
+    { k: 1, key: 'need', name: set ? 'Needed' : 'Still open', say: !set ? 'Nothing here is decided yet.' : a.beyond > 0 ? `With these marks, even all of it ends ${pc(a.beyond)} short of ${target}%.` : `Take an average of ${pc(a.percent ?? 0)}% on what is left.`, head: 'Still open in', of: of('open') },
     { k: 2, key: 'spare', name: 'To spare', say: `You can lose these and still finish with ${target}%.`, head: '', of: [] },
-    { k: 3, key: 'lost', name: 'Lost', say: `No longer to be won. The best result is now ${pc(best)}%.`, head: 'Lost in', of: of('lost') },
+    { k: 3, key: 'lost', name: 'Lost', say: `Missed in the marks entered so far. The best result is now ${pc(best)}%.`, head: 'Lost in', of: of('lost') },
   ].map(r => ({ ...r, value: shown[r.k] })).filter(r => r.value >= .05)
 
   const host = useRef<HTMLDivElement>(null), stage = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null), run = useRef<ReturnType<typeof meter> | null>(null), hand = useRef<{ from: number; off: number } | null>(null)
@@ -54,7 +54,7 @@ export function GradeGauge({ course, target, onTarget }: { course: { parts: Shar
         <div className="blocks" aria-hidden="true">{(['got', 'need', 'spare', 'lost'] as const).map((key, k) => <i key={key} className={`${key}${lit === k && !held ? ' lit' : ''}`}><b className="num">{shown[k].toFixed(1)}</b></i>)}</div>
         <div className="ruler" aria-hidden="true"><svg viewBox="0 0 100 12" preserveAspectRatio="none"><path className="fine" d={FINE} /><path d={COARSE} /></svg>{Array.from({ length: 11 }, (_, n) => <i key={n} className="num" style={{ left: `${n * 10}%` }}>{n * 10}</i>)}</div>
         {set && <>
-          <input ref={input} type="range" min={1} max={100} step={1} value={target} onChange={e => onTarget(Number(e.target.value))} aria-label="Target grade in percent" aria-valuetext={`${target}%. ${a.beyond > 0 ? `Out of reach, the best result is ${pc(best)}%` : a.need < .005 ? 'Already safe' : `Needs an average of ${pc(a.percent ?? 0)}% on what is left`}`} />
+          <input ref={input} type="range" min={1} max={100} step={1} value={target} onChange={e => onTarget(Number(e.target.value))} aria-label="Target grade in percent" aria-valuetext={`${target}%. ${a.beyond > 0 ? `Out of reach with the marks entered, the best result is ${pc(best)}%` : a.need < .005 ? 'Safe with the marks entered' : `Needs an average of ${pc(a.percent ?? 0)}% on what is left`}`} />
           <div className="hold" onPointerDown={grab} onPointerMove={drag} onPointerUp={drop} onPointerCancel={() => { const h = hand.current; drop(); if (h) onTarget(h.from) }} aria-hidden="true"><span className="num"><em>Target</em> {target}%</span></div>
         </>}
         {tip && <div className="tip" key={tip.key} style={{ '--m': mid(tip.k) } as CSSProperties} aria-hidden="true">

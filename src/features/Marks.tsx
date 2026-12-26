@@ -18,12 +18,14 @@ const wrong = (score: number | null, max: number) => (score !== null && !(score 
 export function Marks({ s }: { s: SubjectView }) {
   const { v } = useWorld(), actions = useTaskActions(), [form, setForm] = useState<Assessment | 'new' | null>(null)
   const parts = shares(s.cats, s.marks, s.raw.grading_method).parts, tidy = (list: Assessment[]) => [...list].sort((a, b) => (a.graded_on ?? '9').localeCompare(b.graded_on ?? '9') || a.created_at.localeCompare(b.created_at))
+  const over = s.cats.filter((c, i) => c.marks.length > 0 && parts[i].open < .05).map(c => c.name)
   const lines = (list: Assessment[]) => <ul className="lines scores">{tidy(list).map(a => { const max = Number(a.max_score); return <li key={a.id}>
     <button type="button" className="line-main" onClick={() => setForm(a)}><b>{a.title}</b><span className="vh">, change this mark</span></button>
     <span className="num"><Cell className="input" inputMode="decimal" value={a.score == null ? '' : String(Number(a.score))} label={`Points for ${a.title}, out of ${max}`} onSave={t => { const n = points(t), no = wrong(n, max); if (!no) void actions.score(a, n); return no }} /> of {max}</span>
     <p>{a.score == null ? 'Still to come' : `${pc(Number(a.score) / max * 100)}%${a.graded_on ? `, ${formatDate(a.graded_on, { month: 'short', day: 'numeric', ...yearIf(a.graded_on, v.D0) })}` : ''}`}</p></li> })}</ul>
   return <section aria-labelledby="st-m"><div className="also-top"><h2 id="st-m">Marks</h2><button type="button" className="text" onClick={() => setForm('new')}>Add a mark</button></div>
     <p className="hint">{s.grade.current === null ? 'Nothing is graded yet.' : `Average so far ${pc(s.grade.current)}%, by category weight.`} <button type="button" className="linkish" onClick={() => setQuery({ edit: 'grading' })}>Change the weights</button></p>
+    {over.length > 0 && <p className="hint">Taken as finished, because every mark there has points: {new Intl.ListFormat('en-GB').format(over)}. If more is to come, add it without points.</p>}
     {!s.grade.weightsValid && <p className="note warn">The weights add up to {pc(s.grade.weightTotal)}%, not 100%. Until that is changed, everything here is scaled to 100.</p>}
     {s.cats.map((c, i) => <div key={c.id} role="group" aria-labelledby={`mk-${c.id}`} className="kind"><h3 id={`mk-${c.id}`}>{c.name}<span className="num">{pc(parts[i].got)} of {pc(parts[i].weight)} points{parts[i].open >= .05 && c.marks.length > 0 && `, ${pc(parts[i].open)} open`}</span></h3>
       {c.marks.length ? lines(c.marks) : <p className="hint">Nothing here yet.</p>}</div>)}

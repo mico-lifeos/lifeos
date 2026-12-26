@@ -87,7 +87,7 @@ test('the target moves by hand and by key, and the numbers follow', async ({ app
   await expect(target).toHaveValue('85')
   // The four parts say what they are.
   const keys = app.getByRole('list', { name: 'The hundred points of this course' })
-  await expect(keys.getByRole('button')).toHaveText([/^Earned 42\.5 points\. Safe/, /^Needed 42\.5 points\. Take an average of 94\.4%/, /^To spare 2\.5 points\./, /^Lost 12\.5 points\./])
+  await expect(keys.getByRole('button')).toHaveText([/^Earned 42\.5 points\. From the marks entered so far/, /^Needed 42\.5 points\. Take an average of 94\.4%/, /^To spare 2\.5 points\./, /^Lost 12\.5 points\./])
   await keys.getByRole('button', { name: /^Needed/ }).click()
   await expect(app.locator('.gauge .tip')).toContainText('42.5 points')
   await app.keyboard.press('Escape')

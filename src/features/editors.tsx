@@ -145,7 +145,8 @@ function TaskEditor({ id, defaults, onClose }: { id?: string; defaults?: Partial
       const completing = t.status === 'completed' && task.status !== 'completed'
       const saved = await write.update('tasks', task.id, completing ? { ...t, status: task.status, completed_at: task.completed_at } : t)
       ok = !!saved
-      if (ok && completing) { await actions.complete(saved!); ok = true }
+      if (saved && completing) await actions.complete(saved)
+      else if (saved && task.status === 'completed' && isOpen(saved)) await actions.opened(task, saved.status)
       if (ok && f.kind === 'requirement') ok = !!(req ? await write.update('academic_requirements', task.id, reqRow) : await write.insert('academic_requirements', [{ task_id: task.id, ...reqRow }]))
     } else {
       const newId = crypto.randomUUID()
@@ -290,7 +291,7 @@ function Name({ value, onChange, hint, told }: { value: string; onChange: (v: st
 function EventEditor({ id, defaults, occurrence, onClose }: { id?: string; defaults?: Partial<CalendarEvent>; occurrence?: string; onClose: () => void }) {
   const { data } = useTables('events', 'categories', 'subjects')
   const { timezone: tz } = useSettings()
-  const write = useWrite()
+  const write = useWrite(), actions = useTaskActions()
   const ev = id ? data.events.find(e => e.id === id) : undefined
   const src: Partial<CalendarEvent> = ev ?? defaults ?? {}
   const instanceDay = occurrence ?? (src.start_at ? localDate(src.start_at, tz) : src.start_date ?? today(tz))
@@ -364,18 +365,11 @@ function EventEditor({ id, defaults, occurrence, onClose }: { id?: string; defau
   async function remove() {
     if (!ev) return
     if (recurringInstance && scope === 'this') {
-      if (await write.update('events', ev.id, { exdates: [...ev.exdates, occurrence!] })) {
-        toast({ message: 'Occurrence removed', action: { label: 'Undo', run: () => void write.update('events', ev.id, { exdates: ev.exdates }, { force: true }) } })
-        onClose()
-      }
+      if (await actions.skip(ev, occurrence!)) onClose()
       return
     }
     if (ev.recurrence && !await ask({ title: 'Delete every occurrence?', body: `“${ev.title}” repeats. This removes the whole series.`, confirm: 'Delete all', danger: true })) return
-    const snapshot = (({ user_id: _u, created_at: _c, updated_at: _m, ...r }) => r)(ev)
-    if (await write.remove('events', [ev.id])) {
-      toast({ message: 'Event deleted', action: { label: 'Undo', run: () => void write.insert('events', [snapshot]) } })
-      onClose()
-    }
+    if (await actions.drop('events', [ev], 'Event deleted')) onClose()
   }
 
   const from = minutesOf(f.startTime), len = isTime(f.startTime) && isTime(f.endTime) ? (minutesOf(f.endTime) - from + 1440) % 1440 || 1440 : 0

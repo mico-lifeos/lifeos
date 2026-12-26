@@ -184,3 +184,4 @@
 .classes { display: grid; width: 100%; list-style: none; padding: 0 } .classes li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 240px); gap: 4px 20px; align-items: center; min-height: var(--hit); padding: 4px 0 }
 .pasted { list-style: none; padding: 0; width: 100% } .pasted li { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, .8fr); gap: 10px; align-items: center; padding: 16px 0; border-top: 1px solid var(--line) } .pasted li > .input:first-child { grid-column: 1 / -1 } .pasted .text { justify-self: end; grid-column: 2 / -1 }
 @media (max-width: 759px) { .classes li { grid-template-columns: minmax(0, 1fr); padding: 6px 0 } .pasted li { grid-template-columns: repeat(2, minmax(0, 1fr)) } .pasted li > .select { grid-column: 1 / -1 } .pasted .text { grid-column: 2 } }
+.study .cols .hint + .hint { margin-top: 6px }

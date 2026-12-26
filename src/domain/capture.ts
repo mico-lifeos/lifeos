@@ -61,6 +61,8 @@ function clock(h: string, m: string | undefined, ap: string | undefined): string
   } else if (hour > 23) return null
   return `${pad(hour)}:${pad(min)}`
 }
+/** “2:00” without AM or PM is the afternoon: nobody writes an appointment at night that way. “02:00” and “14:00” are read as written. */
+const waking = (h: string, m: string | undefined) => clock(h, m, /^[1-5]$/.test(h) ? 'pm' : undefined)
 const minutesOf = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3))
 export const formatClock = (t: string) => { const h = Number(t.slice(0, 2)); return `${h % 12 || 12}:${t.slice(3)} ${h < 12 ? 'AM' : 'PM'}` }
 
@@ -114,19 +116,23 @@ export function parseCapture(input: string, ctx: CaptureContext, literal: string
   take(new RegExp(`\\b(?:from |at )?${T}\\s*(?:-|–|to)\\s*${T}(?![\\d/:-])`, 'i'), 'time', m => {
     const [, h1, m1, a1, h2, m2, a2] = m.map(x => (x?.toLowerCase() === 'nn' ? 'pm' : x))
     if (!a1 && !a2 && !(m1 && m2)) return null // "1-3" alone is a page range, not a time
-    const end = clock(h2, m2, a2 ?? (a1 && !a2 ? a1 : undefined))
-    let start = clock(h1, m1, a1 ?? a2)
+    const bare = !a1 && !a2 && [h1, h2].every(h => /^(?:[1-9]|1[0-2])$/.test(h))
+    let end = bare ? waking(h2, m2) : clock(h2, m2, a2 ?? a1), start = bare ? waking(h1, m1) : clock(h1, m1, a1 ?? a2)
+    if (bare && start && end && end <= start && end < '12:00') end = clock(h2, m2, 'pm') // "5:00-6:30", "8:00-5:00"
     // "11-1pm": the start shares the end's half of the day only when that keeps it before the end.
     if (start && end && !a1 && a2 && start >= end) start = clock(h1, m1, a2.startsWith('p') ? 'am' : 'pm')
     if (!start || !end || start === end) return null
     out.time = start; out.endTime = end
+    if (bare && (start !== clock(h1, m1, undefined) || end !== clock(h2, m2, undefined))) out.notes.push(`${h1}:${m1} to ${h2}:${m2} is read as ${formatClock(start)} to ${formatClock(end)}.`)
     return `${formatClock(start)} to ${formatClock(end)}`
   }) || take(/\b(?:at |by |due (?:at )?)?(\d{1,2})(?::(\d{2}))?\s*(am|pm|nn)\b/i, 'time', m => {
     if (/^\s*(by|due)/i.test(m[0])) out.deadline = true
     return (out.time = clock(m[1], m[2], m[3].toLowerCase() === 'nn' ? 'pm' : m[3])) && formatClock(out.time)
   }) || take(/\b(?:at |by |due (?:at )?)?([01]?\d|2[0-3]):([0-5]\d)\b/i, 'time', m => {
     if (/^\s*(by|due)/i.test(m[0])) out.deadline = true
-    return (out.time = clock(m[1], m[2], undefined)) && formatClock(out.time)
+    out.time = waking(m[1], m[2])!
+    if (out.time !== clock(m[1], m[2], undefined)) out.notes.push(`${m[1]}:${m[2]} is read as ${formatClock(out.time)}.`)
+    return formatClock(out.time)
   }) || take(/\b(?:at |by )?(noon|midnight)\b/i, 'time', m => {
     if (/^\s*by/i.test(m[0])) out.deadline = true
     if (m[1].toLowerCase() === 'noon') out.time = '12:00'

@@ -6,9 +6,10 @@ import { useWorld } from '../app/world'
 import { useSettings, useWrite } from '../data/store'
 import { addDays, clock, localDate, relativeDay } from '../domain/dates'
 import { aim, shares, weightedAverage } from '../domain/grades'
-import { STATUS, isDone, type Shown } from '../domain/sources'
+import { STATUS, dated, drift, isDone, type Shown } from '../domain/sources'
 import { DEFAULT_LADDER } from '../domain/study'
-import type { Subject, Term } from '../domain/types'
+import { dueDay, isOpen } from '../domain/tasks'
+import type { Subject, Task, Term } from '../domain/types'
 import { type SubjectView, type TaskView, type View } from '../domain/view'
 import { many, pc, words } from '../domain/words'
 import { useTaskActions } from '../features/actions'
@@ -30,10 +31,11 @@ const useLadder = () => { const { review_ladder } = useSettings(); return review
 function verdict(s: SubjectView, target: number | null): ReactNode {
   if (!s.cats.length) return 'No grades to track here yet.'
   const c = hundred(s), best = c.got + c.open
-  if (c.open < .005) return <><b className="num">{pc(c.got)}%</b> is where this course ends{target === null ? '.' : c.got + 1e-9 >= target ? <>, and the target of <b className="num">{target}%</b> is reached.</> : <>, short of the <b className="num">{target}%</b> you aimed for.</>}</>
+  // Everything rests on the marks entered: a part whose marks all have points is taken as finished (Marks says so).
+  if (c.open < .005) return <>With the marks entered, this course ends at <b className="num">{pc(c.got)}%</b>{target === null ? '.' : c.got + 1e-9 >= target ? <>, and the target of <b className="num">{target}%</b> is reached.</> : <>, short of the <b className="num">{target}%</b> you aimed for.</>}</>
   if (target === null) return <>You have <b className="num">{pc(c.got)}</b> of the hundred points, and <b className="num">{pc(c.open)}</b> are still open.</>
   const a = aim(c, target)
-  return a.need < .005 ? <><b className="num">{target}%</b> is already safe.</> : a.beyond > 1e-9 ? <><b className="num">{target}%</b> is out of reach. The best you can still get is <b className="num">{pc(best)}%</b>.</>
+  return a.need < .005 ? <><b className="num">{target}%</b> is safe with the marks entered.</> : a.beyond > 1e-9 ? <><b className="num">{target}%</b> is out of reach with the marks entered. The best you can still get is <b className="num">{pc(best)}%</b>.</>
     : <>You need <b className="num">{pc(a.percent!)}%</b> on what is left to finish with <b className="num">{target}%</b>.</>
 }
 
@@ -107,7 +109,9 @@ function Coming({ s, v }: { s: SubjectView; v: View }) {
 function Classroom({ s, v }: { s: SubjectView; v: View }) {
   const { works, stand } = useOutside(), mine = works.filter(w => w.subject === s.id), when = (w: Shown) => w.due_at ?? w.due_date ?? '9', open = mine.filter(w => !isDone(w.status)).sort((a, b) => when(a).localeCompare(when(b))), done = mine.filter(w => isDone(w.status))
   if (!mine.length) return null
-  const lines = (list: Shown[]) => <ul className="lines">{list.map(w => <li key={w.id}><button type="button" className="line-main" onClick={() => openExternal({ key: `w:${w.id}`, sourceId: w.external_id, kind: 'deadline', title: w.title, source: 'external' })}><b>{w.title}</b></button><span>{STATUS[w.status]}</span><p>{[whenOf(w, v.tz), stand.has(w.id) && 'in your tasks'].filter(Boolean).join(', ')}</p></li>)}</ul>
+  /** Its task here, when that names another day. */
+  const odd = (w: Shown) => { const t = stand.get(w.id); return t && isOpen(t) && !isDone(w.status) && drift(w, t, v.tz) ? t : null }, said = (t: Task) => { const d = dueDay(t, v.tz); return d ? `Your task says ${dated(d, t.due_at, v.tz)}.` : 'Your task has no deadline.' }
+  const lines = (list: Shown[]) => <ul className="lines">{list.map(w => { const t = odd(w); return <li key={w.id}><button type="button" className="line-main" onClick={() => openExternal({ key: `w:${w.id}`, sourceId: w.external_id, kind: 'deadline', title: w.title, source: 'external' })}><b>{w.title}</b></button><span>{STATUS[w.status]}</span><p>{[whenOf(w, v.tz), stand.has(w.id) && !t && 'in your tasks'].filter(Boolean).join(', ')}{t && <>. {said(t)} <button type="button" className="linkish" onClick={() => openTask(t.id)}>Compare</button></>}</p></li> })}</ul>
   return <section aria-labelledby="st-g"><Head id="st-g">In Google Classroom</Head>{open.length > 0 ? lines(open) : <p className="hint">Nothing is left to hand in.</p>}{done.length > 0 && <details><summary>{words(done.length)} handed in</summary>{lines(done)}</details>}</section>
 }
 
@@ -151,7 +155,7 @@ function Sessions({ s, v }: { s: SubjectView; v: View }) {
 function Overview({ list, v }: { list: Subject[]; v: View }) {
   const [handed, setHanded] = useState(false), views = list.map(s => v.subject(s.id)!), graded = views.filter(s => s.cats.length)
   const hard = graded.filter(s => s.target !== null).map(s => ({ s, a: aim(hundred(s), s.target!), open: hundred(s).open })).filter(x => x.open > .005 && x.a.need > .005).sort((a, b) => b.a.percent! - a.a.percent!)[0]
-  const say = !graded.length ? `${words(list.length)} subjects, and nothing graded yet.` : !hard ? 'Every target you set is safe or settled.' : hard.a.beyond > 1e-9 ? `${hard.s.name} is out of reach of its target.` : `${hard.s.name} asks the most: ${pc(hard.a.percent!)}% on what is left.`
+  const say = !graded.length ? `${words(list.length)} subjects, and nothing graded yet.` : !hard ? 'With the marks entered, every target is safe or settled.' : hard.a.beyond > 1e-9 ? `With the marks entered, ${hard.s.name} cannot reach its target.` : `${hard.s.name} asks the most: ${pc(hard.a.percent!)}% on what is left.`
   const reqs = v.db.tasks.filter(t => t.kind === 'requirement' && !t.parent_id && t.status !== 'archived' && list.some(s => s.id === t.subject_id)).map(v.taskView), open = v.open().filter(t => reqs.some(r => r.id === t.id) && t.stage !== 'submitted'), rest = reqs.filter(t => !open.includes(t) && t.stage !== 'graded')
   const recall = v.recall().filter(t => list.some(s => s.id === t.subject_id)), average = weightedAverage(list.map(s => ({ units: s.units, grade: s.official_grade }))), old = v.db.subjects.filter(s => s.archived)
   const line = (t: TaskView) => <Row key={t.id} t={t} side={<Pipeline task={t.raw} req={v.db.academic_requirements.find(r => r.task_id === t.id)} brief />} soon={false} />
@@ -161,7 +165,7 @@ function Overview({ list, v }: { list: Subject[]; v: View }) {
       const c = hundred(s), a = aim(c, s.target ?? 0), parts = s.target === null ? [c.got, c.open, 0, c.lost] : [c.got, a.need, a.spare, c.lost]
       return <li key={s.id}><a href={href(`/study/${s.id}`)}><b>{s.name}</b><span className="hint">{s.cats.length ? s.grade.current === null ? 'Nothing graded yet' : `Average so far ${pc(s.grade.current)}%` : 'No grading set up'}</span>
         {s.cats.length > 0 && <span className="mini" aria-hidden="true">{parts.map((n, k) => n > .005 && <i key={k} className={['got', 'need', 'spare', 'lost'][k]} style={{ left: `${parts.slice(0, k).reduce((a, b) => a + b, 0)}%`, width: `${n}%` }} />)}{s.target !== null && <em style={{ left: `${s.target}%` }} />}</span>}
-        <span className="num">{s.target !== null && s.cats.length > 0 ? c.open < .005 ? `Ends at ${pc(c.got)}%` : a.need < .005 ? `${s.target}% is safe` : a.beyond > 1e-9 ? `${s.target}% is out of reach` : `${pc(a.percent!)}% needed for ${s.target}%` : ''}</span></a></li> })}</ul>
+        <span className="num">{s.target !== null && s.cats.length > 0 ? c.open < .005 ? `Stands at ${pc(c.got)}%` : a.need < .005 ? `${s.target}% is safe so far` : a.beyond > 1e-9 ? `${s.target}% is out of reach so far` : `${pc(a.percent!)}% needed for ${s.target}%` : ''}</span></a></li> })}</ul>
     <div className="cols pairs">
       <section aria-labelledby="sa-r" className="whole"><h2 id="sa-r">{open.length ? `${many(open.length, 'requirement')} to hand in` : 'Nothing left to hand in'}</h2>
         {open.length > 0 && <ul className="tlist">{open.map(line)}</ul>}

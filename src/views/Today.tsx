@@ -4,7 +4,7 @@ import { anim } from '../app/motion'
 import { href, setQuery, useRoute, withQuery } from '../app/router'
 import { useWorld } from '../app/world'
 import { useSettings } from '../data/store'
-import { addDays, clock, dayLabel, diffDays, glue, long, minutesLabel, relativeDay, weekday } from '../domain/dates'
+import { addDays, clock, dayIn, dayLabel, diffDays, glue, long, minutesLabel, weekday } from '../domain/dates'
 import { resolveLayout, type CardId } from '../domain/layout'
 import { nameOf, type CalItem } from '../domain/calendar'
 import { type DayView, type TaskView, type View } from '../domain/view'
@@ -86,7 +86,7 @@ function Next({ m, loose }: { m: Moment; loose: TaskView[] }) {
   }
   if (!t) {
     const next = v.open().find(x => !x.moment), test = next ? null : v.exams()[0]
-    return <section className="next" aria-label="Next"><p className="lead">{next ? <>Nothing is due, late or chosen for today. Next is <a className="live" data-row={next.id} href={withQuery({ task: next.id })} onClick={plain(() => openTask(next.id))}><span>{next.title}</span></a>, {next.dueText}.</> : test ? <>Nothing is left to do. <Exam x={test} /> is {relativeDay(test.day, v.D0)}{test.at === null ? '' : <> at <span className="num">{glue(clock(test.at))}</span></>}.</> : 'Nothing is open.'}</p>
+    return <section className="next" aria-label="Next"><p className="lead">{next ? <>Nothing is due, late or chosen for today. Next is <a className="live" data-row={next.id} href={withQuery({ task: next.id })} onClick={plain(() => openTask(next.id))}><span>{next.title}</span></a>, {next.dueText}.</> : test ? <>Nothing is left to do. <Exam x={test} /> is {dayIn(test.day, v.D0).replace(/^(?=[A-Z])/, 'on ')}{test.at === null ? '' : <> at <span className="num">{glue(clock(test.at))}</span></>}.</> : 'Nothing is open.'}</p>
       {next && <div className="do" style={{ marginTop: 22 }}><button type="button" className="slab soft" onClick={() => void actions.moveTo(next.raw, v.D0)}>Do it today</button></div>}</section>
   }
   const running = focus.running?.task_id === t.id
@@ -142,7 +142,7 @@ function Below({ order }: { order: CardId[] }) {
   const { v } = useWorld(), actions = useTaskActions(), { db, D0 } = v
   type Due = { key: string; id: string | null; item: CalItem | null; day: string; title: string; from: (string | false | null | undefined)[] }
   // Exams first get their own places, so that a full week of deadlines cannot push the one in two weeks off the list.
-  const tests = v.exams(D0, addDays(D0, 21)).slice(0, 4).map((x): Due => ({ key: x.key, id: x.task?.id ?? null, item: x.item, day: x.day, title: x.title, from: [x.subject, x.at !== null && clock(x.at)] }))
+  const tests = v.exams(D0, addDays(D0, 21)).slice(0, 4).map((x): Due => ({ key: x.key, id: x.task?.id ?? null, item: x.item, day: x.day, title: x.title, from: [db.subjects.find(s => s.id === x.subject)?.name, x.at !== null && clock(x.at)] }))
   const dues = [...tests, ...[...v.open().filter(t => t.due && !t.moment && t.due >= D0 && diffDays(D0, t.due) <= 7).map((t): Due => ({ key: t.id, id: t.id, item: null, day: t.due!, title: t.title, from: [t.area.name] })),
     ...v.items(D0, addDays(D0, 7)).filter(i => i.source === 'external' && i.kind === 'deadline' && !i.done).map((i): Due => ({ key: i.key, id: null, item: i, day: i.date, title: i.title, from: [i.from] }))].sort((a, b) => a.day.localeCompare(b.day)).slice(0, 8 - tests.length)].sort((a, b) => a.day.localeCompare(b.day))
   const recall = v.recall(), done = v.doneToday(), habits = v.habits().filter(h => h.due || h.today), inbox = v.inbox(), stuck = v.projects.filter(p => p.status === 'active' && !v.project(p.id)!.next)

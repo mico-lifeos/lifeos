@@ -50,12 +50,12 @@ export default function Money() {
     if (old ? await write.update('money_budgets', old.id, { monthly_limit: n }) : await write.insert('money_budgets', [{ category: name, monthly_limit: n }])) { setCat(''); setLimit('') }
   }
   async function remove(e: MoneyEntry) {
-    const { user_id: _u, created_at: _c, updated_at: _m, ...snap } = e
+    const { user_id: _u, updated_at: _m, ...snap } = e
     if (await write.remove('money_entries', [e.id])) toast({ message: `Deleted ${f(e.amount)}, ${e.note ?? e.category}`, action: { label: 'Undo', run: () => void write.insert('money_entries', [snap]) } })
   }
 
   async function removeLimit(b: MoneyBudget) {
-    const { user_id: _u, created_at: _c, updated_at: _m, ...snap } = b
+    const { user_id: _u, updated_at: _m, ...snap } = b
     if (await write.remove('money_budgets', [b.id])) toast({ message: `Removed the limit of ${f(b.monthly_limit)} for ${b.category}`, action: { label: 'Undo', run: () => void write.insert('money_budgets', [snap]) } })
   }
 

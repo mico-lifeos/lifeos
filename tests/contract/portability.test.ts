@@ -1,10 +1,10 @@
 // Moving records between surfaces: nothing is lost without a word, and nothing is deleted before the new rows are known to fit.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { docBackend, type Doc, type DocStore } from '../../src/data/docBackend'
-import { applyImport, backupMessage, differences, exportAll, orphans, planImport, rowProblem, type Rows } from '../../src/data/portability'
+import { applyImport, backupMessage, differences, exportAll, orphans, planImport, rowProblem, toICS, type Rows } from '../../src/data/portability'
 import { supabaseBackend } from '../../src/data/supabaseBackend'
 import { DEFAULTS } from '../../src/domain/defaults'
-import type { TableName } from '../../src/domain/types'
+import type { CalendarEvent, TableName } from '../../src/domain/types'
 
 const auth = { accounts: false, getSession: async () => ({ userId: 'owner', email: null }), onAuthChange: () => () => {}, isOwner: async () => true, signIn: async () => {}, signOut: async () => {}, sendPasswordReset: async () => {}, updatePassword: async () => {} }
 const store = (rows: Partial<Record<TableName, Record<string, Doc>>>): DocStore => {
@@ -111,5 +111,33 @@ describe('the website on a database without the newer tables', () => {
     expect(sent.filter(s => s.method === 'DELETE')).toEqual([])
     await applyImport(b, { ...plan, rows: { projects: [{ id: id(1), name: 'P', goal_id: null }] } }, 'replace', { tasks: [task(1)] }) // nothing new in it: works
     expect(sent.filter(s => s.method === 'DELETE').map(s => s.path)).toEqual(['tasks'])
+  })
+})
+
+describe('the calendar file', () => {
+  const event = (x: object) => ({ ...DEFAULTS.events, id: id(1), title: 'Class', kind: 'class', exdates: [], ...x }) as unknown as CalendarEvent
+  const lines = (e: CalendarEvent, tz: string) => toICS([e], [], tz).split('\r\n')
+  const weekday = (line: string) => new Date(`${line.replace(/^.*:(\d{4})(\d\d)(\d\d).*$/, '$1-$2-$3')}T00:00:00Z`).getUTCDay()
+  it('keeps a class of Monday 7:00 AM in Manila on Monday at 7:00 AM', () => {
+    const f = lines(event({ start_at: '2027-01-03T23:00:00.000Z', end_at: '2027-01-04T00:30:00.000Z', recurrence: { freq: 'weekly', interval: 1, byWeekday: [1], until: '2027-05-31' }, exdates: ['2027-01-11'] }), 'Asia/Manila')
+    expect(f).toEqual(expect.arrayContaining(['DTSTART;TZID=Asia/Manila:20270104T070000', 'DTEND;TZID=Asia/Manila:20270104T083000', 'EXDATE;TZID=Asia/Manila:20270111T070000', 'RRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=MO;UNTIL=20270531T155900Z']))
+    expect(weekday(f.find(l => l.startsWith('DTSTART;'))!)).toBe(1)
+    expect(f.slice(f.indexOf('BEGIN:VTIMEZONE'), f.indexOf('END:VTIMEZONE') + 1)).toEqual(['BEGIN:VTIMEZONE', 'TZID:Asia/Manila', 'BEGIN:STANDARD', 'DTSTART:19700101T000000', 'TZOFFSETFROM:+0800', 'TZOFFSETTO:+0800', 'END:STANDARD', 'END:VTIMEZONE'])
+  })
+  it('knows the changes of the clock where there are any', () => {
+    const f = lines(event({ start_at: '2026-01-05T12:00:00.000Z', end_at: '2026-01-05T13:00:00.000Z', recurrence: { freq: 'weekly', interval: 1, byWeekday: [1], until: '2027-04-30' } }), 'America/New_York').join('\n')
+    expect(f).toContain('DTSTART;TZID=America/New_York:20260105T070000')
+    expect(f).toContain('BEGIN:DAYLIGHT\nDTSTART:20260308T020000\nTZOFFSETFROM:-0500\nTZOFFSETTO:-0400\nEND:DAYLIGHT')
+    expect(f).toContain('BEGIN:STANDARD\nDTSTART:20261101T020000\nTZOFFSETFROM:-0400\nTZOFFSETTO:-0500\nEND:STANDARD')
+    expect(f).toContain('BEGIN:DAYLIGHT\nDTSTART:20270314T020000')
+  })
+  it('starts a series on the first day that fits it, and leaves single events as they were', () => {
+    const late = lines(event({ start_at: '2027-01-06T01:00:00.000Z', end_at: '2027-01-06T02:00:00.000Z', recurrence: { freq: 'weekly', interval: 1, byWeekday: [1, 5] } }), 'Asia/Manila') // a Wednesday
+    expect(late).toEqual(expect.arrayContaining(['DTSTART;TZID=Asia/Manila:20270108T090000', 'DTEND;TZID=Asia/Manila:20270108T100000']))
+    const days = lines(event({ all_day: true, start_date: '2027-01-06', end_date: '2027-01-07', start_at: null, end_at: null, recurrence: { freq: 'weekly', interval: 1, byWeekday: [5] } }), 'Asia/Manila')
+    expect(days).toEqual(expect.arrayContaining(['DTSTART;VALUE=DATE:20270108', 'DTEND;VALUE=DATE:20270110']))
+    const one = lines(event({ start_at: '2027-01-03T23:00:00.000Z', end_at: '2027-01-04T00:30:00.000Z', recurrence: null }), 'Asia/Manila')
+    expect(one).toContain('DTSTART:20270103T230000Z')
+    expect(one.join()).not.toContain('VTIMEZONE')
   })
 })
