@@ -16,6 +16,10 @@ test.describe('a syllabus, from the file to the subject', () => {
     await expect(panel.getByRole('textbox', { name: 'Course code' })).toHaveValue('CE 132')
     await expect(panel.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('Soil Mechanics')
     await expect(panel.getByRole('textbox', { name: 'Instructor' })).toHaveValue('Engr. Dana Example')
+    // The sentence a fact came from stands on one line, right under its field.
+    const field = (await panel.getByRole('textbox', { name: 'Course code' }).boundingBox())!, from = (await panel.locator('.cite').first().boundingBox())!
+    expect(from.height).toBeLessThan(30)
+    expect(from.y - field.y - field.height).toBeLessThan(16)
     const lines = await panel.locator('.facts-found > li .check span').allTextContents()
     expect(lines.filter(l => l.startsWith('Save Topic'))).toHaveLength(7)
     expect(lines.filter(l => l.startsWith('Save Objective'))).toHaveLength(3)

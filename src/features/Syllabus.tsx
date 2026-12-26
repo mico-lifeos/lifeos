@@ -156,7 +156,7 @@ function Check({ doc, s, term, onDone }: { doc: Opened; s: SubjectView | null; t
       <label className="check"><input type="checkbox" checked={!!here || f.on} disabled={!!here || (!f.date && f.kind === 'date') || f.key === 'name-own'} onChange={e => up(f.key, { on: e.target.checked })} /><span className={f.kind === 'topic' || f.kind === 'objective' || f.kind === 'weight' || f.kind === 'class' || f.kind === 'date' ? 'vh' : ''}>{f.kind === 'topic' || f.kind === 'objective' || f.kind === 'weight' || f.kind === 'class' || f.kind === 'date' ? `Save ${name}` : LABEL[f.kind]}</span></label>
       <div className="value">{value}{here && <span className="hint">Already here</span>}
         {why && <p className="form-error">{why}</p>}{was && <p className="note">It is {was} now. {f.on ? 'Saving replaces that.' : 'Tick this to replace it.'}</p>}{!here && f.note && <p className="hint">{f.note}.</p>}{!here && examsOn(f, have).length > 0 && <p className="note">“{examsOn(f, have)[0].title}” is on that day already. Leave this out if it is the same exam.</p>}
-        {f.source.text && <p className="source">{f.source.page ? `Page ${f.source.page}: ` : ''}<q>{quote(f.source.text)}</q></p>}</div></li> }
+        {f.source.text && <p className="cite">{f.source.page ? `Page ${f.source.page}: ` : ''}<q>{quote(f.source.text)}</q></p>}</div></li> }
 
   return <div className="review-doc">
     <p className="lead">{facts.length ? `${doc.name}: ${many(facts.length, 'fact')} found. Check each one against its line, change what is wrong, and untick what you do not want.` : `Nothing in ${doc.name} could be read with certainty. Nothing was filled in.`}</p>
