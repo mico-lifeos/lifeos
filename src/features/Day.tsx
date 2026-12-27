@@ -4,8 +4,9 @@ import { EASE, anim, hasArrived } from '../app/motion'
 import { withQuery } from '../app/router'
 import { useWorld } from '../app/world'
 import type { CalItem } from '../domain/calendar'
-import { clock, clockMark, clockRange, formatDate, hhmm, long, minutesLabel, zoned } from '../domain/dates'
-import { frame, hoursOf, type DayView, type ItemView } from '../domain/view'
+import { clock, clockMark, clockRange, formatDate, long, minutesLabel, zonedAt } from '../domain/dates'
+import { WHOLE_DAY } from '../domain/plan'
+import { hoursOf, type DayView, type ItemView } from '../domain/view'
 import { PHONE, useMedia } from '../ui/useMedia'
 import { usePop } from '../ui/usePop'
 import { useTaskActions } from './actions'
@@ -14,8 +15,23 @@ import { openEvent, openItem, openTask } from './editors'
 export const css = (o: Record<string, number | string>) => o as CSSProperties
 export const every = (a: number, b: number, step: number) => { const out: number[] = []; for (let h = Math.ceil(a / step) * step; h <= b; h += step) out.push(h); return out }
 const height = (cb: () => void) => { addEventListener('resize', cb); return () => removeEventListener('resize', cb) }
-/** The height of a whole day on screen, to know how many lines a shutter holds. */
+/** The height that a day window has on screen. */
 export const useTall = () => { const phone = useMedia(PHONE), h = useSyncExternalStore(height, () => Math.round(innerHeight / 24) * 24); return phone ? 736 : h - 208 }
+/** The time line of every day window: all 24 hours. */
+export const [FROM, TO] = [WHOLE_DAY.plan_start, WHOLE_DAY.plan_end]
+/** The height of all 24 hours. A window shows about 14 of them at once and the rest by scrolling, so an hour never gets thin. */
+export const useDayTall = () => Math.max(1056, Math.round((useTall() * 24) / 14))
+/** Opens the scrolling day at the present moment, a quarter down the window; a day without it opens at `rest`. */
+export function useRoll(minute: number | null, rest: number) {
+  const el = useRef<HTMLDivElement>(null), opened = useRef(false), live = minute !== null
+  useLayoutEffect(() => {
+    const roll = el.current, day = roll?.firstElementChild as HTMLElement | undefined
+    if (!roll || !day || (!live && opened.current)) return
+    opened.current = true
+    roll.scrollTop = ((live ? minute : rest) / TO) * day.offsetHeight - (live ? roll.clientHeight / 4 : 0)
+  }, [live]) // eslint-disable-line react-hooks/exhaustive-deps
+  return el
+}
 
 /** One appointment of your own can be taken elsewhere; a series and an outside calendar's cannot. */
 const movable = (i: CalItem | null) => !!i && i.source === 'event' && !i.recurring && !i.allDay && i.startMin! >= 0
@@ -29,15 +45,16 @@ export function Open({ i, children, className, focusable = true }: { i: ItemView
 export const plain = (run: () => void) => (e: RMouseEvent) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); run() }
 
 const beside = (i: ItemView, d: DayView) => d.items.some(o => o.lane !== i.lane && o.start < i.end && o.end > i.start && Math.abs(o.start - i.start) < 45)
-export function Slat({ i, d, tall, span }: { i: ItemView; d: DayView; tall: number; span: number }) {
+export function Slat({ i, d, tall }: { i: ItemView; d: DayView; tall: number }) {
   const el = useRef<HTMLLIElement>(null)
   useLayoutEffect(() => { if (i.task && hasArrived(i.id)) anim(el.current?.firstElementChild, [{ transform: 'perspective(900px) rotateY(-88deg)' }, { transform: 'perspective(900px) rotateY(0)' }], { ms: 420, ease: EASE.sheet }) }, [i.task, i.id, i.start])
   // A later item can lie on top of this one: only what stays in view counts for the words.
-  const px = tall / span, over = Math.min(i.end, ...d.items.filter(o => o.lane > i.lane && o.start > i.start && o.start < i.end && !beside(o, d)).map(o => o.start)), seen = (over - i.start) * px, lines = Math.max(1, Math.floor(seen < 42 ? (seen - 4) / 16 : (seen - 6) / 17))
-  const cls = ['slat', i.past && 'past', i.now && 'live-now', i.task && i.kind !== 'exam' && 'work', i.idea && 'idea', i.done && 'done', i.free && 'loose', i.len < 50 && 'thin', lines === 1 && 'single', seen < 42 && 'short', i.lanes > 1 && (beside(i, d) ? 'half' : i.lane > 0 && 'atop')].filter(Boolean).join(' ')
+  // What lies before or after midnight belongs to the day beside this one.
+  const px = tall / TO, from = Math.max(FROM, i.start), to = Math.min(TO, i.end), over = Math.min(to, ...d.items.filter(o => o.lane > i.lane && o.start > i.start && o.start < i.end && !beside(o, d)).map(o => o.start)), seen = (over - from) * px, lines = Math.max(1, Math.floor(seen < 42 ? (seen - 4) / 16 : (seen - 6) / 17))
+  const cls = ['slat', i.past && 'past', i.now && 'live-now', i.task && i.kind !== 'exam' && 'work', i.idea && 'idea', i.done && 'done', i.free && 'loose', to - from < 50 && 'thin', lines === 1 && 'single', seen < 42 && 'short', i.lanes > 1 && (beside(i, d) ? 'half' : i.lane > 0 && 'atop')].filter(Boolean).join(' ')
   const more = [i.place, i.done && 'done', i.conflict && !i.past && 'overlaps', i.idea && 'suggested'].filter(Boolean)
   return (
-    <li ref={el} className={cls} data-key={i.key} title={[i.title, hoursOf(i), ...more].join(', ')} style={css({ '--s': i.start, '--e': i.end, '--l': i.lane, '--n': i.lanes, '--lines': lines > 3 ? lines - 1 : lines, '--under': `${Math.round((i.end - over) * px)}px` })}>
+    <li ref={el} className={cls} data-key={i.key} title={[i.title, hoursOf(i), ...more].join(', ')} style={css({ '--s': i.start, '--e': i.end, '--l': i.lane, '--n': i.lanes, '--lines': lines > 3 ? lines - 1 : lines, '--under': `${Math.round((to - over) * px)}px` })}>
       <Open i={i}><b>{i.title}</b><span className="num"><i>{clock(i.start)}</i>{!i.openEnd && <i className="rest"> to {clock(i.end)}</i>}{more.map(m => <i key={m as string} className={m === 'overlaps' ? 'rest flag' : 'rest'}><i className="sep">, </i>{m}</i>)}</span></Open>
     </li>
   )
@@ -49,7 +66,7 @@ export function Fit({ start, end, day, close }: { start: number; end: number; da
   const add = () => {
     close()
     if (today) dispatchEvent(new CustomEvent('lifeos:capture', { detail: ` at ${clock(at).replace(' ', '').toLowerCase()}` }))
-    else openEvent(undefined, { start_at: zoned(day, hhmm(at), v.tz), end_at: zoned(day, hhmm(Math.min(at + 60, end)), v.tz) })
+    else openEvent(undefined, { start_at: zonedAt(day, at, v.tz), end_at: zonedAt(day, Math.min(at + 60, end), v.tz) })
   }
   return (
     <div className="pop">
@@ -71,28 +88,30 @@ export function Gap({ start, end, day, bare }: { start: number; end: number; day
 
 const pieces = (d: DayView, least: number) => [...d.items.map(i => ({ start: i.start, end: i.end, i })), ...d.gaps.filter(g => g.end - g.start >= least).map(g => ({ start: g.start, end: g.end, i: null }))].sort((a, b) => a.start - b.start || a.end - b.end)
 let risen = false
-/** Today, from its first hour to its last. */
+/** Today, from midnight to midnight. */
 export function Rail({ d }: { d: DayView }) {
-  const { v } = useWorld(), [a, b] = frame([d]), tall = useTall(), el = useRef<HTMLElement>(null), now = Math.min(b, Math.max(a, v.minute))
+  const { v } = useWorld(), tall = useDayTall(), el = useRef<HTMLElement>(null), roll = useRoll(d.today ? v.minute : null, d.start)
   useLayoutEffect(() => { if (risen) return; risen = true; el.current?.querySelectorAll('ol > li').forEach((li, n) => anim(li, [{ opacity: 0, transform: 'perspective(900px) rotateY(-70deg)', transformOrigin: '0 50%' }, { opacity: 1, transform: 'none', transformOrigin: '0 50%' }], { ms: 520, delay: Math.min(n, 8) * 45 })) }, [])
   return (
-    <section ref={el} className="rail" data-column={d.iso} aria-label={`${d.today ? 'Today' : v.dayName(d.iso)} from ${clockMark(a)} to ${clockMark(b)}`} style={css({ '--a': a, '--d': b - a, '--now': d.today ? now : a })}>
-      <ol>{pieces(d, 30).map(p => (p.i ? <Slat key={p.i.key} i={p.i} d={d} tall={tall} span={b - a} /> : <Gap key={`g${p.end}`} start={p.start} end={p.end} day={d.iso} />))}</ol>
-      <div className="hours num" aria-hidden="true">{every(a, b, 120).map(h => <i key={h} style={css({ '--s': h })}>{clockMark(h)}</i>)}</div>
-      {d.today && v.minute >= a && v.minute <= b && <div className="now num" style={css({ '--s': v.minute })}><span className="vh">Now, </span>{clock(v.minute)}</div>}
+    <section ref={el} className="rail" data-column={d.iso} aria-label={`${d.today ? 'Today' : v.dayName(d.iso)} from ${clockMark(FROM)} to ${clockMark(TO)}`} style={css({ '--a': FROM, '--d': TO - FROM, '--now': d.today ? v.minute : FROM })}>
+      <div className="roll" ref={roll}><div className="fullday" style={{ height: tall }}>
+      <ol>{pieces(d, 30).map(p => (p.i ? <Slat key={p.i.key} i={p.i} d={d} tall={tall} /> : <Gap key={`g${p.end}`} start={p.start} end={p.end} day={d.iso} />))}</ol>
+      <div className="hours num" aria-hidden="true">{every(FROM, TO, 120).map(h => <i key={h} style={css({ '--s': h })}>{clockMark(h)}</i>)}</div>
+      {d.today && <div className="now num" style={css({ '--s': v.minute })}><span className="vh">Now, </span>{clock(v.minute)}</div>}
+      </div></div>
       <p className="date">{formatDate(d.iso, { weekday: 'long', month: 'long', day: 'numeric' })}</p>
     </section>
   )
 }
 /** The same window lying down, for the top of a phone. The list below says it in words. */
 export function Strip({ d }: { d: DayView }) {
-  const { v } = useWorld(), [a, b] = frame([d])
+  const { v } = useWorld()
   return <>
-    <div className="strip" aria-hidden="true" style={css({ '--a': a, '--d': b - a })}>
-      <i className="gone" style={css({ '--s': a, '--e': Math.min(b, Math.max(a, v.minute)) })} />
+    <div className="strip" aria-hidden="true" style={css({ '--a': FROM, '--d': TO - FROM })}>
+      <i className="gone" style={css({ '--s': FROM, '--e': v.minute })} />
       {d.items.map(i => <i key={i.key} data-key={i.key} className={[i.past && 'past', i.now && 'live-now', i.task && i.kind !== 'exam' && 'work', i.done && 'done'].filter(Boolean).join(' ')} style={css({ '--s': i.start, '--e': i.end })} />)}
     </div>
-    <div className="strip-hours num" aria-hidden="true" style={css({ '--a': a, '--d': b - a })}>{every(a + 60, b - 60, 240).map(h => <i key={h} style={css({ '--s': h })}>{clockMark(h)}</i>)}</div>
+    <div className="strip-hours num" aria-hidden="true" style={css({ '--a': FROM, '--d': TO - FROM })}>{every(FROM + 60, TO - 60, 240).map(h => <i key={h} style={css({ '--s': h })}>{clockMark(h)}</i>)}</div>
   </>
 }
 export function DayList({ d }: { d: DayView }) {
@@ -121,16 +140,17 @@ export function useDrag() {
       if (own ? own.done : !event) return
       const t = own ?? { title: event!.title, minutes: event!.endMin! - event!.startMin! }
       const x0 = e.clientX, y0 = e.clientY, grab = src.closest('.slat') ? y0 - src.getBoundingClientRect().top : 14, mine = new AbortController(), m = { signal: mine.signal }
-      let ghost: HTMLElement | null = null, drop: { day: string; minute: number } | null = null
+      let ghost: HTMLElement | null = null, drop: { day: string; minute: number } | null = null, last: PointerEvent | null = null, pull = 0
       const end = (keep: boolean) => {
-        mine.abort(); delete src.dataset.lifted
+        mine.abort(); cancelAnimationFrame(pull); delete src.dataset.lifted
         if (!ghost) return
         ghost.remove(); dispatchEvent(new Event('lifeos:light'))
         const swallow = (c: Event) => { c.preventDefault(); c.stopPropagation() } // the press that ended the drag must not also open the task
         addEventListener('click', swallow, true); setTimeout(() => removeEventListener('click', swallow, true), 0)
         if (keep && drop) void (own ? live.current.actions.place(own.raw, drop.day, drop.minute) : live.current.actions.moveEvent(event!, drop.day, drop.minute))
       }
-      addEventListener('pointermove', p => {
+      const move = (p: PointerEvent) => {
+        last = p
         if (!ghost) {
           if (Math.hypot(p.clientX - x0, p.clientY - y0) < 5) return
           ghost = document.createElement('div'); ghost.className = 'ghost num'; document.body.append(ghost); src.dataset.lifted = ''; getSelection()?.removeAllRanges()
@@ -139,13 +159,23 @@ export function useDrag() {
         const name = document.createElement('b')
         if (col) {
           const r = col.querySelector('ol')!.getBoundingClientRect(), a = Number(col.style.getPropertyValue('--a')), d = Number(col.style.getPropertyValue('--d'))
-          const minute = Math.min(a + d - t.minutes, Math.max(a, Math.round((a + ((p.clientY - grab - r.top) / r.height) * d) / 15) * 15))
+          const minute = Math.min(a + d - 15, Math.max(a, // what is longer runs on past midnight
+            Math.round((a + ((p.clientY - grab - r.top) / r.height) * d) / 15) * 15))
           drop = { day: col.dataset.column!, minute }; name.textContent = clock(minute)
-          ghost.style.cssText = `left:${r.left}px;top:${r.top + ((minute - a) / d) * r.height}px;width:${r.width}px;height:${Math.max(18, (t.minutes / d) * r.height)}px`
+          ghost.style.cssText = `left:${r.left}px;top:${r.top + ((minute - a) / d) * r.height}px;width:${r.width}px;height:${Math.max(18, (Math.min(t.minutes, a + d - minute) / d) * r.height)}px`
           ghost.replaceChildren(name, ` ${t.title}`); ghost.dataset.in = ''
         } else { drop = null; name.textContent = t.title; ghost.style.cssText = `left:${p.clientX + 10}px;top:${p.clientY - 12}px;max-width:260px`; ghost.replaceChildren(name); delete ghost.dataset.in }
         dispatchEvent(new Event('lifeos:light'))
-      }, m)
+      }
+      // Held near the upper or lower edge, the day rolls on, so every hour can be reached.
+      const edge = () => {
+        pull = requestAnimationFrame(edge)
+        const roll = ghost && last && document.querySelector<HTMLElement>('[data-column] .roll, .roll:has([data-column])'); if (!roll) return
+        const r = roll.getBoundingClientRect(), y = last!.clientY, by = !drop ? 0 : y < r.top + 40 ? -8 : y > r.bottom - 40 ? 8 : 0, was = roll.scrollTop
+        if (by) { roll.scrollTop += by; if (roll.scrollTop !== was) move(last!) }
+      }
+      pull = requestAnimationFrame(edge)
+      addEventListener('pointermove', move, m)
       addEventListener('pointerup', () => end(true), m); addEventListener('pointercancel', () => end(false), m); addEventListener('blur', () => end(false), m)
       addEventListener('keydown', k => { if (k.key === 'Escape' && ghost) { k.stopPropagation(); end(false) } }, { ...m, capture: true })
     }, o)

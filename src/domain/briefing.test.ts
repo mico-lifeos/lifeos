@@ -134,7 +134,7 @@ describe('what comes first, room and the week', () => {
   })
   it('counts work without an estimate as assumed, never as nothing', () => {
     const b = make({ tasks: [T('a', { focus_date: D0, estimate_min: 60 }), T('b', { focus_date: D0 })], events: [E('Class', '09:00', '12:00')] })
-    expect(b.room).toEqual(['11 hours are free until 10:00 PM, the longest stretch from 12:00 PM to 10:00 PM.', 'Open work for today needs 1 h 45 min; 1 task has no estimate and counts as 45 min.'])
+    expect(b.room).toEqual(['14 hours are free until midnight, the longest stretch from 12:00 PM to 12:00 AM.', 'Open work for today needs 1 h 45 min; 1 task has no estimate and counts as 45 min.'])
   })
   it('sums the week with its fullest day', () => {
     const b = make({ tasks: [T('a', { due_date: '2026-12-30' }), T('b', { due_date: '2026-12-30' }), T('c', { due_date: '2027-01-03' }), T('d', { due_date: '2027-01-04' })] })

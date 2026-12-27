@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useBackend, useSettings, useWrite } from '../data/store'
 import { STAGE_LABEL, toStage, type Stage } from '../domain/academics'
 import type { CalItem } from '../domain/calendar'
-import { clock, localDate, localMinutes, localTime, minutesLabel, relativeDay, today, hhmm, zoned } from '../domain/dates'
+import { clock, localDate, localMinutes, localTime, minutesLabel, relativeDay, today, zoned, zonedAt } from '../domain/dates'
 import { loggedOn } from '../domain/habits'
 import { canonical, stableId } from '../domain/ids'
 import type { Move } from '../domain/level'
@@ -137,7 +137,7 @@ export function useTaskActions() {
 
     /** The length a placed task takes: its estimate, else the length its time had, else the usual one. */
     const lengthOf = (t: Task) => t.estimate_min ?? (t.scheduled_start && t.scheduled_end ? Math.round((+new Date(t.scheduled_end) - +new Date(t.scheduled_start)) / 60_000) : default_estimate)
-    const at = (d: ISODate, m: number, len: number) => { const start = zoned(d, hhmm(m), tz); return { scheduled_start: start, scheduled_end: new Date(+new Date(start) + len * 60_000).toISOString() } }
+    const at = (d: ISODate, m: number, len: number) => { const start = zonedAt(d, m, tz); return { scheduled_start: start, scheduled_end: new Date(+new Date(start) + len * 60_000).toISOString() } }
 
     return {
       toggle, complete, opened, remove, change,

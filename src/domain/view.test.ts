@@ -5,7 +5,7 @@ import { nameOf, turn, viewOf } from './calendar'
 import { clock, clockMark, clockRange, daysText, glue, long, parseClock } from './dates'
 import { DEFAULTS } from './defaults'
 import type { AcademicRequirement, CalendarEvent, Subject, Task } from './types'
-import { WORLD_TABLES, frame, view, type World, type WorldData } from './view'
+import { WORLD_TABLES, view, type World, type WorldData } from './view'
 import { many, pc, words } from './words'
 
 const tz = 'Asia/Manila', D0 = '2026-12-25', at = (t: string, d = D0) => new Date(`${d}T${t}:00+08:00`)
@@ -64,16 +64,32 @@ describe('one reading of all records', () => {
   })
   it('gives the free stretches between what is fixed, from now on', () => {
     const d = see({ events: [E('Lecture', '10:00', '11:30'), E('Lab', '13:00', '16:00')] }).day()
-    expect(d.gaps).toEqual([{ start: 568, end: 600 }, { start: 690, end: 780 }, { start: 960, end: 1320 }])
-    expect(d.open[0]).toEqual({ start: 480, end: 600 })
+    expect(d.gaps).toEqual([{ start: 568, end: 600 }, { start: 690, end: 780 }, { start: 960, end: 1440 }])
+    expect(d.open[0]).toEqual({ start: 0, end: 600 })
   })
-  it('keeps the true times of what began yesterday or ends tomorrow, counts only the part inside the day, and shows the hours that takes', () => {
+  it('keeps the true times of what began yesterday or ends tomorrow, counts only the part inside the day', () => {
     const night = [E('Overnight', '22:00', '23:00', '2026-12-24', { end_at: at('06:00').toISOString() }), E('Tonight', '21:00', '23:30', D0, { end_at: at('02:00', '2026-12-26').toISOString() })]
     const d = see({ events: night }).day(), spans = (x: typeof d) => x.items.map(i => [i.start, i.end])
-    expect(spans(d)).toEqual([[-120, 360], [1260, 1560]]); expect(d.open).toEqual([{ start: 480, end: 1260 }]); expect(frame([d])).toEqual([0, 1440])
+    expect(spans(d)).toEqual([[-120, 360], [1260, 1560]]); expect(d.open).toEqual([{ start: 360, end: 1260 }])
     expect(spans(see({ tasks: [T('late work', { scheduled_start: at('23:00', '2026-12-24').toISOString(), scheduled_end: at('01:00').toISOString() })] }).day())).toEqual([[-60, 60]])
-    expect(frame([see({ events: [E('Flight', '05:30', '07:00')] }).day()])).toEqual([300, 1320])
   })
+  it('holds events at every hour, and gives each side of midnight its own part', () => {
+    const next = '2026-12-26', after = '2026-12-27'
+    const v = see({ events: [E('zero', '00:00', '00:30', next), E('early', '04:30', '05:00', next), E('eight', '08:00', '09:00', next), E('noon', '12:00', '13:00', next), E('ten', '22:00', '22:45', next),
+      E('last', '23:59', '23:59', next, { end_at: at('00:29', after).toISOString() }), E('to midnight', '23:00', '23:00', next, { end_at: at('00:00', after).toISOString() })] })
+    expect(v.day(next).items.map(i => [i.title, i.start, i.end])).toEqual([['zero', 0, 30], ['early', 270, 300], ['eight', 480, 540], ['noon', 720, 780], ['ten', 1320, 1365], ['to midnight', 1380, 1440], ['last', 1439, 1469]])
+    expect(v.day(next).gaps).toEqual([{ start: 30, end: 270 }, { start: 300, end: 480 }, { start: 540, end: 720 }, { start: 780, end: 1320 }, { start: 1365, end: 1380 }])
+    expect(v.day(next).load.free).toBe(240 + 180 + 180 + 540 + 15)
+    expect(v.day(after).items.map(i => [i.title, i.start, i.end])).toEqual([['last', -1, 29]]) // what ends at midnight does not reach the next day
+    expect(v.day(after).gaps).toEqual([{ start: 29, end: 1440 }])
+    expect(v.at(next, 1440)).toBe(v.at(after, 0))
+  })
+  it('repeats an event over midnight on each of its days', () => {
+    const v = see({ events: [E('Night shift', '23:00', '23:00', '2026-12-26', { end_at: at('02:00', '2026-12-27').toISOString(), recurrence: { freq: 'daily', interval: 1 } })] }), spans = (d: string) => v.day(d).items.map(i => [i.start, i.end])
+    expect([spans('2026-12-26'), spans('2026-12-27'), spans('2026-12-28')]).toEqual([[[1380, 1560]], [[-60, 120], [1380, 1560]], [[-60, 120], [1380, 1560]]])
+    expect(v.day('2026-12-27').load.free).toBe(1440 - 120 - 60)
+  })
+  it('counts what is left of today until midnight', () => expect([see({ tasks: [T('a')] }).moment().minutes, see({ tasks: [T('a')] }).day().gaps]).toEqual([872, [{ start: 568, end: 1440 }]])) // from 9:28 AM
   it('does not list a task as loose once it has a time ahead', () => {
     const v = see({ tasks: [T('placed', { due_date: D0, scheduled_start: at('14:00').toISOString(), scheduled_end: at('15:00').toISOString() }), T('open', { due_date: D0 })] })
     expect(v.day().loose.map(t => t.id)).toEqual(['open'])

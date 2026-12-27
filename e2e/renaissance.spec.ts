@@ -32,7 +32,7 @@ test('a plan is only a suggestion until it is kept, avoids what is fixed, and co
 test('free time takes work without dragging, and any other time can be chosen', async ({ app: page }) => {
   await signIn(page)
   await page.getByRole('button', { name: /free$/ }).last().click()
-  await expect(page.getByText(/Free from 6:45\sPM to 10:00\sPM/)).toBeVisible()
+  await expect(page.getByText(/Free from 6:45\sPM to 12:00\sAM/)).toBeVisible()
   await breath(page)
   await page.getByRole('button', { name: new RegExp(`^${BILL}`) }).last().click()
   await expect(toast(page)).toContainText(`“${BILL}” is set for`)

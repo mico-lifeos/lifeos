@@ -8,6 +8,8 @@ import { useWorld } from './world'
 type Slat = Scene['slats'][number]; type Place = NonNullable<Scene['open']>[number]
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v))
 const $ = (s: string) => document.querySelector<HTMLElement>(s), all = (s: string, in_: ParentNode = document) => [...in_.querySelectorAll<HTMLElement>(s)]
+/** The part of a day that its scrolling window shows. */
+function pane(ol: HTMLElement) { const r = ol.getBoundingClientRect(), w = ol.closest('.roll')!.getBoundingClientRect(), top = clamp(r.top, w.top, w.bottom); return { left: r.left, right: r.right, day: r.top, tall: r.height, top, bottom: clamp(r.bottom, top, w.bottom) } }
 const num = (el: HTMLElement, k: string) => Number(el.style.getPropertyValue(k)) || 0
 
 export interface Sky { minute: number; start: number; end: number; items: { key: string; start: number; end: number; free: boolean; done: boolean }[] }
@@ -17,7 +19,7 @@ function scene(sky: Sky): Scene {
   const words: Place = ['words', [-200, -100, W * .52, H + 100, -1, 150]]
   const rail = $('.rail:not([aria-hidden])'), strip = $('.strip'), cols = all('.week .col')
   if (rail && rail.offsetWidth) {
-    const r = rail.getBoundingClientRect(), a = num(rail, '--a'), d = num(rail, '--d') || 1, y = (x: number) => r.top + clamp((x - a) / d, 0, 1) * r.height, now = y(m)
+    const r = pane($('.rail ol')!), a = num(rail, '--a'), d = num(rail, '--d') || 1, y = (x: number) => clamp(r.day + ((x - a) / d) * r.tall, r.top, r.bottom), now = y(m)
     const left = [now, r.bottom], slats: Slat[] = [['past', [r.left, r.top - 80, now, 1]]]
     for (const el of all('.slat', rail)) if (!el.classList.contains('done')) { const s = num(el, '--s'), e = num(el, '--e'); slats.push([el.dataset.key ?? `${s}`, [r.left, y(s), y(e), el.matches(':hover') ? .55 : el.classList.contains('idea') ? .8 : 1]]) }
     const calm = finding ? .4 : 1
@@ -31,8 +33,8 @@ function scene(sky: Sky): Scene {
   }
   if (cols.length) {
     const open: Place[] = cols.flatMap((c, i): Place[] => {
-      const ol = c.querySelector('ol')!, r = ol.getBoundingClientRect(), a = num(c, '--a'), d = num(c, '--d') || 1, past = c.classList.contains('past'), today = c.classList.contains('today'), on = finding ? .1 : 1
-      const now = today ? r.top + clamp((m - a) / d, 0, 1) * r.height : r.top
+      const ol = c.querySelector('ol')!, r = pane(ol), a = num(c, '--a'), d = num(c, '--d') || 1, past = c.classList.contains('past'), today = c.classList.contains('today'), on = finding ? .1 : 1
+      const now = today ? clamp(r.day + ((m - a) / d) * r.tall, r.top, r.bottom) : r.top
       return today && now > r.top + 2 ? [[`g${i}`, [r.left, r.top, r.right, now, .12, 0]], [`c${i}`, [r.left, now, r.right, r.bottom, on, 0]]] : [[`c${i}`, [r.left, r.top, r.right, r.bottom, past ? .12 : on, 0]]]
     })
     return { windows: [], slats: [], open, tan, hour, reach: 400, lamp: 0 }
@@ -59,7 +61,7 @@ export function Backdrop() {
     }
     // Whatever changes on the page, the light follows it one frame later.
     const watch = new MutationObserver(ask); watch.observe(main, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'data-left'] }); watch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-page', 'data-open', 'data-finding'] })
-    addEventListener('resize', ask, o); addEventListener('scroll', ask, o); addEventListener('lifeos:light', ask, o); main.addEventListener('pointerover', ask, o)
+    addEventListener('resize', ask, o); addEventListener('scroll', ask, { ...o, capture: true }); addEventListener('lifeos:light', ask, o); main.addEventListener('pointerover', ask, o)
     document.fonts?.ready.then(ask); ask()
     return () => { stop.abort(); watch.disconnect(); cancelAnimationFrame(frame); off() }
   }, [])

@@ -34,10 +34,10 @@ describe('an exam in its day', () => {
     expect([v.moment().task?.title, names(v.fitting(600))]).toEqual(['Plate', ['Plate']])
   })
   it('keeps two hours without a length, and its length when it is known', () => {
-    expect(see({ tasks: [exam()], academic_requirements: [R('x')] }).day().gaps).toEqual([{ start: 480, end: 840 }, { start: 960, end: 1320 }])
+    expect(see({ tasks: [exam()], academic_requirements: [R('x')] }).day().gaps).toEqual([{ start: 420, end: 840 }, { start: 960, end: 1440 }])
     const v = see({ tasks: [exam({ estimate_min: 90 })], academic_requirements: [R('x')] })
     expect(v.day().items).toMatchObject([{ start: 840, end: 930, openEnd: false }])
-    expect(v.day().load).toMatchObject({ demand: 0, free: 750 }) // 14 hours of planning time less 90 minutes, counted once
+    expect(v.day().load).toMatchObject({ demand: 0, free: 930 }) // 17 hours until midnight less 90 minutes, counted once
     expect(v.outlook().days[0]).toMatchObject({ exams: [{ title: 'Midterm' }] })
   })
   it('is named for the day when nobody gave its time', () => {
@@ -136,8 +136,8 @@ describe('questions about classes and exams', () => {
     ['What is due this week?', '2 deadlines, 1 exam and 1 quiz in the next seven days.'],
     ['What do I have on Friday?', 'Nothing has a time on Friday.'],
     ['What do I have tomorrow?', 'Midterm is tomorrow at 2:00 PM. Tomorrow starts with FM lecture, 1:00 PM to 3:00 PM.'],
-    ['Am I free on Friday?', '14 hours free on Friday.'],
-    ['When am I free tomorrow?', '11 hours free tomorrow.'],
+    ['Am I free on Friday?', '24 hours free on Friday.'],
+    ['When am I free tomorrow?', '21 hours free tomorrow.'],
   ])('%s', (q, head) => expect(ask(q)).toMatchObject({ head }))
   it('lists what a named day holds, with its deadlines', () => expect(names((ask('What do I have on Friday?') as { lines: { title: string }[] }).lines)).toEqual(['Essay']))
   it('knows that it does not know', () => expect(asks('What is the capital of Peru?')).toMatchObject({ id: null }))

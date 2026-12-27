@@ -1,7 +1,7 @@
 // Measurements with stated definitions. Each function documents its population, unit and missing-data rule,
 // and METRICS holds the same text for the UI. No composite scores and nothing inferred about focus, mood or effort.
 import { addDays, diffDays, localDate, weekday, zoned } from './dates'
-import { busySlots, windowFor } from './plan'
+import { WHOLE_DAY, busySlots, windowFor } from './plan'
 import { dueDay, isOpen, isOverdue } from './tasks'
 import { expected } from './habits'
 import type { CalItem } from './calendar'
@@ -54,10 +54,10 @@ export function focusBy(sessions: FocusSession[], from: ISODate, to: ISODate, tz
 
 export interface LoadDay { day: ISODate; demand: number; free: number; tasks: number; assumed: number }
 /** With `now`, today counts what is left of it: overdue work still to do, and only the hours still ahead. */
-export function workload(tasks: Task[], items: CalItem[], from: ISODate, days: number, tz: string, s: { plan_start: number; plan_end: number; default_estimate: number }, now?: Date): LoadDay[] {
+export function workload(tasks: Task[], items: CalItem[], from: ISODate, days: number, tz: string, s: { default_estimate: number }, now?: Date): LoadDay[] {
   const today = now && localDate(now, tz)
   return Array.from({ length: days }, (_, i) => {
-    const day = addDays(from, i), win = now && day === today ? windowFor(day, now, tz, s) : { start: s.plan_start, end: s.plan_end }
+    const day = addDays(from, i), win = now && day === today ? windowFor(day, now, tz) : { start: WHOLE_DAY.plan_start, end: WHOLE_DAY.plan_end }
     const due = tasks.filter(t => top(t) && isOpen(t) && (dueDay(t, tz) === day || (!!now && day === today && isOverdue(t, now, tz))))
     const busy = busySlots(items.filter(x => x.kind !== 'block'), day, win).reduce((n, b) => n + b.end - b.start, 0)
     return { day, demand: due.reduce((n, t) => n + (t.estimate_min ?? s.default_estimate), 0), free: win.end - win.start - busy, tasks: due.length, assumed: due.filter(t => !t.estimate_min).length }

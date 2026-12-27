@@ -7,6 +7,8 @@ import type { ISODate, Task } from './types'
 
 export interface Slot { start: number; end: number } // minutes after local midnight of the planned day
 export interface PlanSettings { plan_start: number; plan_end: number; default_estimate: number }
+/** Every time line and all free time cover the whole day, midnight to midnight. The planning hours in the settings only limit what LifeOS suggests by itself. */
+export const WHOLE_DAY = { plan_start: 0, plan_end: 1440 }
 
 /** Merged busy time on a day, clipped to a window. Deadlines and finished items take no time. */
 export function busySlots(items: CalItem[], day: ISODate, win: Slot): Slot[] {
@@ -28,8 +30,8 @@ export function freeSlots(busy: Slot[], win: Slot): Slot[] {
 }
 const total = (s: Slot[]) => s.reduce((n, x) => n + x.end - x.start, 0)
 
-/** The part of the planning window that is still ahead. */
-export function windowFor(day: ISODate, now: Date, tz: string, s: PlanSettings): Slot {
+/** The part of the day that is still ahead, or of the planning hours when they are given. */
+export function windowFor(day: ISODate, now: Date, tz: string, s: Pick<PlanSettings, 'plan_start' | 'plan_end'> = WHOLE_DAY): Slot {
   const today = localDate(now, tz)
   if (day < today) return { start: s.plan_end, end: s.plan_end }
   if (day > today) return { start: s.plan_start, end: s.plan_end }
@@ -50,7 +52,7 @@ const hasBlock = (t: Task, day: ISODate, now: Date, tz: string) =>
   !!t.scheduled_start && !!t.scheduled_end && localDate(t.scheduled_start, tz) === day && new Date(t.scheduled_end) > now
 
 export interface DayLoad {
-  free: number         // unscheduled minutes left in the window
+  free: number         // unscheduled minutes left in the day
   committed: number    // classes, events, exams
   planned: number      // task blocks already on the calendar
   demand: number       // minutes of today's work that has no block yet
@@ -58,7 +60,7 @@ export interface DayLoad {
   over: number         // demand that does not fit
 }
 export function dayLoad(tasks: Task[], items: CalItem[], day: ISODate, now: Date, tz: string, s: PlanSettings, factor = 1): DayLoad {
-  const win = windowFor(day, now, tz, s)
+  const win = windowFor(day, now, tz)
   const committed = total(busySlots(items.filter(i => i.kind !== 'block'), day, win))
   const all = total(busySlots(items, day, win))
   const free = win.end - win.start - all

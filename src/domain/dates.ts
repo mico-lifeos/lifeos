@@ -49,6 +49,8 @@ export function zoned(date: ISODate, time: string, tz: string): ISOTime {
   const [h, mi] = time.split(':').map(Number)
   return new Date(new TZDate(y, m - 1, day, h, mi, tz).getTime()).toISOString()
 }
+/** Instant for minutes after a day's midnight; 1440 is the midnight that ends the day. */
+export const zonedAt = (d: ISODate, m: number, tz: string): ISOTime => zoned(addDays(d, Math.floor(m / 1440)), hhmm(m), tz)
 export const today = (tz: string, now: Date = new Date()) => localDate(now, tz)
 
 // ---------------------------------------------------------------- formatting

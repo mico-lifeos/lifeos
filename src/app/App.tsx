@@ -45,7 +45,7 @@ function Arrive({ page, children }: { page: PageId; children: ReactNode }) {
     if (!from || from === page) return
     const side = ORDER.indexOf(page) < ORDER.indexOf(from) ? -1 : 1
     document.querySelectorAll('#main .page > *:not(.work), #main .work > *').forEach((el, n) => { if (n < 9) anim(el, [{ opacity: 0, transform: `translateX(${28 * side}px)` }, { opacity: 1, transform: 'none' }], { ms: 340, delay: n * 26 }) })
-    document.querySelectorAll('#main .col').forEach((el, n) => anim(el, [{ opacity: 0, transform: 'perspective(1200px) rotateY(-38deg)', transformOrigin: '0 50%' }, { opacity: 1, transform: 'none', transformOrigin: '0 50%' }], { ms: 420, ease: EASE.sheet, delay: n * 26 }))
+    for (const part of ['.col-head', '.col']) document.querySelectorAll(`#main ${part}`).forEach((el, n) => anim(el, [{ opacity: 0, transform: 'perspective(1200px) rotateY(-38deg)', transformOrigin: '0 50%' }, { opacity: 1, transform: 'none', transformOrigin: '0 50%' }], { ms: 420, ease: EASE.sheet, delay: n * 26 }))
   }, [page])
   return children
 }

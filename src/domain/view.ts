@@ -3,12 +3,12 @@
 import { STAGE_LABEL, stageOf } from './academics'
 import { loadSentence } from './brief'
 import { eventItems, examWords, layoutDay, markConflicts, nameOf, taskItems, timedOn, type CalItem, type CalendarView } from './calendar'
-import { addDays, clock, clockRange, diffDays, formatDate, hhmm, localDate, localMinutes, minutesLabel, relativeDay, startOfWeek, zoned } from './dates'
+import { addDays, clock, clockRange, diffDays, formatDate, localDate, localMinutes, minutesLabel, relativeDay, startOfWeek, zonedAt } from './dates'
 import { computeGrades } from './grades'
 import { cadence, dueToday, goalProgress, loggedOn, weekStatus } from './habits'
 import { estimateAccuracy, projectProgress } from './insights'
 import { ahead, applyMoves, level, workDay } from './level'
-import { busySlots, dayLoad, freeSlots, needed, nextAction, planDay, windowFor, type Proposal, type Slot } from './plan'
+import { WHOLE_DAY, busySlots, dayLoad, freeSlots, needed, nextAction, planDay, windowFor, type Proposal, type Slot } from './plan'
 import { describe } from './recurrence'
 import { withoutDoubles } from './sources'
 import { isDue } from './study'
@@ -134,7 +134,7 @@ export function view({ data: db, now, tz, settings: S, external = [], pace = 1, 
       /** Coursework from outside that is due that day and that no task here stands for. */
       course: all.filter(i => i.kind === 'deadline' && i.source === 'external'),
       allDay: all.filter(i => i.allDay && i.kind !== 'deadline' && !(i.kind === 'exam' && held.some(t => isFixed(t) && sameExam(t, i)))), load: dayLoad(asLoad.filter(t => !(isFixed(t) && held.includes(t))), all, d, now, tz, S, pace), start: S.plan_start, end: S.plan_end,
-      gaps: free({ ...windowFor(d, now, tz, S), ...(d === D0 && { start: Math.min(S.plan_end, Math.max(S.plan_start, minute)) }) }), open: free({ start: S.plan_start, end: S.plan_end }),
+      gaps: free({ ...windowFor(d, now, tz), ...(d === D0 && { start: minute }) }), open: free({ start: WHOLE_DAY.plan_start, end: WHOLE_DAY.plan_end }),
       /** Work for that day that has no time yet. */
       loose: mine.filter(t => !ahead_(t)).sort(rank).map(taskView),
     }
@@ -149,7 +149,7 @@ export function view({ data: db, now, tz, settings: S, external = [], pace = 1, 
     if (!db.tasks.length && !db.events.length && !external.length) return { ...base, kind: 'empty' as const, minutes: 0 }
     if (cur) return { ...base, kind: 'in' as const, minutes: cur.end - minute }
     if (minute >= S.plan_end && !next) return { ...base, kind: 'over' as const, minutes: 0 }
-    const minutes = (next ? next.start : S.plan_end) - minute
+    const minutes = (next ? next.start : WHOLE_DAY.plan_end) - minute
     return { ...base, kind: next ? ('gap' as const) : ('open' as const), minutes, fits: !!pick && needed(pick.task, S.default_estimate, pace) <= minutes }
   }
 
@@ -181,7 +181,7 @@ export function view({ data: db, now, tz, settings: S, external = [], pace = 1, 
 
   return {
     D0, minute, now, tz, S, pace, db, dayName: day_, area, taskView, task: (id: string) => { const t = taskOf.get(id); return t ? taskView(t) : null }, items, exams, day, moment, outlook, subject, project,
-    /** An instant from a day and minutes after midnight. */ at: (d: ISODate, m: number) => zoned(d, hhmm(m), tz),
+    /** An instant from a day and minutes after midnight. */ at: (d: ISODate, m: number) => zonedAt(d, m, tz),
     week: (d: ISODate = D0) => { const m = startOfWeek(d, S.week_start); return Array.from({ length: 7 }, (_, i) => day(addDays(m, i))) },
     proposals: () => planDay({ tasks: wanted, items: items(D0, D0), day: D0, now, tz, settings: S, factor: pace }),
     subjects: db.subjects.filter(s => !s.archived).sort((a, b) => a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at)),
@@ -204,10 +204,3 @@ export type TaskView = ReturnType<View['taskView']>
 export type DayView = ReturnType<View['day']>
 export type ItemView = DayView['items'][number]
 export type SubjectView = NonNullable<ReturnType<View['subject']>>
-
-/** The hours shown: the planning hours, wider when something starts earlier or ends later. */
-export function frame(days: DayView[]): [number, number] {
-  let a = Math.min(...days.map(d => d.start)), b = Math.max(...days.map(d => d.end))
-  for (const d of days) for (const i of d.items) { a = Math.min(a, Math.floor(i.start / 60) * 60); b = Math.max(b, Math.ceil(Math.min(i.end, 1440) / 60) * 60) }
-  return [Math.max(0, a), b]
-}

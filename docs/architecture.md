@@ -105,9 +105,9 @@ Everything here is ordinary arithmetic (`src/domain`), with no model involved.
 
 - **Capture** (`capture.ts`) reads days, times, ranges, effort, priority, repeats, `#subject` and `#project` from one line. What
   it recognised is shown before saving and can be turned back into text. Unrecognised words always stay in the title.
-- **Capacity** (`plan.ts`): planning hours minus merged commitments and planned blocks. Work without an estimate uses the
+- **Capacity** (`plan.ts`): the whole day (`WHOLE_DAY`, midnight to midnight) minus merged commitments and planned blocks. Work without an estimate uses the
   default length and is labelled as an assumption.
-- **Suggested times** (`plan.ts`) place today's unscheduled work in the earliest gap that fits, most pressing first, never over a commitment
+- **Suggested times** (`plan.ts`) place today's unscheduled work in the earliest gap that fits, within the planning hours, most pressing first, never over a commitment
   and never after a timed deadline. A task due at a set time later today goes first only when it would otherwise be late or cut short.
   Work already planned for a later day is left alone. It only proposes; accepting is one step and undoing is one step.
 - **The headline** (`moment()` in `view.ts`) is chosen from the same facts the page shows: what is running, what comes next and whether the first task fits before it.

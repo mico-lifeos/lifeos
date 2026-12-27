@@ -10,12 +10,13 @@ export function usePop<T extends HTMLElement = HTMLElement>() {
     addEventListener('pointerdown', away); addEventListener('focusin', away); addEventListener('keydown', key, true)
     return () => { removeEventListener('pointerdown', away); removeEventListener('focusin', away); removeEventListener('keydown', key, true) }
   }, [open])
-  // Near the edge of the window it moves back into view.
+  // Near the edge of the window, or of the hours that scroll, it moves back into view.
   useLayoutEffect(() => {
     const p = open ? box.current?.querySelector<HTMLElement>('.pop') : null
     if (!p || getComputedStyle(p).position === 'static') return
-    const r = p.getBoundingClientRect(), x = Math.min(0, document.documentElement.clientWidth - 12 - r.right) || Math.max(0, 12 - r.left), y = Math.min(0, innerHeight - 12 - r.bottom)
-    if (x || y) p.style.translate = `${x}px ${Math.max(y, 12 - r.top)}px`
+    const r = p.getBoundingClientRect(), x = Math.min(0, document.documentElement.clientWidth - 12 - r.right) || Math.max(0, 12 - r.left), roll = p.closest('.roll')?.getBoundingClientRect()
+    const top = Math.max(0, roll?.top ?? 0) + 12, y = Math.max(top - r.top, Math.min(0, Math.min(innerHeight, roll?.bottom ?? innerHeight) - 12 - r.bottom))
+    if (x || y) p.style.translate = `${x}px ${y}px`
   }, [open])
   return { open, setOpen, box, close: () => setOpen(false) }
 }

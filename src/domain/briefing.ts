@@ -146,7 +146,7 @@ export function makeBriefing(v: View, { items, states, past }: Outer & { past: P
   // ---------------------------------------------------------------- room and the week
   const { free, demand, assumed, over } = today.load, best = [...today.gaps].sort((a, b) => b.end - b.start - (a.end - a.start))[0], are = (n: number) => (n === 1 || n === 60 ? 'is' : 'are')
   const room = [
-    free >= 15 && best ? `${cap(long(free))} ${are(free)} free until ${clock(v.S.plan_end)}${today.gaps.length > 1 ? `, the longest stretch from ${clock(best.start)} to ${clock(best.end)}` : ''}.` : 'No free time is left in your planning hours.',
+    free >= 15 && best ? `${cap(long(free))} ${are(free)} free until midnight${today.gaps.length > 1 ? `, the longest stretch from ${clock(best.start)} to ${clock(best.end)}` : ''}.` : 'No free time is left today.',
     demand > 0 && `Open work for today needs ${long(demand)}${assumed ? `; ${many(assumed, 'task has', 'tasks have')} no estimate and ${assumed === 1 ? 'counts' : 'count'} as ${minutesLabel(v.S.default_estimate)}${assumed === 1 ? '' : ' each'}` : ''}.`,
     over > 0 && `That is ${long(over)} more than fits.`,
   ].filter((s): s is string => !!s)

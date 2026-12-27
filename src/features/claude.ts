@@ -97,7 +97,7 @@ export function brief(f: Facts): string {
   const near = open.filter(t => { const d = dueDay(t, tz); return v.taskView(t).late || t.focus_date === d0 || (d && d <= addDays(d0, 14)) }).slice(0, 40)
   const later = open.filter(t => !near.includes(t)).slice(0, 25)
   return `Now: ${formatDate(d0, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}, ${formatTime(now.toISOString(), tz)} (${tz}). Dates are YYYY-MM-DD.
-Planning hours ${Math.floor(s.plan_start / 60)}:00 to ${Math.floor(s.plan_end / 60)}:00. Free time left today: ${minutesLabel(load.free)}. Today's work without a time: ${minutesLabel(load.demand)}${load.over ? `, ${minutesLabel(load.over)} more than fits` : ''}.
+Planning hours ${Math.floor(s.plan_start / 60)}:00 to ${Math.floor(s.plan_end / 60)}:00. Free time left today, until midnight: ${minutesLabel(load.free)}. Today's work without a time: ${minutesLabel(load.demand)}${load.over ? `, ${minutesLabel(load.over)} more than fits` : ''}.
 LifeOS's own next action: ${next ? `[${next.id}] ${JSON.stringify(next.title)} (${why.join('; ')})` : 'none'}
 Today:
 ${agenda(d0, v)}${blind(d0, f)}

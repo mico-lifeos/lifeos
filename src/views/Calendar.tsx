@@ -5,9 +5,9 @@ import { useReach, useWorld } from '../app/world'
 import { VIEWS, nameOf, turn, viewOf, type CalendarView } from '../domain/calendar'
 import { addDays, clock, clockMark, daysText, diffDays, formatDate, minutesLabel, startOfMonth, startOfWeek, yearIf } from '../domain/dates'
 import type { ISODate } from '../domain/types'
-import { frame, lower, type DayView, type TaskView } from '../domain/view'
+import { lower, type DayView, type TaskView } from '../domain/view'
 import { many, words } from '../domain/words'
-import { Gap, Slat, css, every, plain, useTall } from '../features/Day'
+import { FROM, Gap, Slat, TO, css, every, plain, useDayTall, useRoll, useTall } from '../features/Day'
 import { openEvent, openItem, openTask } from '../features/editors'
 import { Trouble } from '../features/Outside'
 import { swatch } from '../features/TaskRow'
@@ -45,7 +45,7 @@ export default function Calendar() {
   if (view === 'agenda') return <div className="page wide two"><div className="aside">{side}</div><Agenda from={from} to={to} /></div>
   if (view === 'month') return <><div className="page side">{side}</div><Month from={from} on={on} phone={phone} /></>
 
-  const days = week ? v.week(on) : [v.day(on)], shown = phone ? days.filter(d => d.iso === on) : days, span = frame(shown), [a, b] = span, now = shown.some(d => d.today) && v.minute >= a && v.minute <= b
+  const days = week ? v.week(on) : [v.day(on)], shown = phone ? days.filter(d => d.iso === on) : days
   const loose = v.open().filter(t => t.start === null && !t.moment && t.group !== 'Later' && t.group !== 'Waiting')
   return <>
     <div className="page side">
@@ -60,33 +60,52 @@ export default function Calendar() {
       )}
     </div>
     {phone && <div className="days" role="group" aria-label="Day">{days.map(d => <button key={d.iso} type="button" aria-pressed={d.iso === on} className={d.today ? 'today' : undefined} onClick={() => go(d.iso)}><span>{formatDate(d.iso, { weekday: 'short' })}</span><b className="num">{Number(d.iso.slice(8))}</b><span className="vh"> {formatDate(d.iso, { month: 'long' })}{d.today && ', today'}</span></button>)}</div>}
-    <div className={`week${shown.length === 1 ? ' one' : ''}`}>
-      {shown.map(d => <Column key={d.iso} d={d} span={span} wide={shown.length === 1} />)}
-      <div className="hours num" aria-hidden="true" style={css({ '--a': a, '--d': b - a })}>
-        {every(a, b, 120).filter(h => !now || Math.abs(h - v.minute) > 28).map(h => <i key={h} style={css({ '--s': h })}>{clockMark(h)}</i>)}
-        {now && <i className="at" style={css({ '--s': v.minute })}>{clock(v.minute)}</i>}
-      </div>
-    </div>
+    <Columns shown={shown} />
   </>
 }
 
-function Column({ d, span: [a, b], wide }: { d: DayView; span: [number, number]; wide: boolean }) {
-  const { v } = useWorld(), tall = useTall(), { open, setOpen, box, close } = usePop<HTMLDivElement>()
-  const parts = [...d.items.map(i => ({ start: i.start, i })), ...d.gaps.filter(g => g.end - g.start >= 30).map(g => ({ start: g.start, end: g.end, i: null }))].sort((x, y) => x.start - y.start)
+/** The days side by side. Their names stay in place; the 24 hours under them scroll together. */
+function Columns({ shown }: { shown: DayView[] }) {
+  const { v } = useWorld(), tall = useDayTall(), wide = shown.length === 1, now = shown.some(d => d.today)
+  const roll = useRoll(now ? v.minute : null, Math.min(...shown.flatMap(d => [d.start, ...d.items.map(i => i.start).filter(m => m >= FROM)])))
+  return (
+    <div className={`week${wide ? ' one' : ''}`}>
+      <div className="col-heads">{shown.map(d => <Head key={d.iso} d={d} wide={wide} />)}</div>
+      <div className="roll" ref={roll} role="group" aria-label="The hours, midnight to midnight" tabIndex={0}><div className="fullday" style={{ height: tall }}>
+        {shown.map(d => <Column key={d.iso} d={d} tall={tall} wide={wide} />)}
+        <div className="hours num" aria-hidden="true" style={css({ '--a': FROM, '--d': TO - FROM })}>
+          {every(FROM, TO, 120).filter(h => !now || Math.abs(h - v.minute) > 28).map(h => <i key={h} style={css({ '--s': h })}>{clockMark(h)}</i>)}
+          {now && <i className="at" style={css({ '--s': v.minute })}>{clock(v.minute)}</i>}
+        </div>
+      </div></div>
+    </div>
+  )
+}
+
+const state = (name: string, d: DayView) => [name, d.past && 'past', d.today && 'today'].filter(Boolean).join(' ')
+function Head({ d, wide }: { d: DayView; wide: boolean }) {
+  const { v } = useWorld(), { open, setOpen, box, close } = usePop<HTMLDivElement>()
   const whole = [...d.exams.map(t => t.name), ...d.allDay.map(nameOf)]
   const head = [whole.length === 1 ? whole[0] : whole.length ? `${whole.length} all day` : '', d.due.length + d.course.length ? `${d.due.length + d.course.length}\u00a0due` : ''].filter(Boolean).join(', ')
   return (
-    <section className={['col', d.past && 'past', d.today && 'today'].filter(Boolean).join(' ')} data-column={d.iso} aria-label={long(d.iso)} style={css({ '--a': a, '--d': b - a, '--now': v.minute })}>
-      <div className="col-head" ref={box}>
-        <h2><a href={withQuery({ view: wide ? 'week' : 'day', on: d.iso === v.D0 ? null : d.iso })}><span>{formatDate(d.iso, { weekday: wide ? 'long' : 'short' })}</span> <b className="num">{Number(d.iso.slice(8))}</b></a></h2>
-        {head && <button type="button" className="heads" aria-expanded={open} onClick={() => setOpen(!open)}><span>{head}</span></button>}
-        {open && <div className="pop">
-          {whole.length > 0 && <><p>All day</p><ul>{d.exams.map(t => <li key={t.id}><a href={withQuery({ task: t.id })} onClick={plain(() => { close(); openTask(t.id) })}><span>{t.name}</span><i>no time given</i></a></li>)}{d.allDay.map(i => <li key={i.key}><button type="button" onClick={() => { close(); openItem(i) }}><span>{nameOf(i)}</span></button></li>)}</ul></>}
-          {d.due.length + d.course.length > 0 && <><p>Due {lower(v.dayName(d.iso))}</p><ul>{d.due.map(t => <li key={t.id}><a href={withQuery({ task: t.id })} onClick={plain(() => { close(); openTask(t.id) })}><span className={t.done ? 'struck' : undefined}>{t.title}</span>{t.dueTime !== null && t.dueTime !== 1439 && <i className="num">{clock(t.dueTime)}</i>}</a></li>)}{d.course.map(i => <li key={i.key}><button type="button" onClick={() => { close(); openItem(i) }}><span className={i.done ? 'struck' : undefined}>{i.title}</span>{i.startMin !== undefined && <i className="num">{clock(i.startMin)}</i>}</button></li>)}</ul></>}
-        </div>}
-      </div>
-      <ol>{parts.map(p => (p.i ? <Slat key={p.i.key} i={p.i} d={d} tall={tall} span={b - a} /> : <Gap key={`g${p.end}`} start={p.start} end={p.end!} day={d.iso} bare={!wide} />))}</ol>
-      {d.today && v.minute >= a && v.minute <= b && <div className="now num" style={css({ '--s': v.minute })}><span className="vh">Now, {clock(v.minute)}</span></div>}
+    <div className={state('col-head', d)} ref={box}>
+      <h2><a href={withQuery({ view: wide ? 'week' : 'day', on: d.iso === v.D0 ? null : d.iso })}><span>{formatDate(d.iso, { weekday: wide ? 'long' : 'short' })}</span> <b className="num">{Number(d.iso.slice(8))}</b></a></h2>
+      {head && <button type="button" className="heads" aria-expanded={open} onClick={() => setOpen(!open)}><span>{head}</span></button>}
+      {open && <div className="pop">
+        {whole.length > 0 && <><p>All day</p><ul>{d.exams.map(t => <li key={t.id}><a href={withQuery({ task: t.id })} onClick={plain(() => { close(); openTask(t.id) })}><span>{t.name}</span><i>no time given</i></a></li>)}{d.allDay.map(i => <li key={i.key}><button type="button" onClick={() => { close(); openItem(i) }}><span>{nameOf(i)}</span></button></li>)}</ul></>}
+        {d.due.length + d.course.length > 0 && <><p>Due {lower(v.dayName(d.iso))}</p><ul>{d.due.map(t => <li key={t.id}><a href={withQuery({ task: t.id })} onClick={plain(() => { close(); openTask(t.id) })}><span className={t.done ? 'struck' : undefined}>{t.title}</span>{t.dueTime !== null && t.dueTime !== 1439 && <i className="num">{clock(t.dueTime)}</i>}</a></li>)}{d.course.map(i => <li key={i.key}><button type="button" onClick={() => { close(); openItem(i) }}><span className={i.done ? 'struck' : undefined}>{i.title}</span>{i.startMin !== undefined && <i className="num">{clock(i.startMin)}</i>}</button></li>)}</ul></>}
+      </div>}
+    </div>
+  )
+}
+
+function Column({ d, tall, wide }: { d: DayView; tall: number; wide: boolean }) {
+  const { v } = useWorld()
+  const parts = [...d.items.map(i => ({ start: i.start, i })), ...d.gaps.filter(g => g.end - g.start >= 30).map(g => ({ start: g.start, end: g.end, i: null }))].sort((x, y) => x.start - y.start)
+  return (
+    <section className={state('col', d)} data-column={d.iso} aria-label={long(d.iso)} style={css({ '--a': FROM, '--d': TO - FROM, '--now': v.minute })}>
+      <ol>{parts.map(p => (p.i ? <Slat key={p.i.key} i={p.i} d={d} tall={tall} /> : <Gap key={`g${p.end}`} start={p.start} end={p.end!} day={d.iso} bare={!wide} />))}</ol>
+      {d.today && <div className="now num" style={css({ '--s': v.minute })}><span className="vh">Now, {clock(v.minute)}</span></div>}
     </section>
   )
 }
@@ -107,7 +126,7 @@ const Press = ({ e, children, title }: { e: Entry; children: ReactNode; title?: 
 
 function Month({ from, on, phone }: { from: ISODate; on: ISODate; phone: boolean }) {
   const { v } = useWorld(), tall = useTall(), weeks = [0, 1, 2, 3, 4, 5].map(w => addDays(from, w * 7)).filter(m => m.slice(0, 7) <= on.slice(0, 7)), space = (tall + 64) / weeks.length - 52, room = phone ? 0 : Math.max(1, Math.floor(space / 24))
-  const { S } = v, width = S.plan_end - S.plan_start, part = (m: number) => `${Math.min(100, Math.max(0, ((m - S.plan_start) / width) * 100))}%`
+  const part = (m: number) => `${Math.min(100, Math.max(0, ((m - FROM) / (TO - FROM)) * 100))}%`
   return (
     <div className="month">
       <table>
@@ -127,7 +146,7 @@ function Month({ from, on, phone }: { from: ISODate; on: ISODate; phone: boolean
           )
         })}</tr>)}</tbody>
       </table>
-      <p className="hint">The bar under a date is the day from {clockMark(S.plan_start)} to {clockMark(S.plan_end)}: what is lit is free.</p>
+      <p className="hint">The bar under a date is the whole day, midnight to midnight: what is lit is free.</p>
     </div>
   )
 }

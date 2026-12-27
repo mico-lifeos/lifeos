@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { useWorld } from '../app/world'
 import { EASE, anim } from '../app/motion'
 import { href } from '../app/router'
-import { useSettings, useTables, useWrite } from '../data/store'
+import { useTables, useWrite } from '../data/store'
 import { clock, clockRange, dayIn, diffDays, formatDate, formatTime, isISODate, localTime, minutesLabel, zoned } from '../domain/dates'
 import { itemsOn } from '../domain/calendar'
 import { busySlots, freeSlots, windowFor } from '../domain/plan'
@@ -46,7 +46,7 @@ export function TaskSheet() {
 
 function Body({ t }: { t: TaskView }) {
   const { v } = useWorld(), { D0: d0, now, tz } = v, raw = t.raw
-  const { data } = useTables('tasks', 'academic_requirements'), settings = useSettings()
+  const { data } = useTables('tasks', 'academic_requirements')
   const write = useWrite(), actions = useTaskActions(), focus = useFocus()
   const stepKey = `task:${t.id}:step`
   const [step, typeStep] = useState(() => keptText(stepKey)?.v ?? '')
@@ -56,12 +56,12 @@ function Body({ t }: { t: TaskView }) {
   const placed = t.placed && t.placed >= d0 && t.start !== null, day = placed ? t.placed : t.day, on = day ?? d0, at = placed ? t.start : null
   const week = useMemo(() => v.outlook(7).days, [v])
   const times = useMemo(() => {
-    const items = itemsOn(v.items(on, on), on).filter(i => i.sourceId !== t.id), win = windowFor(on, now, tz, settings), busy = busySlots(items, on, win), all = freeSlots(busy, win)
+    const items = itemsOn(v.items(on, on), on).filter(i => i.sourceId !== t.id), win = windowFor(on, now, tz), busy = busySlots(items, on, win), all = freeSlots(busy, win)
     const whole = all.filter(s => s.end - s.start >= t.minutes), free = whole.length ? whole : all.filter(s => s.end - s.start >= Math.min(t.minutes, 25)) // shorter stretches only when nothing holds all of it
     const steps = new Set<number>(at === null ? [] : [at]); for (let m = Math.ceil(win.start / 30) * 30; m < win.end; m += 30) steps.add(m)
     const clash = at === null ? undefined : items.find(i => !i.allDay && !i.free && !i.done && i.kind !== 'deadline' && i.startMin !== undefined && i.endMin !== undefined && i.startMin < at + t.minutes && i.endMin > at)
     return { free: free.slice(0, 5), steps: [...steps].sort((a, b) => a - b).map(m => ({ m, busy: busy.some(b => b.start < m + t.minutes && b.end > m) })), clash }
-  }, [v, on, at, t.id, t.minutes, now, tz, settings])
+  }, [v, on, at, t.id, t.minutes, now, tz])
 
   function setTime(x: string) {
     if (!x) return void actions.place(raw, on, null)

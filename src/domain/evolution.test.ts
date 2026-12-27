@@ -68,12 +68,18 @@ describe('planning', () => {
   const cls = { ...DEFAULTS.events, id: 'c', kind: 'class', title: 'Class', start_at: '2026-12-23T05:00:00Z', end_at: '2026-12-23T06:30:00Z', created_at: '', updated_at: '' } as CalendarEvent // 13:00-14:30
   const tasks = [T('a', { focus_date: d0, estimate_min: 60 }), T('b', { due_date: d0, estimate_min: 120 })]
   const items = itemsInRange([cls], tasks, d0, d0, tz)
-  it('measures the day', () => expect(dayLoad(tasks, items, d0, now, tz, settings)).toEqual({ free: 630, committed: 90, planned: 0, demand: 180, assumed: 0, over: 0 }))
+  it('measures the day', () => expect(dayLoad(tasks, items, d0, now, tz, settings)).toEqual({ free: 750, committed: 90, planned: 0, demand: 180, assumed: 0, over: 0 }))
   it('never overlaps a commitment', () => expect(planDay({ tasks, items, day: d0, now, tz, settings }).blocks.map(b => [b.task.id, b.start, b.end])).toEqual([
     ['a', '2026-12-23T02:00:00.000Z', '2026-12-23T03:00:00.000Z'], ['b', '2026-12-23T06:30:00.000Z', '2026-12-23T08:30:00.000Z']]))
   it('counts what is left of something that began the day before', () => {
     const night = { ...cls, id: 'n', start_at: '2026-12-22T15:00:00Z', end_at: '2026-12-22T18:00:00Z' } // 23:00 to 02:00
     expect(busySlots(itemsInRange([night], [], d0, d0, tz), d0, { start: 0, end: 1440 })).toEqual([{ start: 0, end: 120 }])
+  })
+  it('ends the day at midnight, and the planning hours where they are asked for', () => {
+    expect(windowFor('2026-12-22', now, tz)).toEqual({ start: 1440, end: 1440 })
+    expect(windowFor('2026-12-24', now, tz)).toEqual({ start: 0, end: 1440 })
+    expect(windowFor(d0, new Date('2026-12-23T15:58:00Z'), tz)).toEqual({ start: 1440, end: 1440 }) // 23:58
+    expect(windowFor(d0, new Date('2026-12-22T16:00:00Z'), tz)).toEqual({ start: 0, end: 1440 }) // 00:00
   })
   it('has no window left for a past day or after planning hours', () => {
     expect(windowFor('2026-12-22', now, tz, settings)).toEqual({ start: 1320, end: 1320 })
@@ -104,7 +110,7 @@ describe('measurements', () => {
   it('withholds accuracy below five samples', () => expect(estimateAccuracy([T('q', { status: 'completed', estimate_min: 30 })], [{ id: 'f', task_id: 'q', subject_id: null, started_at: '2026-12-22T01:00:00Z', ended_at: '2026-12-22T01:45:00Z', created_at: '', updated_at: '' }])).toMatchObject({ n: 1, ratio: null, rows: [{ actual: 45, ratio: 1.5 }] }))
   it('counts what is left of today, backlog included', () => {
     const load = workload([T('late', { due_date: '2026-12-01', estimate_min: 90 }), T('new', { due_date: d0, estimate_min: 30 })], [], d0, 2, tz, settings, now)
-    expect(load.map(d => [d.demand, d.free, d.tasks])).toEqual([[120, 720, 2], [0, 840, 0]]) // 10:00 to 22:00 are left
+    expect(load.map(d => [d.demand, d.free, d.tasks])).toEqual([[120, 840, 2], [0, 1440, 0]]) // 10:00 to midnight are left
   })
   it('does not let a log on another day make up for a planned one', () => {
     const h = { ...DEFAULTS.habits, id: 'h', name: 'Run', start_date: '2026-12-01', weekdays: [1, 3, 5] } as Habit, log = (d: string) => ({ id: d, habit_id: 'h', log_date: d, amount: null, created_at: '', updated_at: '' })
@@ -211,16 +217,16 @@ describe('Claude actions', () => {
     const data = { tasks: c.tasks, events: [], projects: [], subjects: [], milestones: [], goals: [], study_topics: [], academic_requirements: [] }
     const facts = { data, settings: { ...DEFAULTS.user_settings, ...settings, timezone: tz } as UserSettings, now, external, externalTo: '2026-12-25' }
     const day = (date: string, f = facts) => String(tools(f, c, () => {}).find(t => t.name === 'day_schedule')!.execute({ date }))
-    expect(day('2026-12-24')).toBe('- 08:00-16:00 event: "Site work"\nFree: 360 min') // 14 planning hours less 8
-    expect(day('2026-12-26')).toMatch(/Free: 840 min\nGoogle Calendar was not read for 2026-12-26/)
+    expect(day('2026-12-24')).toBe('- 08:00-16:00 event: "Site work"\nFree: 960 min') // 24 hours less 8
+    expect(day('2026-12-26')).toMatch(/Free: 1440 min\nGoogle Calendar was not read for 2026-12-26/)
     expect(day('2026-12-24', { ...facts, external: [], externalTo: '' })).toMatch(/was not read/) // connected, but it did not answer
-    expect(day('2026-12-24', { ...facts, external: [], externalTo: null as never })).toBe('- nothing scheduled\nFree: 840 min') // none connected
+    expect(day('2026-12-24', { ...facts, external: [], externalTo: null as never })).toBe('- nothing scheduled\nFree: 1440 min') // none connected
     expect(brief(facts)).toMatch(/Tomorrow:\n- 08:00-16:00 event: "Site work"/)
     const held = { ...facts, data: { ...facts.data, tasks: [T('mid', { title: 'Midterm', due_at: '2026-12-24T14:00:00+08:00' })], academic_requirements: [{ id: 'r', task_id: 'mid', requirement_type: 'exam' } as never] } }
     expect(brief(held)).toMatch(/Tomorrow:\n(?:.*\n)*- 14:00-end not known exam: "Midterm"/)
     expect(brief(held)).toMatch(/"Midterm", exam on 2026-12-24 14:00/)
     expect(brief(held)).toContain('own next action: none')
-    expect(String(tools(facts, c, () => {}).find(t => t.name === 'workload')!.execute({ days: 2 }))).toContain('2026-12-24: 0 min due (0 tasks, 0 assumed), 360 min free')
+    expect(String(tools(facts, c, () => {}).find(t => t.name === 'workload')!.execute({ days: 2 }))).toContain('2026-12-24: 0 min due (0 tasks, 0 assumed), 960 min free')
   })
   it('knows the way back, with the version it left behind', () => {
     const x = checkActions([{ type: 'update_task', task_id: 't1', priority: 4, due_date: '2026-12-26' }], c).ok[0], w = writeFor(x, c)

@@ -203,7 +203,7 @@ test('Google Calendar: off by default, read-only, shown as text, counted as busy
   await f.getByLabel('Personal (test)').click()
   await expect(f.getByLabel('Personal (test)')).toBeChecked()
   await f.evaluate(() => { location.hash = '#/today' })
-  const day = isMobile ? f.locator('#main') : f.getByRole('region', { name: 'Today from 8 AM to 10 PM' })
+  const day = isMobile ? f.locator('#main') : f.getByRole('region', { name: 'Today from 12 AM to 12 AM' })
   await expect(day).toContainText('<img src=x onerror=alert(1)> Dentist') // literal text, not markup
   await expect(f.getByText('Cancelled thing')).toHaveCount(0)
   await expect(f.locator('#main h1')).toContainText('Dentist') // counted as busy time

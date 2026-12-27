@@ -71,7 +71,7 @@ function Planning() {
     <section id="planning">
       <h2>A full day is <b>{long(S.daily_limit)}</b> of work, between {glue(clock(S.plan_start))} and {glue(clock(S.plan_end))}.</h2>
       <div className="form-grid">
-        <Field label="The day starts" error={err} hint="Free time and suggested times stay within these hours."><TimeField className="input" value={hours.from} onChange={from => setHours(h => ({ ...h, from }))} onLeave={leave} /></Field>
+        <Field label="The day starts" error={err} hint="Times that LifeOS suggests stay within these hours. The calendar and free time cover the whole day."><TimeField className="input" value={hours.from} onChange={from => setHours(h => ({ ...h, from }))} onLeave={leave} /></Field>
         <Field label="The day ends"><TimeField className="input" value={hours.to} onChange={to => setHours(h => ({ ...h, to }))} onLeave={leave} /></Field>
         <Value label="A full day of work, in hours" hint="A day counts as too full beyond this, or beyond the time that classes leave." type="number" inputMode="decimal" min={0.5} max={16} step={0.5} value={String(S.daily_limit / 60)} save={save}
           read={t => { const n = Math.round(Number(t) * 60); return n >= 30 && n <= 960 ? { daily_limit: n } : 'Write 0.5 to 16 hours.' }} />
