@@ -26,12 +26,12 @@ for (const t of Object.values(files)) for (const m of t.matchAll(/(?:\.\/|\/life
 let fontOk = 0, chunkOk = 0
 for (const u of more) { if (files[u.split('/').pop()]) continue; const r = await get(u); files[u.split('/').pop()] = r.text; if (r.status === 200) u.endsWith('.woff2') ? fontOk++ : chunkOk++; else check(`asset 200: ${u}`, false) }
 check('lazy chunks served', chunkOk >= 5, `${chunkOk}`)
-check('Geist font files served', fontOk >= 1, `${fontOk}`)
+check('font files served', fontOk >= 1, `${fontOk}`)
 const sw = await get(new URL('sw.js', BASE).href); files['sw.js'] = sw.text
-check('service worker 200 and stamped', sw.status === 200 && !sw.text.includes('__BUILD_ID__'), sw.text.match(/0\.1\.0-[a-z0-9]+/)?.[0] ?? '')
+check('service worker 200 and stamped', sw.status === 200 && !sw.text.includes('__BUILD_ID__'), sw.text.match(/\d+\.\d+\.\d+-[a-z0-9]+/)?.[0] ?? '')
 const man = await get(new URL('manifest.webmanifest', BASE).href)
 const mj = JSON.parse(man.text)
-check('manifest 200, Aurora colours', man.status === 200 && mj.theme_color === '#05070d' && mj.background_color === '#05070d')
+check('manifest 200, colours of Molten Copper', man.status === 200 && mj.theme_color === '#150b07' && mj.background_color === '#150b07')
 for (const i of mj.icons) check(`icon 200: ${i.src}`, (await fetch(new URL(i.src, BASE))).status === 200)
 check('404.html served (SPA fallback)', (await fetch(new URL('404.html', BASE))).status === 200)
 const all = Object.entries(files)
@@ -44,7 +44,7 @@ const url = `https://${PROD_REF}.supabase.co`
 const key = bundle.match(/sb_publishable_[A-Za-z0-9_-]{10,}/)?.[0]
 check('publishable key present in bundle (expected, public)', !!key)
 const H = { apikey: key, Authorization: `Bearer ${key}` }
-for (const t of ['tasks', 'events', 'subjects', 'user_settings', 'inbox_items']) {
+for (const t of ['tasks', 'events', 'subjects', 'user_settings', 'inbox_items', 'notes', 'money_entries', 'money_budgets', 'syllabi', 'source_items', 'source_state', 'briefings']) {
   const r = await get(`${url}/rest/v1/${t}?select=user_id&limit=1`, { headers: H }) // user_id exists on every table
   check(`anon read refused: ${t}`, r.status === 401 || r.status === 403 || (r.status === 200 && r.text === '[]') ? r.status !== 200 : false, `${r.status}`)
 }
@@ -58,8 +58,7 @@ const su = await get(`${url}/auth/v1/signup`, { method: 'POST', headers: { apike
 check('public registration disabled', su.status === 422 && /signup_disabled|Signups not allowed/i.test(su.text), `${su.status}`)
 
 // ---------------------------------------------------------------- browsers
-const THEMES = ['aurora', 'glacier', 'nebula', 'emerald', 'eclipse', 'ember', 'obsidian']
-const PRIMARY = { dark: { aurora: '#5085ff', glacier: '#38bdf8', nebula: '#8b5cf6', emerald: '#10b981', eclipse: '#d946ef', ember: '#f59e0b', obsidian: '#d4d4d8' } }
+const THEMES = { copper: 'dark', sapphire: 'dark', obsidian: 'dark', violet: 'dark', emerald: 'dark', titanium: 'light', champagne: 'light', nacre: 'light' }
 for (const [name, type] of [['chromium', chromium], ['webkit', webkit]]) {
   const b = await type.launch()
   const ctx = await b.newContext({ viewport: { width: 1366, height: 860 }, colorScheme: 'light' })
@@ -71,18 +70,18 @@ for (const [name, type] of [['chromium', chromium], ['webkit', webkit]]) {
   await page.getByLabel('Email').waitFor()
   check(`${name}: sign-in screen renders`, await page.getByRole('button', { name: 'Sign in' }).isVisible())
   const l0 = await page.evaluate(() => ({ ...document.documentElement.dataset }))
-  check(`${name}: default Aurora dark (OS light, nothing stored)`, l0.palette === 'aurora' && l0.scheme === 'dark')
+  check(`${name}: starts in Liquid Titanium on a device in light mode`, l0.look === 'titanium' && l0.scheme === 'light')
   await page.evaluate(() => document.fonts.ready)
-  check(`${name}: Geist font loaded`, await page.evaluate(() => document.fonts.check('16px "Geist Variable"') && [...document.fonts].some(f => f.family.includes('Geist') && f.status === 'loaded')))
+  check(`${name}: LifeOS Sans loaded`, await page.evaluate(() => [...document.fonts].some(f => f.family.includes('LifeOS Sans') && f.status === 'loaded')))
   let themesOk = 0
-  for (const t of THEMES) for (const s of ['dark', 'light']) {
-    await page.evaluate(([a, c]) => { localStorage.setItem('lifeos.theme', a); localStorage.setItem('lifeos.appearance', c) }, [t, s])
+  for (const [t, s] of Object.entries(THEMES)) {
+    await page.evaluate(([a, c]) => { localStorage.setItem(c === 'dark' ? 'lifeos.night' : 'lifeos.day', a); localStorage.setItem('lifeos.appearance', c) }, [t, s])
     await page.reload(); await page.getByLabel('Email').waitFor()
-    const l = await page.evaluate(() => ({ ...document.documentElement.dataset, p: document.documentElement.style.getPropertyValue('--primary'), meta: document.querySelector('meta[name="theme-color"]').content }))
-    if (l.palette === t && l.scheme === s && (s === 'light' || l.p === PRIMARY.dark[t]) && l.meta.startsWith('#')) themesOk++
+    const l = await page.evaluate(() => ({ ...document.documentElement.dataset, ground: document.documentElement.style.getPropertyValue('--ground'), meta: document.querySelector('meta[name="theme-color"]').content }))
+    if (l.look === t && l.scheme === s && l.meta === l.ground) themesOk++
   }
-  check(`${name}: 7 themes x Dark/Light apply and persist across reload`, themesOk === 14, `${themesOk}/14`)
-  await page.evaluate(() => { localStorage.setItem('lifeos.theme', 'ember'); localStorage.setItem('lifeos.appearance', 'system') })
+  check(`${name}: 8 themes apply and persist across reload`, themesOk === 8, `${themesOk}/8`)
+  await page.evaluate(() => localStorage.setItem('lifeos.appearance', 'system'))
   await page.emulateMedia({ colorScheme: 'dark' }); await page.reload(); await page.getByLabel('Email').waitFor()
   const sysDark = await page.evaluate(() => document.documentElement.dataset.scheme)
   await page.emulateMedia({ colorScheme: 'light' })
@@ -93,7 +92,7 @@ for (const [name, type] of [['chromium', chromium], ['webkit', webkit]]) {
   check(`${name}: service worker active, scope /lifeos/`, swState.active && swState.scope.endsWith('/lifeos/'), swState.scope)
   if (name === 'chromium') {
     const keys = await page.evaluate(() => Object.keys(localStorage))
-    check('localStorage holds only look preferences', keys.every(k => /^lifeos\.(appearance|theme|motion|background|density|sidebarCollapsed)$/.test(k)), keys.join(','))
+    check('localStorage holds only look preferences', keys.every(k => /^lifeos\.(appearance|day|night|backdrop|motion|density|keys)$/.test(k)), keys.join(','))
     await page.waitForTimeout(1500)
     await ctx.setOffline(true)
     await page.reload().catch(() => {})
@@ -103,7 +102,7 @@ for (const [name, type] of [['chromium', chromium], ['webkit', webkit]]) {
   }
   check(`${name}: no console errors`, errors.filter(e => !/Failed to load resource|net::ERR_INTERNET_DISCONNECTED|offline/i.test(e)).length === 0, errors.slice(0, 2).join(' | '))
   // after the console check: Playwright's WebKit screenshot injects a style our CSP refuses (tool artifact)
-  await page.screenshot({ path: `test-results/prod-${name}-ember-system.png` })
+  await page.screenshot({ path: `test-results/prod-${name}.png` })
   await b.close()
 }
 

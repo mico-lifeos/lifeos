@@ -1,101 +1,109 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, go, signIn, test, toast } from './fixtures'
+import type { Page } from '@playwright/test'
+import { add, expect, go, line, signIn, test, toast } from './fixtures'
 
-const THEMES = ['Aurora', 'Glacier', 'Nebula', 'Emerald', 'Eclipse', 'Ember', 'Obsidian']
-const look = (page: import('@playwright/test').Page) => page.evaluate(() => ({ ...document.documentElement.dataset, primary: document.documentElement.style.getPropertyValue('--primary') }) as Record<string, string>)
-// Users pick a theme by clicking its card (the radio inside is visually hidden).
-const pickTheme = (page: import('@playwright/test').Page, name: string) => page.locator('label.theme-card').filter({ has: page.getByRole('radio', { name: new RegExp(`^${name}`) }) }).click()
-const contrastIssues = async (page: import('@playwright/test').Page, label: string) =>
-  (await new AxeBuilder({ page }).withTags(['wcag2aa']).analyze()).violations
-    .filter(v => v.id === 'color-contrast').flatMap(v => v.nodes.map(n => `${label} ${n.target.join(' ')}`))
+const THEMES: [id: string, name: string, scheme: 'dark' | 'light'][] = [
+  ['copper', 'Molten Copper', 'dark'], ['sapphire', 'Deep Sapphire', 'dark'], ['obsidian', 'Obsidian', 'dark'], ['violet', 'Cosmic Violet', 'dark'], ['emerald', 'Malachite', 'dark'],
+  ['titanium', 'Liquid Titanium', 'light'], ['champagne', 'Champagne', 'light'], ['nacre', 'Mother of Pearl', 'light'],
+]
+const look = (page: Page) => page.evaluate(() => ({ ...document.documentElement.dataset, ground: document.documentElement.style.getPropertyValue('--ground'), hot: document.documentElement.style.getPropertyValue('--hot') }) as Record<string, string>)
+// People pick a theme by pressing its picture (the radio button inside is visually hidden).
+const pick = (page: Page, name: string) => page.getByRole('group', { name: 'Theme', exact: true }).locator('label', { hasText: name }).first().click()
+const choose = (page: Page, group: string, name: string) => page.getByRole('group', { name: group }).getByRole('button', { name, exact: true }).click()
 
 test.describe('themes and appearance', () => {
-  test('defaults to Aurora dark; every theme applies without reload and persists', async ({ app: page }) => {
+  test('starts with Copper at night and Titanium by day; every theme applies without reload and persists', async ({ app: page }) => {
+    await page.emulateMedia({ colorScheme: 'dark' })
     await signIn(page, '#/settings')
-    expect(await look(page)).toMatchObject({ palette: 'aurora', scheme: 'dark', theme: 'dark', primary: '#5085ff' })
+    expect(await look(page)).toMatchObject({ look: 'copper', scheme: 'dark', appearance: 'system' })
+    await page.emulateMedia({ colorScheme: 'light' })
+    await expect.poll(async () => (await look(page)).look).toBe('titanium')
     const seen = new Set<string>()
-    for (const name of THEMES) {
-      await pickTheme(page, name)
+    for (const [id, name, scheme] of THEMES) {
+      await pick(page, name)
       const l = await look(page)
-      expect(l.palette).toBe(name.toLowerCase())
-      seen.add(l.primary)
+      expect(l).toMatchObject({ look: id, scheme })
+      seen.add(l.ground + l.hot)
     }
-    expect(seen.size, 'each theme sets its own primary colour').toBe(THEMES.length)
-    await pickTheme(page, 'Ember')
+    expect(seen.size, 'each theme sets its own colours').toBe(THEMES.length)
     await page.reload()
     await expect(page.locator('#main h1')).toBeVisible()
-    expect(await look(page)).toMatchObject({ palette: 'ember', scheme: 'dark' })
-    await expect(page.getByRole('radio', { name: /^Ember/ })).toBeChecked()
+    expect(await look(page)).toMatchObject({ look: 'nacre' })
+    await expect(page.getByRole('radio', { name: /^Mother of Pearl/ })).toBeChecked()
   })
 
-  test('Dark, Light and System follow the setting and the device', async ({ app: page }) => {
+  test('Dark, Light and the device: the page and the browser bar follow', async ({ app: page }) => {
     await page.emulateMedia({ colorScheme: 'light' })
     await signIn(page, '#/settings')
-    const group = page.getByRole('group', { name: 'Appearance' })
-    await group.getByRole('button', { name: 'Light' }).click()
+    await choose(page, 'Day or night', 'Dark')
+    const l = await look(page)
+    expect(l.scheme).toBe('dark')
+    expect(await page.locator('meta[name="theme-color"]').getAttribute('content')).toBe(l.ground)
+    await choose(page, 'Day or night', 'Light')
     expect((await look(page)).scheme).toBe('light')
-    await group.getByRole('button', { name: 'System' }).click()
+    await choose(page, 'Day or night', 'As the device')
     expect((await look(page)).scheme).toBe('light')
     await page.emulateMedia({ colorScheme: 'dark' })
     await expect.poll(async () => (await look(page)).scheme).toBe('dark')
-    await group.getByRole('button', { name: 'Dark' }).click()
-    await page.emulateMedia({ colorScheme: 'light' })
-    expect((await look(page)).scheme).toBe('dark')
-    expect(await page.locator('meta[name="theme-color"]').getAttribute('content')).toBe('#05070d')
   })
 
-  test('invalid or obsolete stored preferences fall back to Aurora dark', async ({ app: page }) => {
+  test('invalid or older stored preferences fall back safely, and older choices are left alone', async ({ app: page }) => {
+    await page.emulateMedia({ colorScheme: 'light' })
     await page.addInitScript(() => {
-      localStorage.setItem('lifeos.theme', 'neon'); localStorage.setItem('lifeos.appearance', 'purple')
-      localStorage.setItem('lifeos.motion', 'wild'); localStorage.setItem('lifeos.density', '1')
+      for (const [k, v] of Object.entries({ look: 'neon', theme: 'ember', day: 'copper', night: 'neon', appearance: 'purple', motion: 'cinematic', density: '1', backdrop: 'loud', keys: '5' })) localStorage.setItem(`lifeos.${k}`, v)
     })
     await signIn(page)
-    expect(await look(page)).toMatchObject({ palette: 'aurora', scheme: 'dark', motion: 'standard', density: 'comfortable', primary: '#5085ff' })
+    expect(await look(page)).toMatchObject({ look: 'titanium', appearance: 'system', backdrop: 'moving', motion: 'standard', density: 'comfortable' })
+    expect(await page.evaluate(() => [localStorage.getItem('lifeos.look'), localStorage.getItem('lifeos.theme')])).toEqual(['neon', 'ember']) // an older version would still find its own settings
   })
 
-  test('reduced motion and static background stop the ambient animation; compact density tightens cards', async ({ app: page }) => {
+  test('reduced movement, chosen here or on the device, stops all of it; compact lists are tighter', async ({ app: page }) => {
     await signIn(page, '#/settings')
-    const drift = () => page.evaluate(() => getComputedStyle(document.body, '::after').animationName)
-    expect(await drift()).toBe('aurora')
-    await page.getByRole('group', { name: 'Background' }).getByRole('button', { name: 'Static' }).click()
-    expect(await drift()).toBe('none')
-    await page.getByRole('group', { name: 'Background' }).getByRole('button', { name: 'Ambient' }).click()
-    await page.getByRole('group', { name: 'Motion' }).getByRole('button', { name: 'Reduced' }).click()
-    expect(await drift()).toBe('none')
-    expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--dur').trim())).toMatch(/^0m?s$/)
-    const pad = () => page.locator('.card').first().evaluate(e => getComputedStyle(e).paddingTop)
-    const before = await pad()
-    await page.getByRole('group', { name: 'Density' }).getByRole('button', { name: 'Compact' }).click()
-    expect(parseFloat(await pad())).toBeLessThan(parseFloat(before))
+    const moving = () => page.evaluate(() => { const e = document.body.appendChild(document.createElement('div')); e.className = 'spinner'; const n = getComputedStyle(e).animationName; e.remove(); return n })
+    expect(await moving()).toBe('turn')
+    await choose(page, 'Movement of the page', 'Reduced')
+    expect(await moving()).toBe('none')
+    await go(page, '#/tasks') // a change of page would slide in
+    expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
+    await go(page, '#/settings')
+    await choose(page, 'Movement of the page', 'Standard')
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    expect(await moving()).toBe('none')
+    const row = () => page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--row'))), before = await row()
+    await choose(page, 'Lists', 'Compact')
+    expect(await row()).toBeLessThan(before)
   })
 
-  test('core workflow still works after switching theme', async ({ app: page }) => {
+  test('the background can rest or be left out, and the choice stays', async ({ app: page }) => {
     await signIn(page, '#/settings')
-    await pickTheme(page, 'Obsidian')
-    await page.getByRole('group', { name: 'Appearance' }).getByRole('button', { name: 'Light' }).click()
+    for (const [name, id] of [['Still', 'still'], ['Plain', 'plain']]) { await choose(page, 'Background', name); expect((await look(page)).backdrop).toBe(id) }
+    await page.reload()
+    await expect(page.locator('#main h1')).toBeVisible()
+    expect((await look(page)).backdrop).toBe('plain')
+  })
+
+  test('work goes on after switching theme', async ({ app: page }) => {
+    await signIn(page, '#/settings')
+    await pick(page, 'Obsidian')
     await go(page, '#/tasks')
-    await page.getByLabel('Add a task').fill('E2E themed task')
-    await page.keyboard.press('Enter')
-    const row = page.locator('li.task', { hasText: 'E2E themed task' })
-    await row.getByRole('checkbox', { name: 'Complete E2E themed task' }).click()
-    await expect(toast(page)).toContainText('Completed')
-    await toast(page).getByRole('button', { name: 'Undo' }).click()
-    await expect(page.locator('li.task', { hasText: 'E2E themed task' })).toBeVisible()
+    await add(page, 'E2E themed task', 'Task')
+    await page.getByRole('checkbox', { name: 'Complete E2E themed task' }).click()
+    await expect(toast(page)).toContainText('Done: “E2E themed task”')
+    await toast(page).getByRole('button', { name: 'Undo' }).last().click() // the newest one
+    await expect(line(page, 'E2E themed task')).toBeVisible()
   })
 
-  test('no contrast violations in any theme x appearance (Today, Tasks, Calendar, Settings)', async ({ app: page }, info) => {
-    test.skip(!!info.project.use.isMobile, 'colour is viewport-independent; mobile layout is covered by the core suite')
-    test.setTimeout(240_000)
+  // One test for each theme, so they run in parallel. Here the ground is one colour; contrast.spec.ts measures the text on the light itself.
+  for (const [id, name, scheme] of THEMES) test(`no contrast violations: ${name}`, async ({ app: page, isMobile }) => {
+    test.skip(isMobile, 'colour does not depend on the screen size; the phone layout is covered by the core suite')
+    test.setTimeout(90_000)
+    await page.addInitScript(([t, s]) => { localStorage.setItem(s === 'dark' ? 'lifeos.night' : 'lifeos.day', t); localStorage.setItem('lifeos.appearance', s); localStorage.setItem('lifeos.backdrop', 'plain') }, [id, scheme])
     await signIn(page)
     const issues: string[] = []
-    for (const theme of THEMES.map(t => t.toLowerCase())) for (const scheme of ['dark', 'light']) {
-      await page.evaluate(([t, s]) => { localStorage.setItem('lifeos.theme', t); localStorage.setItem('lifeos.appearance', s) }, [theme, scheme])
-      await page.reload()
-      for (const r of ['#/today', '#/tasks', '#/calendar', '#/settings']) {
-        await go(page, r)
-        await page.waitForTimeout(100)
-        issues.push(...await contrastIssues(page, `${theme}/${scheme} ${r}`))
-      }
+    for (const r of ['#/today', '#/tasks', '#/calendar', '#/calendar?view=month', '#/study/00000000-0000-4000-9000-000000000101', '#/review', '#/money', '#/notes', '#/settings']) {
+      await go(page, r)
+      await page.waitForTimeout(600) // pages slide in
+      for (const v of (await new AxeBuilder({ page }).withTags(['wcag2aa']).analyze()).violations) if (v.id === 'color-contrast') issues.push(...v.nodes.map(n => `${r} ${n.target.join(' ')} ${n.any[0]?.message ?? ''}`))
     }
     expect(issues).toEqual([])
   })

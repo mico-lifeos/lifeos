@@ -1,0 +1,3 @@
+/* Inter 4.1 (SIL Open Font License 1.1, see src/assets/fonts/Inter-LICENSE.txt), cut to the characters the app uses by scripts/subset-font.py.
+   Two axes stay: weight, and optical size, so large words get the tight display forms and small text the open ones. */
+@font-face { font-family: 'LifeOS Sans'; src: url('../assets/fonts/inter-lifeos.woff2') format('woff2'); font-weight: 300 700; font-style: normal; font-display: swap; }

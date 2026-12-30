@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { addDays, addMonths, diffDays, isISODate, localDate, localTime, startOfWeek, weekday, zoned } from './dates'
 import { between, describe as describeRule, matches, nextAfter, nextTaskOccurrence, toRRule } from './recurrence'
 import { compareTasks, filterTasks, isOverdue, safeUrl, sortTasks } from './tasks'
-import { computeGrades, weightedAverage } from './grades'
+import { aim, computeGrades, shares, tenths, weightedAverage } from './grades'
 import { review, isDue } from './study'
 import { itemsInRange, layoutDay, markConflicts, type CalItem } from './calendar'
 import type { CalendarEvent, Recurrence, Task } from './types'
@@ -73,30 +73,34 @@ describe('recurrence', () => {
 })
 
 describe('next task occurrence', () => {
-  const id = () => 'new-id'
   const now = at('2026-12-11T02:00:00Z') // 10:00 Manila, Fri 11 Dec
   it('advances a date-only deadline', () => {
-    const n = nextTaskOccurrence({ recurrence: { freq: 'weekly', interval: 1 }, due_date: '2026-12-11', due_at: null, scheduled_start: null, scheduled_end: null }, TZ, now, id)
-    expect(n).toEqual({ id: 'new-id', due_date: '2026-12-18' })
+    const n = nextTaskOccurrence({ recurrence: { freq: 'weekly', interval: 1 }, due_date: '2026-12-11', due_at: null, scheduled_start: null, scheduled_end: null }, TZ, now)
+    expect(n).toMatchObject({ due_date: '2026-12-18' })
   })
   it('keeps the local time of a timed deadline', () => {
-    const n = nextTaskOccurrence({ recurrence: { freq: 'daily', interval: 1 }, due_date: null, due_at: '2026-12-11T15:00:00Z', scheduled_start: null, scheduled_end: null }, TZ, now, id)
+    const n = nextTaskOccurrence({ recurrence: { freq: 'daily', interval: 1 }, due_date: null, due_at: '2026-12-11T15:00:00Z', scheduled_start: null, scheduled_end: null }, TZ, now)
     expect(n?.due_at).toBe('2026-12-12T15:00:00.000Z') // 23:00 Manila next day
   })
   it('moves a scheduled block by whole days and keeps its length', () => {
     const n = nextTaskOccurrence({ recurrence: { freq: 'daily', interval: 1 }, due_date: '2026-12-11', due_at: null,
-      scheduled_start: '2026-12-11T00:00:00Z', scheduled_end: '2026-12-11T01:30:00Z' }, TZ, now, id)
+      scheduled_start: '2026-12-11T00:00:00Z', scheduled_end: '2026-12-11T01:30:00Z' }, TZ, now)
     expect(n).toMatchObject({ due_date: '2026-12-12', scheduled_start: '2026-12-12T00:00:00.000Z', scheduled_end: '2026-12-12T01:30:00.000Z' })
   })
   it('skips missed occurrences when completed late', () => {
-    const n = nextTaskOccurrence({ recurrence: { freq: 'daily', interval: 1 }, due_date: '2026-12-01', due_at: null, scheduled_start: null, scheduled_end: null }, TZ, now, id)
+    const n = nextTaskOccurrence({ recurrence: { freq: 'daily', interval: 1 }, due_date: '2026-12-01', due_at: null, scheduled_start: null, scheduled_end: null }, TZ, now)
     expect(n?.due_date).toBe('2026-12-11')
   })
   it('stops at the end of the series', () => {
-    expect(nextTaskOccurrence({ recurrence: { freq: 'daily', interval: 1, until: '2026-12-11' }, due_date: '2026-12-11', due_at: null, scheduled_start: null, scheduled_end: null }, TZ, now, id)).toBeNull()
+    expect(nextTaskOccurrence({ recurrence: { freq: 'daily', interval: 1, until: '2026-12-11' }, due_date: '2026-12-11', due_at: null, scheduled_start: null, scheduled_end: null }, TZ, now)).toBeNull()
+  })
+  it('gives the same id on every device for the same series and date', () => {
+    const t = { id: 'a', series_id: null, recurrence: { freq: 'weekly' as const, interval: 1 }, due_date: '2026-12-11', due_at: null, scheduled_start: null, scheduled_end: null }
+    expect(nextTaskOccurrence(t, TZ, now)!.id).toBe(nextTaskOccurrence({ ...t, id: 'later-copy', series_id: 'a' }, TZ, now)!.id)
+    expect(nextTaskOccurrence(t, TZ, now)!.id).not.toBe(nextTaskOccurrence({ ...t, id: 'b' }, TZ, now)!.id)
   })
   it('returns null for non-recurring tasks', () => {
-    expect(nextTaskOccurrence({ recurrence: null, due_date: '2026-12-11', due_at: null, scheduled_start: null, scheduled_end: null }, TZ, now, id)).toBeNull()
+    expect(nextTaskOccurrence({ recurrence: null, due_date: '2026-12-11', due_at: null, scheduled_start: null, scheduled_end: null }, TZ, now)).toBeNull()
   })
 })
 
@@ -202,6 +206,30 @@ describe('grades', () => {
   it('handles no categories and uncategorised items', () => {
     const g = computeGrades([], [{ category_id: null, score: 5, max_score: 10 }], 'points', 80)
     expect(g).toMatchObject({ weightsValid: false, current: null, required: null, uncategorised: 1 })
+  })
+  it('splits the hundred points exactly as the estimate does, for any setup', () => {
+    let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+    for (let n = 0; n < 400; n++) {
+      const some = Array.from({ length: 1 + Math.floor(rnd() * 5) }, (_, i) => ({ id: `c${i}`, name: `C${i}`, weight: Math.round(rnd() * 80) / 2 + 1 }))
+      const items = Array.from({ length: Math.floor(rnd() * 12) }, () => { const max_score = 5 + Math.floor(rnd() * 95); return { category_id: some[Math.floor(rnd() * some.length)].id, max_score, score: rnd() < .45 ? null : Math.floor(rnd() * (max_score + 1)) } })
+      const method = rnd() < .5 ? 'points' as const : 'average' as const, target = Math.floor(rnd() * 101)
+      const g = computeGrades(some, items, method, target), s = shares(some, items, method), a = aim(s, target), r = g.required!
+      expect(s.got + s.open + s.lost).toBeCloseTo(100, 6); expect(s.lost).toBeGreaterThanOrEqual(-1e-9)
+      expect(a.need + a.spare).toBeCloseTo(s.open, 6)
+      if (r.kind === 'needed') { expect(a.percent).toBeCloseTo(r.percent, 1); expect(a.beyond).toBeCloseTo(0, 6) }
+      if (r.kind === 'secured') expect(a.need).toBeCloseTo(0, 6)
+      if (r.kind === 'unreachable') { expect(s.got + s.open).toBeCloseTo(r.best, 1); expect(a.beyond).toBeGreaterThan(0) }
+      if (r.kind === 'final') { expect(s.got).toBeCloseTo(r.final, 1); expect(s.open).toBeCloseTo(0, 6) }
+    }
+  })
+  it('rounds the parts to tenths that still add up to the whole', () => {
+    expect(tenths([42.5, 42.5, 2.5, 12.5])).toEqual([42.5, 42.5, 2.5, 12.5])
+    expect(tenths([100 / 3, 100 / 3, 100 / 3])).toEqual([33.4, 33.3, 33.3])
+    for (let n = 1; n < 200; n++) { const parts = [n * 7.77 % 40, n * 3.33 % 30, n * 1.11 % 20], all = [...parts, 100 - parts.reduce((a, b) => a + b, 0)], got = tenths(all); expect(Math.round(got.reduce((a, b) => a + b, 0) * 10)).toBe(1000); got.forEach((v, i) => expect(Math.abs(v - all[i])).toBeLessThan(.1)) }
+  })
+  it('keeps bonus marks and calls nothing lost for them', () => {
+    const s = shares([{ id: 'a', name: 'A', weight: 100 }], [{ category_id: 'a', score: 55, max_score: 50 }, { category_id: 'a', score: null, max_score: 50 }], 'points')
+    expect(s.got).toBeCloseTo(55, 6); expect(s.open).toBeCloseTo(50, 6); expect(s.lost).toBeCloseTo(-5, 6)
   })
   it('computes a units-weighted average and skips non-numeric grades', () => {
     expect(weightedAverage([{ units: 3, grade: '1.25' }, { units: 2, grade: '2.00' }, { units: 3, grade: 'INC' }, { units: 1, grade: null }])).toBe(1.55)

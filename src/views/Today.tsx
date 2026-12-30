@@ -1,266 +1,160 @@
-import { Fragment, useEffect, useId, useMemo, useState, type FormEvent } from 'react'
-import { BookOpen, CalendarPlus, Plus, Star, StarOff } from 'lucide-react'
-import { useSettings, useTables, useWrite } from '../data/store'
-import { addDays, diffDays, formatDate, formatTime, localDate, relativeDay, today, weekday } from '../domain/dates'
-import { itemsInRange, itemsOn } from '../domain/calendar'
-import { compareTasks, dueDay, isOpen, isOverdue } from '../domain/tasks'
-import { isDue, review } from '../domain/study'
-import { href } from '../app/router'
-import { TaskRow } from '../features/TaskRow'
-import { openEvent, openTask } from '../features/editors'
-import { Card, Empty, ErrorState, Loading } from '../ui/ui'
-import { toast } from '../ui/toast'
-import { useNow } from './useNow'
+// The day in one sentence, the one next thing under it, and the day itself as light beside it. What else today holds stands further down.
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { anim } from '../app/motion'
+import { href, setQuery, useRoute, withQuery } from '../app/router'
+import { useWorld } from '../app/world'
+import { useSettings } from '../data/store'
+import { addDays, clock, dayIn, dayLabel, diffDays, glue, long, minutesLabel, weekday } from '../domain/dates'
+import { resolveLayout, type CardId } from '../domain/layout'
+import { nameOf, type CalItem } from '../domain/calendar'
+import { type DayView, type TaskView, type View } from '../domain/view'
+import { because, many, words } from '../domain/words'
+import { useTaskActions } from '../features/actions'
+import { BriefLine, BriefPanel } from '../features/Briefing'
+import { CustomizeToday } from '../features/CustomizeToday'
+import { DayList, Open, Rail, Strip, plain } from '../features/Day'
+import { openItem, openTask } from '../features/editors'
+import { useFocus } from '../features/Focus'
+import { Missing, Trouble } from '../features/Outside'
+import { HabitRow } from '../features/Habits'
+import { Reschedule } from '../features/Reschedule'
+import { Row } from '../features/TaskRow'
+import { Welcome } from '../features/Welcome'
+import { PHONE, useMedia } from '../ui/useMedia'
+import { usePop } from '../ui/usePop'
 
-// The composed entrance plays once per tab session, never on every revisit of Today.
-const SEEN = 'lifeos.seen.today'
-let entered = false
+type Moment = ReturnType<View['moment']>
 
 export default function Today() {
-  const { data, ready, error, refetch } = useTables('tasks', 'events', 'projects', 'subjects', 'academic_requirements', 'study_topics', 'milestones')
-  const { timezone: tz, review_ladder, display_name } = useSettings()
-  const write = useWrite()
-  const now = useNow()
-  const d0 = today(tz, now)
-  const [quick, setQuick] = useState('')
-  const [enter] = useState(() => !entered && !sessionStorage.getItem(SEEN))
-  useEffect(() => { if (ready) { entered = true; sessionStorage.setItem(SEEN, '1') } }, [ready])
+  const { v } = useWorld(), route = useRoute(), phone = useMedia(PHONE), { today_layout } = useSettings()
+  const planning = route.query.has('plan'), plan = useMemo(() => (planning ? v.proposals() : null), [planning, v])
+  const d = useMemo(() => v.day(v.D0, plan?.blocks), [v, plan]), m = useMemo(() => v.moment(), [v]), layout = resolveLayout(today_layout)
+  return <>
+    {phone && <Strip d={d} />}
+    <div className="page">
+      <Sentence m={m} />
+      <Whole d={d} />
+      <BriefLine />
+      <Trouble />
+      {plan ? <Plan plan={plan} loose={d.loose} /> : m.kind === 'empty' ? <Welcome /> : <Next m={m} loose={d.loose} />}
+      {!plan && m.kind !== 'empty' && !layout.hidden.has('work') && <Also list={d.loose.filter(t => t.id !== m.task?.id || m.kind === 'over')} late={v.open().filter(t => t.late && !t.moment)} />}
+      {!plan && m.kind !== 'empty' && !layout.hidden.has('work') && <Missing />}
+      {phone && <DayList d={d} />}
+    </div>
+    {!phone && <Rail d={d} />}
+    {m.kind !== 'empty' && <Below order={layout.order.filter(id => id !== 'work' && !layout.hidden.has(id))} />}
+    {route.query.has('arrange') && <CustomizeToday onClose={() => setQuery({ arrange: null })} />}
+    {route.query.get('brief') && <BriefPanel day={route.query.get('brief')!} />}
+  </>
+}
 
-  const v = useMemo(() => {
-    const top = data.tasks.filter(t => !t.parent_id)
-    const open = top.filter(isOpen)
-    const cmp = compareTasks(now, tz)
-    const focus = open.filter(t => t.focus_date === d0).sort(cmp)
-    const overdue = open.filter(t => isOverdue(t, now, tz) && t.focus_date !== d0).sort(cmp)
-    const dueToday = open.filter(t => !isOverdue(t, now, tz) && dueDay(t, tz) === d0 && t.focus_date !== d0).sort(cmp)
-    const upcoming = open.filter(t => { const d = dueDay(t, tz); return d && d > d0 && diffDays(d0, d) <= 7 }).sort(cmp)
-    const schedule = itemsOn(itemsInRange(data.events, data.tasks, d0, d0, tz), d0)
-      .sort((a, b) => Number(b.allDay) - Number(a.allDay) || (a.startMin ?? 0) - (b.startMin ?? 0))
-    const doneToday = top.filter(t => t.status === 'completed' && t.completed_at && localDate(t.completed_at, tz) === d0)
-    const nextActions = data.projects.filter(p => p.status === 'active').map(p => ({
-      project: p, next: open.filter(t => t.project_id === p.id).sort(cmp)[0],
-    }))
-    const reviews = data.study_topics.filter(t => isDue(t, d0))
-    const exams = data.tasks.filter(t => isOpen(t) && t.kind === 'requirement' && data.academic_requirements.some(r => r.task_id === t.id && r.requirement_type === 'exam'))
-      .filter(t => { const d = dueDay(t, tz); return d && d >= d0 && diffDays(d0, d) <= 21 })
-    const plannedToday = focus.length + overdue.length + dueToday.length
-    const week = Array.from({ length: 7 }, (_, i) => {
-      const day = addDays(d0, i + 1)
-      return { day, count: upcoming.filter(t => dueDay(t, tz) === day).length }
-    })
-    return { focus, overdue, dueToday, upcoming, schedule, doneToday, nextActions, reviews, exams, plannedToday, week }
-  }, [data, now, tz, d0])
+/** What is true this minute. The underlined words can be opened. */
+function Sentence({ m }: { m: Moment }) {
+  const { v } = useWorld(), { open, setOpen, box, close } = usePop<HTMLDivElement>(), h = useRef<HTMLHeadingElement>(null), item = m.current ?? m.next
+  const text = `${m.kind}:${item?.key ?? ''}`, was = useRef(text)
+  useLayoutEffect(() => { if (was.current !== text) anim(h.current, [{ opacity: .4 }, { opacity: 1 }], { ms: 420 }); was.current = text }, [text])
+  const thing = (end = '') => item && <Open i={item} className="live"><span>{item.title}</span>{end}</Open>
+  const time = <button type="button" className="live num" aria-expanded={open} aria-label={`${long(m.minutes)}: what fits?`} onClick={() => setOpen(!open)}><span>{glue(long(m.minutes))}</span></button>
+  const says: ReactNode = m.kind === 'in' ? <>{thing()} {m.current!.openEnd ? 'since' : 'until'} <span className="num">{glue(clock(m.current!.openEnd ? m.current!.start : m.current!.end))}</span>.</> : m.kind === 'gap' ? (m.same ? <>{thing()} in {time}.</> : <>{time} before {thing('.')}</>)
+    : m.kind === 'open' ? <>{time} left today.</> : m.kind === 'over' ? 'Today is done.' : 'Nothing planned yet.'
+  const fits = open ? v.fitting(m.minutes) : []
+  return (
+    <div className="line" ref={box}>
+      <h1 ref={h} tabIndex={-1}>{says}</h1>
+      {open && <div className="pop"><p>What fits in {long(m.minutes)}</p>{fits.length ? <ul>{fits.map(t => <li key={t.id}><button type="button" onClick={() => { close(); openTask(t.id) }}><span>{t.title}</span><i className="num">{t.takes}</i></button></li>)}</ul> : <p>Nothing open is short enough for this gap.</p>}</div>}
+    </div>
+  )
+}
 
-  if (error) return <ErrorState error={error} onRetry={refetch} />
-  if (!ready) return <Loading label="Loading today" />
+/** What stands over the whole day: all-day events, and exams whose time is not known. */
+function Whole({ d }: { d: DayView }) {
+  const all = [...d.exams.map(t => ({ key: t.id, name: t.name, open: () => openTask(t.id) })), ...d.allDay.map(i => ({ key: i.key, name: nameOf(i), open: () => openItem(i) }))]
+  return all.length > 0 && <p className="all-day">All day: {all.slice(0, 4).map((x, n) => <span key={x.key}>{n > 0 && ', '}<button type="button" className="live" onClick={x.open}><span>{x.name}</span></button></span>)}{all.length > 4 && ` and ${all.length - 4} more`}.</p>
+}
 
-  const rowProps = { all: data.tasks, tz, now, subjects: data.subjects, projects: data.projects, reqs: data.academic_requirements }
-  const hour = Number(new Intl.DateTimeFormat('en', { hour: 'numeric', hourCycle: 'h23', timeZone: tz }).format(now))
-  const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
-  const nextItem = v.schedule.find(i => !i.allDay && !i.done && !!i.start && new Date(i.start) >= now)
-
-  async function quickAdd(e: FormEvent) {
-    e.preventDefault()
-    const title = quick.trim()
-    if (!title) return
-    if (await write.insert('tasks', [{ title, due_date: d0, focus_date: d0 }])) { setQuick(''); toast({ message: 'Added to today' }) }
+const later = (d0: string) => { const sat = addDays(d0, ((6 - weekday(d0) + 7) % 7) || 7), mon = addDays(d0, ((8 - weekday(d0)) % 7) || 7), tom = addDays(d0, 1); return ([['Tomorrow', tom], ['Saturday', sat], ['Next Monday', mon]] as const).filter(([, d], i) => !i || d !== tom) }
+const Exam = ({ x }: { x: ReturnType<View['exams']>[number] }) => <button type="button" className="live" onClick={() => (x.task ? openTask(x.task.id) : openItem(x.item!))}><span>{x.title}</span></button>
+function Next({ m, loose }: { m: Moment; loose: TaskView[] }) {
+  const { v, putAside } = useWorld(), actions = useTaskActions(), focus = useFocus(), [swap, setSwap] = useState(false), row = useRef<HTMLDivElement>(null), t = m.task
+  useLayoutEffect(() => setSwap(false), [t?.id])
+  const turn = (on: boolean) => { setSwap(on); requestAnimationFrame(() => row.current?.querySelector<HTMLElement>(on ? 'button' : '[data-later]')?.focus()) }
+  if (m.kind === 'over') {
+    const left = loose.filter(x => !x.moment), tests = v.exams(addDays(v.D0, 1), addDays(v.D0, 1)).filter(x => x.at === null || x.at !== m.tomorrow?.start)
+    return <section className="next" aria-label="Next">{m.tomorrow ? <p className="lead">Tomorrow starts at <span className="num">{glue(clock(m.tomorrow.start))}</span> with <Open i={m.tomorrow} className="live"><span>{m.tomorrow.title}</span>.</Open></p> : <p className="lead">Tomorrow has no fixed times.</p>}
+      {tests.map(x => <p key={x.key} className="lead"><Exam x={x} /> is tomorrow{x.at === null ? '' : <> at <span className="num">{glue(clock(x.at))}</span></>}.</p>)}
+      {left.length > 0 && <div className="do" style={{ marginTop: 22 }}><button type="button" className="slab soft" onClick={() => void actions.moveMany(left.map(x => x.raw), addDays(v.D0, 1))}>Do {left.length === 1 ? 'the last task' : `the other ${left.length} tasks`} tomorrow</button></div>}</section>
   }
-  const unfocus = (id: string) => write.update('tasks', id, { focus_date: null })
-  const focusOn = (id: string) => write.update('tasks', id, { focus_date: d0 })
-  const toOverdue = () => {
-    const h = document.getElementById('overdue')?.querySelector('h2')
-    if (!h) return
-    const calm = document.documentElement.dataset.motion === 'reduced' || matchMedia('(prefers-reduced-motion: reduce)').matches
-    h.setAttribute('tabindex', '-1')
-    h.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' })
-    h.focus({ preventScroll: true })
+  if (!t) {
+    const next = v.open().find(x => !x.moment), test = next ? null : v.exams()[0]
+    return <section className="next" aria-label="Next"><p className="lead">{next ? <>Nothing is due, late or chosen for today. Next is <a className="live" data-row={next.id} href={withQuery({ task: next.id })} onClick={plain(() => openTask(next.id))}><span>{next.title}</span></a>, {next.dueText}.</> : test ? <>Nothing is left to do. <Exam x={test} /> is {dayIn(test.day, v.D0).replace(/^(?=[A-Z])/, 'on ')}{test.at === null ? '' : <> at <span className="num">{glue(clock(test.at))}</span></>}.</> : 'Nothing is open.'}</p>
+      {next && <div className="do" style={{ marginTop: 22 }}><button type="button" className="slab soft" onClick={() => void actions.moveTo(next.raw, v.D0)}>Do it today</button></div>}</section>
   }
-
+  const running = focus.running?.task_id === t.id
   return (
-    <div className={`bento ${enter ? 'enter' : ''}`}>
-      <section className="card hero" aria-labelledby="today-title">
-        <div className="hero-top">
-          <div style={{ minWidth: 0 }}>
-            <h1 id="today-title">{greeting}{display_name ? `, ${display_name}` : ''}</h1>
-            <p className="hero-date">{formatDate(d0, { weekday: 'long', month: 'long', day: 'numeric' })}</p>
-            {nextItem ? (
-              <p className="hero-next"><span className="pulse" aria-hidden="true" />Next at {formatTime(nextItem.start!, tz)}: <strong>{nextItem.title}</strong></p>
-            ) : v.focus[0] ? (
-              <p className="hero-next"><span className="pulse" aria-hidden="true" />Top priority: <strong>{v.focus[0].title}</strong></p>
-            ) : null}
-            <div className="hero-actions">
-              <button className="btn btn-primary" onClick={() => openTask(undefined, { due_date: d0 })}><Plus size={16} aria-hidden="true" />Task</button>
-              <button className="btn" onClick={() => openEvent(undefined, { start_date: null })}><CalendarPlus size={16} aria-hidden="true" />Event</button>
-            </div>
-          </div>
-          <ProgressRing done={v.doneToday.length} total={v.doneToday.length + v.plannedToday} />
-        </div>
-
-        <div className="stats" role="group" aria-label="Today at a glance">
-          {v.overdue.length > 0
-            ? <button type="button" className="stat is-alert" onClick={toOverdue}>
-                <b>{v.overdue.length}</b><span><i style={{ ['--k' as string]: 'var(--red)' }} />Overdue</span></button>
-            : <div className="stat"><b>0</b><span><i style={{ ['--k' as string]: 'var(--green)' }} />Overdue</span></div>}
-          <div className="stat"><b>{v.plannedToday}</b><span><i style={{ ['--k' as string]: 'var(--accent)' }} />For today</span></div>
-          <div className="stat"><b>{v.doneToday.length}</b><span><i style={{ ['--k' as string]: 'var(--green)' }} />Done today</span></div>
-          <a className="stat" href={href('/tasks')}><b>{v.upcoming.length}</b><span><i style={{ ['--k' as string]: 'var(--secondary)' }} />Due this week</span></a>
-        </div>
-      </section>
-
-      <div className="stack main-col">
-        <Card title="Today’s priorities" count={v.focus.length || undefined} className="lit">
-          <form className="quick-add" onSubmit={quickAdd}>
-            <input className="input" value={quick} onChange={e => setQuick(e.target.value)} placeholder="Add a priority for today" aria-label="Add a priority for today" />
-            <button className="btn" disabled={!quick.trim()}>Add</button>
-          </form>
-          {v.focus.length ? (
-            <ul className="list">
-              {v.focus.map(t => <TaskRow key={t.id} task={t} {...rowProps} side={<button className="icon-btn sm" aria-label={`Remove ${t.title} from today’s priorities`} title="Remove from today’s priorities" onClick={() => unfocus(t.id)}><StarOff size={15} /></button>} />)}
-            </ul>
-          ) : <p className="small muted">Pick the few things that matter most today. Star tasks below, or add one above.</p>}
-        </Card>
-
-        {v.overdue.length > 0 && (
-          <Card title="Overdue" count={v.overdue.length} id="overdue">
-            <ul className="list">{v.overdue.map(t => <FocusableRow key={t.id} t={t} on={focusOn} rowProps={rowProps} />)}</ul>
-          </Card>
-        )}
-
-        <Card title="Due today" count={v.dueToday.length || undefined}>
-          {v.dueToday.length ? <ul className="list">{v.dueToday.map(t => <FocusableRow key={t.id} t={t} on={focusOn} rowProps={rowProps} hideDue />)}</ul>
-            : <Empty title="Nothing else due today" />}
-        </Card>
-
-        <Card title="Upcoming deadlines" count="Next 7 days" actions={<a className="btn btn-sm btn-ghost" href={href('/tasks')}>All tasks</a>}>
-          <WeekBars week={v.week} />
-          {v.upcoming.length ? <ul className="list">{v.upcoming.slice(0, 10).map(t => <FocusableRow key={t.id} t={t} on={focusOn} rowProps={rowProps} />)}</ul>
-            : <Empty title="No deadlines this week" />}
-        </Card>
+    <section className="next" aria-label="Next">
+      {!m.same && <h2><a data-main data-row={t.id} data-drag={t.id} draggable={false} href={withQuery({ task: t.id })} onClick={plain(() => openTask(t.id))}>{t.title}</a></h2>}
+      <p title={because(m.why)}>{m.kind === 'in' && !m.same && 'After this. '}<span className="num">{t.takes}</span>, <span className={t.late ? 'late' : undefined}>{t.dueText}</span>.{m.fits && m.next && !m.same && ` It fits before ${m.next.title}.`}</p>
+      <div className="do" ref={row} {...(swap && { 'data-swap': '', role: 'group', 'aria-label': 'Move it to' })} onKeyDown={e => { if (swap && e.key === 'Escape') { e.stopPropagation(); turn(false) } }}>
+        {swap ? <>{later(v.D0).map(([name, day]) => <button key={name} type="button" className="slab soft" onClick={() => void actions.moveTo(t.raw, day)}>{name}</button>)}
+          <label className="date"><span className="vh">Another day</span><input type="date" min={v.D0} onChange={e => { if (e.target.value >= v.D0) void actions.moveTo(t.raw, e.target.value) }} /></label>
+          <button type="button" className="slab soft" onClick={() => putAside(t.id)}>Not now</button><button type="button" className="text" onClick={() => turn(false)}>Back</button></>
+          : <>{running ? <a className="slab" href={href('/focus')}>In focus now</a> : <button type="button" className="slab" onClick={() => void focus.begin(t.raw)}>Start</button>}
+            <button type="button" className="slab soft" onClick={() => void (running ? focus.finish(t.raw) : actions.complete(t.raw))}>Done</button><button type="button" className="slab soft" data-later aria-expanded={false} onClick={() => turn(true)}>Later</button></>}
       </div>
-
-      <div className="stack side-col">
-        <Card title="Schedule" actions={<a className="btn btn-sm btn-ghost" href={href('/calendar')}>Calendar</a>}>
-          {v.schedule.length ? (
-            <ul className="timeline">
-              {v.schedule.map(i => {
-                const past = !i.allDay && !!i.end && new Date(i.end) < now
-                return (
-                  <Fragment key={i.key}>
-                    {i === nextItem && <li className="tl-now" aria-hidden="true"><span>{formatTime(now.toISOString(), tz)}</span><i /></li>}
-                    <li className={`tl-item ${past ? 'is-past' : ''}`}>
-                      <span className="tl-time">{i.allDay ? 'All day' : i.start ? formatTime(i.start, tz) : ''}</span>
-                      <button className={`tl-body k-${i.kind} ${i.done ? 'done' : ''}`}
-                        onClick={() => (i.source === 'task' ? openTask(i.sourceId) : openEvent(i.sourceId, undefined, i.occurrence))}>
-                        <span style={{ display: 'block', fontWeight: 500 }}>{i.title}</span>
-                        <span className="small muted">
-                          {i.kind === 'deadline' ? 'Deadline' : i.kind === 'block' ? 'Planned work' : i.kind === 'class' ? 'Class' : i.kind === 'exam' ? 'Exam' : 'Event'}
-                          {i.end && i.kind !== 'deadline' && ` · until ${formatTime(i.end, tz)}`}{i.conflict && ' · overlaps'}
-                        </span>
-                      </button>
-                    </li>
-                  </Fragment>
-                )
-              })}
-            </ul>
-          ) : <Empty title="Nothing scheduled" />}
-        </Card>
-
-        {v.reviews.length > 0 && (
-          <Card title="Reviews due" count={v.reviews.length}>
-            <ul className="list">
-              {v.reviews.map(t => (
-                <li key={t.id} className="task" style={{ gridTemplateColumns: 'auto 1fr auto' }}>
-                  <BookOpen size={18} className="muted" aria-hidden="true" />
-                  <span><span className="task-title">{t.title}</span><span className="task-meta">{data.subjects.find(s => s.id === t.subject_id)?.code ?? ''}</span></span>
-                  <span className="row">
-                    <button className="btn btn-sm" onClick={() => write.update('study_topics', t.id, review(t, 'again', d0, review_ladder))}>Again</button>
-                    <button className="btn btn-sm btn-primary" onClick={() => write.update('study_topics', t.id, review(t, 'good', d0, review_ladder))}>Reviewed</button>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </Card>
-        )}
-
-        {v.exams.length > 0 && (
-          <Card title="Upcoming exams">
-            <ul className="list">{v.exams.map(t => (
-              <li key={t.id} className="task" style={{ gridTemplateColumns: '1fr auto' }}>
-                <button className="task-main" onClick={() => openTask(t.id)}><span className="task-title">{t.title}</span>
-                  <span className="task-meta">{data.subjects.find(s => s.id === t.subject_id)?.name}</span></button>
-                <span className="badge tone-red">{relativeDay(dueDay(t, tz)!, d0)}</span>
-              </li>))}
-            </ul>
-          </Card>
-        )}
-
-        <Card title="Project next actions" actions={<a className="btn btn-sm btn-ghost" href={href('/projects')}>Projects</a>}>
-          {v.nextActions.length ? (
-            <ul className="list">
-              {v.nextActions.map(({ project, next }) => (
-                <li key={project.id} className="task" style={{ gridTemplateColumns: '1fr' }}>
-                  <a href={href(`/projects/${project.id}`)} className="task-main" style={{ color: 'inherit', textDecoration: 'none' }}>
-                    <span className="task-title">{project.name}</span>
-                    <span className={`task-meta ${next ? '' : 'text-orange'}`}>{next ? `Next: ${next.title}` : 'No next action defined'}</span>
-                  </a>
-                </li>
-              ))}
-            </ul>
-          ) : <Empty title="No active projects" />}
-        </Card>
-
-        <Card title="Done today" count={v.doneToday.length}>
-          {v.doneToday.length ? <ul className="list">{v.doneToday.map(t => <TaskRow key={t.id} task={t} {...rowProps} hideDue />)}</ul>
-            : <p className="small muted">Completed tasks show up here.</p>}
-        </Card>
-      </div>
-    </div>
+    </section>
   )
 }
 
-/** Share of today's tasks (priorities, overdue, due today) already completed today. */
-function ProgressRing({ done, total }: { done: number; total: number }) {
-  const gid = useId()
-  const r = 52, c = 2 * Math.PI * r
-  const pct = total ? done / total : 0
-  const label = total ? `${done} of ${total} tasks for today done` : 'No tasks planned for today'
+function Also({ list, late }: { list: TaskView[]; late: TaskView[] }) {
+  const { v } = useWorld(), actions = useTaskActions(), habits = v.habits().filter(h => h.due || h.today), recall = v.recall(), shown = list.length <= 4 ? list : list.slice(0, 3)
+  if (!list.length && !habits.length && !recall.length) return null
   return (
-    <div className="ring" role="img" aria-label={label}>
-      <svg viewBox="0 0 120 120" aria-hidden="true">
-        <defs><linearGradient id={gid} x1="0" y1="0" x2="1" y2="1"><stop offset="0" style={{ stopColor: 'var(--glint)' }} /><stop offset=".5" style={{ stopColor: 'var(--primary)' }} /><stop offset="1" style={{ stopColor: 'var(--secondary)' }} /></linearGradient></defs>
-        <circle className="track" cx="60" cy="60" r={r} fill="none" strokeWidth="9" />
-        {pct > 0 && <circle className="value" cx="60" cy="60" r={r} fill="none" stroke={`url(#${gid})`} strokeWidth="9" strokeLinecap="round"
-          strokeDasharray={c} strokeDashoffset={c * (1 - pct)} />}
-      </svg>
-      <div className="ring-label" aria-hidden="true">
-        {total ? <><b>{Math.round(pct * 100)}<small>%</small></b><span>{done} of {total} done</span></> : <><b>–</b><span>Nothing planned</span></>}
-      </div>
-    </div>
+    <section className="also" aria-label="Also today">
+      <div className="also-top"><h2>Also today</h2>{late.length > 1 && <Reschedule tasks={late.map(t => t.raw)} label={`Move ${late.length} late tasks`} />}{list.length > 0 && <button type="button" className="slab soft" onClick={() => setQuery({ plan: '1' })}>Plan my day</button>}</div>
+      {shown.length > 0 && <ul className="tlist">{shown.map(t => <Row key={t.id} t={t} />)}</ul>}
+      {list.length > shown.length && <a className="text" href={href('/tasks?view=today')}>{list.length - shown.length} more for today</a>}
+      {(habits.length > 0 || recall.length > 0) && <p className="small-things">{habits.map(h => <button key={h.id} type="button" className="tick" aria-pressed={h.today} onClick={() => void actions.habit(h.raw, v.db.habit_logs)}>{h.name}</button>)}
+        {recall.length > 0 && <button type="button" className="pill" onClick={() => document.getElementById('recall')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>{recall.length === 1 ? `Recall ${recall[0].title}` : `${recall.length} topics to recall`}</button>}</p>}
+    </section>
   )
 }
 
-/** Deadlines per day for the next seven days; the busiest day is lit. */
-function WeekBars({ week }: { week: { day: string; count: number }[] }) {
-  const max = Math.max(...week.map(w => w.count))
-  const peak = max > 0 ? week.findIndex(w => w.count === max) : -1
-  const name = (d: string) => formatDate(d, { weekday: 'short' })
-  const summary = week.map(w => `${name(w.day)} ${w.count}`).join(', ')
+/** Work laid into the free time. Nothing is saved until it is kept, and each line can also be taken alone. */
+function Plan({ plan, loose }: { plan: ReturnType<View['proposals']>; loose: TaskView[] }) {
+  const { v, factor, ownPace, setOwnPace } = useWorld(), actions = useTaskActions(), n = plan.blocks.length, { n: tracked, ratio } = v.accuracy(), off = Math.round(((ratio ?? 1) - 1) * 100), leave = () => setQuery({ plan: null }), h = useRef<HTMLHeadingElement>(null)
+  useLayoutEffect(() => { if (!document.activeElement?.closest('#q')) h.current?.focus({ preventScroll: true }) }, [])
+  const left = plan.unplaced.filter(u => u.why)
   return (
-    <div className="weekbars" role="img" aria-label={`Deadlines over the next 7 days: ${summary}`}>
-      {week.map((w, i) => (
-        <span key={w.day} className={`col ${weekday(w.day) % 6 === 0 ? 'is-weekend' : ''}`} aria-hidden="true">
-          <span className={`bar ${w.count ? '' : 'empty'} ${i === peak ? 'peak' : ''}`}
-            style={{ height: `${w.count ? 18 + (w.count / max) * 82 : 6}%`, animationDelay: `${i * 30}ms` }}>
-            {w.count > 0 && <b>{w.count}</b>}
-          </span>
-          <small>{name(w.day)}</small>
-        </span>
-      ))}
-    </div>
+    <section className="plan" aria-label="Suggested plan">
+      <h2 ref={h} tabIndex={-1}>{n ? `${words(n)} task${n === 1 ? ' fits' : 's fit'} into your free time.` : left.length ? 'No free time left today for what is open.' : loose.length ? 'Everything for today already has a time.' : 'Nothing is left for today.'}</h2>
+      {n > 0 && <ol>{plan.blocks.map(b => <li key={b.task.id}><b className="num">{clock(v.day(v.D0, [b]).items.find(i => i.idea)!.start)}</b><span>{b.task.title}<i className="num">{b.partial ? `${minutesLabel(b.minutes)} of ${v.taskView(b.task).takes.replace('about ', '')}` : minutesLabel(b.minutes)}{b.why && `, ${because([b.why], false)}`}</i></span>
+        {n > 1 && <button type="button" className="text" onClick={() => void actions.keepPlan([b])}>Only this<span className="vh">: {b.task.title}</span></button>}</li>)}</ol>}
+      {left.length > 0 && <p className="left-out">{left.slice(0, 3).map(u => <span key={u.task.id}>{u.task.title}: {u.why}. </span>)}</p>}
+      <div className="do">{n > 0 && <button type="button" className="slab" onClick={async () => { if (await actions.keepPlan(plan.blocks)) leave() }}>Keep this plan</button>}<button type="button" className={`slab${n ? ' soft' : ''}`} onClick={leave}>{n ? 'Not now' : 'Back'}</button></div>
+      {factor !== 1 ? <label className="check small" style={{ marginTop: 14 }}><input type="checkbox" checked={ownPace} onChange={e => setOwnPace(e.target.checked)} />Use my usual pace: work takes me about {Math.abs(off)}% {off > 0 ? 'longer' : 'less time'} than I plan</label>
+        : tracked > 0 && tracked < 5 && <p className="hint small" style={{ marginTop: 14 }}>Track {many(5 - tracked, 'more finished task')} and suggested times will use your real pace.</p>}
+    </section>
   )
 }
 
-function FocusableRow({ t, on, rowProps, hideDue }: { t: Parameters<typeof TaskRow>[0]['task']; on: (id: string) => unknown; rowProps: Omit<Parameters<typeof TaskRow>[0], 'task'>; hideDue?: boolean }) {
-  return <TaskRow task={t} {...rowProps} hideDue={hideDue}
-    side={<button className="icon-btn sm" aria-label={`Add ${t.title} to today’s priorities`} title="Add to today’s priorities" onClick={() => on(t.id)}><Star size={15} /></button>} />
+/** The rest of today, in the order the owner chose. What has nothing to say stays away. */
+function Below({ order }: { order: CardId[] }) {
+  const { v } = useWorld(), actions = useTaskActions(), { db, D0 } = v
+  type Due = { key: string; id: string | null; item: CalItem | null; day: string; title: string; from: (string | false | null | undefined)[] }
+  // Exams first get their own places, so that a full week of deadlines cannot push the one in two weeks off the list.
+  const tests = v.exams(D0, addDays(D0, 21)).slice(0, 4).map((x): Due => ({ key: x.key, id: x.task?.id ?? null, item: x.item, day: x.day, title: x.title, from: [db.subjects.find(s => s.id === x.subject)?.name, x.at !== null && clock(x.at)] }))
+  const dues = [...tests, ...[...v.open().filter(t => t.due && !t.moment && t.due >= D0 && diffDays(D0, t.due) <= 7).map((t): Due => ({ key: t.id, id: t.id, item: null, day: t.due!, title: t.title, from: [t.area.name] })),
+    ...v.items(D0, addDays(D0, 7)).filter(i => i.source === 'external' && i.kind === 'deadline' && !i.done).map((i): Due => ({ key: i.key, id: null, item: i, day: i.date, title: i.title, from: [i.from] }))].sort((a, b) => a.day.localeCompare(b.day)).slice(0, 8 - tests.length)].sort((a, b) => a.day.localeCompare(b.day))
+  const recall = v.recall(), done = v.doneToday(), habits = v.habits().filter(h => h.due || h.today), inbox = v.inbox(), stuck = v.projects.filter(p => p.status === 'active' && !v.project(p.id)!.next)
+  const parts: Partial<Record<CardId, ReactNode>> = {
+    upcoming: dues.length > 0 && <section><h2>Coming due</h2><ul className="lines">{dues.map(({ key, id, item, day, title, from }) => { const n = diffDays(D0, day); return <li key={key}>{id ? <a data-main data-row={id} href={withQuery({ task: id })} onClick={plain(() => openTask(id))}><b>{title}</b></a> : <button type="button" className="line-main" onClick={() => openItem(item!)}><b>{title}</b></button>}<span className="num">{dayLabel(day)}</span><p>{[...from, n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`].filter(Boolean).join(', ')}</p></li> })}</ul></section>,
+    reviews: recall.length > 0 && <section id="recall"><h2>To recall</h2><ul className="lines">{recall.map(t => <li key={t.id}><a href={href(`/study/${t.subject_id}`)}><b>{t.title}</b></a><span>{db.subjects.find(s => s.id === t.subject_id)?.name}</span><div className="pills"><button type="button" className="pill" title="Recalled it: wait longer next time" onClick={() => void actions.recall(t, 'good')}>Recalled<span className="vh"> {t.title}</span></button><button type="button" className="pill" title="Could not recall it: start the intervals over" onClick={() => void actions.recall(t, 'again')}>Again<span className="vh">: {t.title}</span></button></div></li>)}</ul></section>,
+    habits: habits.length > 0 && <section><h2>Habits</h2><ul className="habits">{habits.map(h => <HabitRow key={h.id} habit={h.raw} logs={db.habit_logs} today={D0} />)}</ul></section>,
+    inbox: inbox.length > 0 && <section><h2>{many(inbox.length, 'thought')} to sort</h2><ul className="lines">{inbox.slice(0, 4).map(i => <li key={i.id}><a href={href('/tasks?view=inbox')}><b>{i.content.split('\n')[0].slice(0, 90)}</b></a></li>)}</ul>{inbox.length > 4 && <a className="text" href={href('/tasks?view=inbox')}>All in Inbox</a>}</section>,
+    projects: stuck.length > 0 && <section><h2>Projects without a next step</h2><ul className="lines">{stuck.map(p => <li key={p.id}><a href={href(`/tasks?view=project&id=${p.id}`)}><b>{p.name}</b></a><button type="button" className="text" onClick={() => openTask(undefined, { project_id: p.id })}>Add one<span className="vh"> to {p.name}</span></button></li>)}</ul></section>,
+    done: done.length > 0 && <section><h2>{many(done.length, 'task')} done today</h2><ul className="tlist">{done.map(t => <Row key={t.id} t={t} when="" />)}</ul></section>,
+  }
+  const shown = order.filter(id => parts[id])
+  if (!shown.length) return null
+  return <div className="page below"><div className="cols">{shown.map(id => <div key={id}>{parts[id]}</div>)}</div></div>
 }

@@ -1,6 +1,8 @@
+// What LifeOS must always do, on the synthetic demo data and on whatever day the tests run.
 import AxeBuilder from '@axe-core/playwright'
+import type { Page } from '@playwright/test'
 import { readFileSync } from 'node:fs'
-import { expect, go, noHorizontalOverflow, signIn, test, toast } from './fixtures'
+import { add, allFields, breath, elsewhere, expect, fetched, go, line, newTask, noHorizontalOverflow, openAdd, openLine, panel, rows, setRows, signIn, test, toast } from './fixtures'
 
 test.describe('authentication', () => {
   test('rejects a wrong password and signs in with the right one', async ({ app: page }) => {
@@ -14,10 +16,9 @@ test.describe('authentication', () => {
     await expect(page.locator('#main h1')).toBeVisible()
   })
 
-  test('sign-out clears cached records and the capture draft', async ({ app: page }) => {
+  test('sign-out clears cached records and the half-typed line', async ({ app: page }) => {
     await signIn(page)
-    await page.keyboard.press('Control+k')
-    await page.getByLabel('Note, idea or link').fill('draft text that must not survive sign-out')
+    await (await openAdd(page)).fill('draft text that must not survive sign-out')
     await page.keyboard.press('Escape')
     expect(await page.evaluate(() => sessionStorage.getItem('lifeos.draft'))).not.toBeNull()
     await go(page, '#/settings')
@@ -30,243 +31,195 @@ test.describe('authentication', () => {
   })
 })
 
-test.describe('tasks', () => {
-  test('create, edit, complete with undo, delete with undo, persist after reload', async ({ app: page }) => {
-    await signIn(page, '#/tasks')
-    await page.getByLabel('Add a task').fill('E2E write report')
-    await page.keyboard.press('Enter')
-    const row = page.locator('li.task', { hasText: 'E2E write report' })
-    await expect(row).toBeVisible()
+/** The panel of a saved task stands where it was opened; on a phone it covers the list. */
+const closePanel = async (page: Parameters<typeof panel>[0]) => {
+  const close = page.locator('.sheet').getByRole('button', { name: 'Close' })
+  if (await close.count()) await close.click()
+  await expect(page.locator('.sheet')).toHaveCount(0)
+}
+const series = async (page: Parameters<typeof rows>[0], title: string) => (await rows(page, 'tasks')).filter(t => t.title === title).map(t => `${t.status}:${t.due_date}`).sort()
 
-    await row.locator('.task-main').click()
-    const dlg = page.getByRole('dialog', { name: 'Edit task' })
+test.describe('tasks', () => {
+  test('create, edit, complete with undo, delete with undo, persist after reload', async ({ app: page }, info) => {
+    await signIn(page, '#/tasks')
+    await add(page, 'E2E write report', 'Task')
+    await expect(line(page, 'E2E write report')).toBeVisible()
+
+    await openLine(page, 'E2E write report')
+    const dlg = await allFields(page)
     await dlg.getByLabel('Title').fill('E2E write final report')
     await dlg.getByLabel('Priority').selectOption('3')
     await dlg.getByLabel('Due date').fill('2030-01-15')
     await dlg.getByRole('button', { name: 'Save' }).click()
     await expect(dlg).toBeHidden()
-    const row2 = page.locator('li.task', { hasText: 'E2E write final report' })
-    await expect(row2).toContainText('High')
+    await closePanel(page)
+    const row = line(page, 'E2E write final report')
+    await expect(row).toContainText('high priority')
 
-    await row2.getByRole('checkbox', { name: 'Complete E2E write final report' }).click()
-    await expect(toast(page)).toContainText('Completed')
-    await expect(row2).toHaveCount(0) // open view hides completed
-    await toast(page).getByRole('button', { name: 'Undo' }).click()
-    await expect(page.locator('li.task', { hasText: 'E2E write final report' })).toBeVisible()
+    await row.getByRole('checkbox', { name: 'Complete E2E write final report' }).click()
+    await expect(toast(page)).toContainText('Done: “E2E write final report”')
+    await expect(row).toHaveCount(0) // the open list hides what is done
+    await toast(page).getByRole('button', { name: 'Undo' }).last().click() // the newest one
+    await expect(row).toBeVisible()
 
-    await expect(page.locator('.sidebar .sync, .mobile-head .sync').filter({ visible: true })).toHaveText('Synced')
+    if (!info.project.use.isMobile) await expect(page.locator('.sync')).toHaveText('Synced')
     await page.reload()
-    await expect(page.locator('li.task', { hasText: 'E2E write final report' })).toBeVisible()
+    await expect(row).toBeVisible()
 
-    await page.locator('li.task', { hasText: 'E2E write final report' }).locator('.task-main').click()
-    await page.getByRole('dialog').getByRole('button', { name: 'Delete' }).click()
-    await expect(page.locator('li.task', { hasText: 'E2E write final report' })).toHaveCount(0)
-    await toast(page).getByRole('button', { name: 'Undo' }).click()
-    await expect(page.locator('li.task', { hasText: 'E2E write final report' })).toBeVisible()
+    await (await openLine(page, 'E2E write final report')).getByRole('button', { name: 'Delete this task' }).click()
+    await expect(row).toHaveCount(0)
+    await toast(page).getByRole('button', { name: 'Undo' }).last().click()
+    await expect(row).toBeVisible()
   })
 
-  test('recurring task completion creates exactly one next occurrence', async ({ app: page }) => {
+  test('a repeating task makes exactly one next one, from the list and from its form', async ({ app: page }) => {
     await signIn(page, '#/tasks')
-    await page.getByRole('button', { name: 'New task' }).click()
-    const dlg = page.getByRole('dialog', { name: 'New task' })
-    await dlg.getByLabel('Title').fill('E2E weekly reading')
-    await dlg.getByLabel('Due date').fill('2030-03-04')
-    await dlg.getByText('More details').click()
-    await dlg.getByLabel('Repeat').selectOption('weekly')
+    const make = async (title: string, due: string) => {
+      const dlg = await newTask(page)
+      await dlg.getByLabel('Title').fill(title)
+      await dlg.getByLabel('Due date').fill(due)
+      await dlg.getByText('More details').click()
+      await dlg.getByLabel('Repeat').selectOption('weekly')
+      await dlg.getByRole('button', { name: 'Save' }).click()
+      await expect(dlg).toBeHidden()
+      await expect(line(page, title)).toHaveCount(1)
+    }
+    await make('E2E weekly reading', '2030-03-04')
+    await line(page, 'E2E weekly reading').getByRole('checkbox', { name: 'Complete E2E weekly reading' }).click()
+    await expect(toast(page)).toContainText('“E2E weekly reading” comes back')
+    await expect(line(page, 'E2E weekly reading')).toHaveCount(1)
+    expect(await series(page, 'E2E weekly reading')).toEqual(['completed:2030-03-04', 'todo:2030-03-11'])
+
+    await make('E2E editor weekly', '2030-05-06')
+    await openLine(page, 'E2E editor weekly')
+    const dlg = await allFields(page)
+    await dlg.getByLabel('Status').selectOption('completed')
     await dlg.getByRole('button', { name: 'Save' }).click()
     await expect(dlg).toBeHidden()
-    const row = page.locator('li.task', { hasText: 'E2E weekly reading' })
-    await expect(row).toHaveCount(1)
-    await row.getByRole('checkbox', { name: 'Complete E2E weekly reading' }).click()
-    await expect(toast(page)).toContainText('Next: 2030-03-11')
-    await expect(page.locator('li.task', { hasText: 'E2E weekly reading' })).toHaveCount(1)
-    const series = await page.evaluate(() => (window as never as { __lifeosDemo: { rows: (t: string) => { title: string; status: string; due_date: string }[] } })
-      .__lifeosDemo.rows('tasks').filter(t => t.title === 'E2E weekly reading').map(t => `${t.status}:${t.due_date}`).sort())
-    expect(series).toEqual(['completed:2030-03-04', 'todo:2030-03-11'])
+    await expect(toast(page)).toContainText('“E2E editor weekly” comes back')
+    expect(await series(page, 'E2E editor weekly')).toEqual(['completed:2030-05-06', 'todo:2030-05-13'])
   })
 
-  test('subtasks can be added and completed', async ({ app: page }) => {
+  test('steps can be added and ticked off', async ({ app: page }) => {
     await signIn(page, '#/tasks')
-    await page.locator('li.task', { hasText: 'Problem set 4' }).locator('.task-main').click()
-    const dlg = page.getByRole('dialog')
-    await dlg.getByLabel('New subtask').fill('E2E check units')
-    await dlg.getByRole('button', { name: 'Add', exact: true }).click()
-    await dlg.getByRole('checkbox', { name: 'Complete subtask E2E check units' }).click()
-    await expect(dlg.getByRole('checkbox', { name: 'Reopen subtask E2E check units' })).toBeVisible()
+    const p = await openLine(page, 'Problem set 4')
+    await p.getByLabel('New step').fill('E2E check units')
+    await p.getByRole('button', { name: 'Add', exact: true }).click()
+    const step = p.getByRole('checkbox', { name: /E2E check units/ })
+    await step.click()
+    await expect(step).toBeChecked()
+    expect((await rows(page, 'tasks')).find(t => t.title === 'E2E check units')).toMatchObject({ status: 'completed' })
   })
 
   test('failed writes are reported, rolled back and keep the input', async ({ app: page }) => {
     await signIn(page, '#/tasks')
     await page.evaluate(() => sessionStorage.setItem('lifeos-demo-fail', 'write'))
-    await page.getByRole('button', { name: 'New task' }).click()
-    const dlg = page.getByRole('dialog', { name: 'New task' })
+    const dlg = await newTask(page)
     await dlg.getByLabel('Title').fill('E2E must not be saved')
     await dlg.getByRole('button', { name: 'Save' }).click()
     await expect(toast(page)).toContainText('Not saved')
     await expect(dlg.locator('.form-error')).toContainText('Your input is still here')
     await expect(dlg.getByLabel('Title')).toHaveValue('E2E must not be saved')
-    await expect(page.locator('li.task', { hasText: 'E2E must not be saved' })).toHaveCount(0)
+    await expect(line(page, 'E2E must not be saved')).toHaveCount(0)
     await page.evaluate(() => sessionStorage.removeItem('lifeos-demo-fail'))
+    await breath(page)
     await dlg.getByRole('button', { name: 'Save' }).click()
     await expect(dlg).toBeHidden()
-    await expect(page.locator('li.task', { hasText: 'E2E must not be saved' })).toHaveCount(1)
+    await expect(line(page, 'E2E must not be saved')).toHaveCount(1)
   })
 
   test('an edit made on another device is not silently overwritten', async ({ app: page }) => {
     await signIn(page, '#/tasks')
-    await page.locator('li.task', { hasText: 'Cut balsa members' }).locator('.task-main').click()
-    const dlg = page.getByRole('dialog')
+    await openLine(page, 'Cut balsa members')
+    const dlg = await allFields(page)
     await dlg.getByLabel('Title').fill('Cut balsa members (my edit)')
-    await page.evaluate(() => (window as never as { __lifeosDemo: { touch: (t: string, k: string, p: object) => void } })
-      .__lifeosDemo.touch('tasks', '00000000-0000-4000-9000-000000000013', { title: 'Cut balsa members (other device)' }))
+    await elsewhere(page, 'tasks', '00000000-0000-4000-9000-000000000013', { title: 'Cut balsa members (other device)' })
     await dlg.getByRole('button', { name: 'Save' }).click()
     await expect(toast(page)).toContainText('changed on another device')
-    await expect(page.locator('li.task', { hasText: 'Cut balsa members (other device)' })).toBeVisible()
+    await expect(page.getByText('Cut balsa members (other device)').first()).toBeAttached()
     await toast(page).getByRole('button', { name: 'Apply my edit' }).click()
-    await expect(page.locator('li.task', { hasText: 'Cut balsa members (my edit)' })).toBeVisible()
+    await expect.poll(async () => (await rows(page, 'tasks')).find(t => t.id === '00000000-0000-4000-9000-000000000013')?.title).toBe('Cut balsa members (my edit)')
   })
 
-  test('offline: banner shows and writes are refused visibly', async ({ app: page, context }) => {
+  test('offline: the page says so, and a change is refused with its text kept', async ({ app: page, context }) => {
     await signIn(page, '#/tasks')
+    await fetched(page)
     await context.setOffline(true)
-    await expect(page.locator('.offline-banner')).toBeVisible()
-    await page.getByLabel('Add a task').fill('E2E offline task')
-    await page.keyboard.press('Enter')
+    await expect(page.locator('.net')).toBeVisible()
+    await add(page, 'E2E offline task', 'Task')
     await expect(toast(page)).toContainText('offline')
-    await expect(page.locator('li.task', { hasText: 'E2E offline task' })).toHaveCount(0)
+    await expect(page.getByRole('combobox', { name: 'Add or find anything' })).toHaveValue('E2E offline task')
+    await expect(line(page, 'E2E offline task')).toHaveCount(0)
     await context.setOffline(false)
-    await expect(page.locator('.offline-banner')).toBeHidden()
+    await expect(page.locator('.net')).toBeHidden()
   })
-})
 
-test.describe('review fixes', () => {
-  type Demo = { __lifeosDemo: { emitAuth: (e: string) => void; setRows: (t: string, r: unknown[]) => void; rows: (t: string) => Record<string, unknown>[] } }
-  test('returning to the tab does not close an open editor or lose typed text', async ({ app: page }) => {
+  test('returning to the tab does not close an open form or lose typed text', async ({ app: page }) => {
     await signIn(page, '#/tasks')
-    await page.getByRole('button', { name: 'New task' }).click()
-    const dlg = page.getByRole('dialog', { name: 'New task' })
+    const dlg = await newTask(page)
     await dlg.getByLabel('Title').fill('E2E half-typed')
-    await page.evaluate(() => (window as never as Demo).__lifeosDemo.emitAuth('SIGNED_IN'))
+    await page.evaluate(() => (window as never as { __lifeosDemo: { emitAuth: (e: string) => void } }).__lifeosDemo.emitAuth('SIGNED_IN'))
     await page.waitForTimeout(300)
     await expect(dlg.getByLabel('Title')).toHaveValue('E2E half-typed')
   })
-
-  test('a brand-new account can save its first settings', async ({ app: page }) => {
-    await signIn(page, '#/today')
-    await page.evaluate(() => (window as never as Demo).__lifeosDemo.setRows('user_settings', []))
-    await page.reload()
-    await go(page, '#/settings')
-    await page.getByLabel('Time zone').selectOption('Asia/Tokyo')
-    await page.getByRole('button', { name: 'Save preferences' }).click()
-    await expect(toast(page)).toContainText('Settings saved')
-    const tz = await page.evaluate(() => (window as never as Demo).__lifeosDemo.rows('user_settings').map(r => r.timezone))
-    expect(tz).toEqual(['Asia/Tokyo'])
-  })
-
-  test('completing a repeating task from the editor still creates the next occurrence', async ({ app: page }) => {
-    await signIn(page, '#/tasks')
-    await page.getByRole('button', { name: 'New task' }).click()
-    let dlg = page.getByRole('dialog', { name: 'New task' })
-    await dlg.getByLabel('Title').fill('E2E editor weekly')
-    await dlg.getByLabel('Due date').fill('2030-05-06')
-    await dlg.getByText('More details').click()
-    await dlg.getByLabel('Repeat').selectOption('weekly')
-    await dlg.getByRole('button', { name: 'Save' }).click()
-    await expect(dlg).toBeHidden()
-    await page.locator('li.task', { hasText: 'E2E editor weekly' }).locator('.task-main').click()
-    dlg = page.getByRole('dialog', { name: 'Edit task' })
-    await dlg.getByLabel('Status').selectOption('completed')
-    await dlg.getByRole('button', { name: 'Save' }).click()
-    await expect(dlg).toBeHidden()
-    await expect(toast(page)).toContainText('Next: 2030-05-13')
-    const series = await page.evaluate(() => (window as never as Demo).__lifeosDemo.rows('tasks')
-      .filter(t => t.title === 'E2E editor weekly').map(t => `${t.status}:${t.due_date}`).sort())
-    expect(series).toEqual(['completed:2030-05-06', 'todo:2030-05-13'])
-  })
 })
 
-test.describe('today', () => {
-  test('priorities, stars, overdue jump, schedule and reviews all work on the redesigned Today', async ({ app: page }) => {
+test.describe('inbox', () => {
+  test('a loose thought is kept in the inbox, then becomes a task', async ({ app: page }) => {
     await signIn(page)
-    const priorities = page.locator('section', { has: page.getByRole('heading', { name: 'Today’s priorities' }) })
-    await page.getByLabel('Add a priority for today').fill('E2E today priority')
-    await page.keyboard.press('Enter')
-    await expect(priorities.locator('li.task', { hasText: 'E2E today priority' })).toBeVisible()
-    await page.getByRole('button', { name: 'Remove E2E today priority from today’s priorities' }).click()
-    await expect(priorities.locator('li.task', { hasText: 'E2E today priority' })).toHaveCount(0)
-    await page.getByRole('button', { name: 'Add Pay electricity bill to today’s priorities' }).click()
-    await expect(priorities.locator('li.task', { hasText: 'Pay electricity bill' })).toBeVisible()
-    await page.getByRole('button', { name: 'Remove Pay electricity bill from today’s priorities' }).click()
-    await expect(page.getByRole('group', { name: 'Today at a glance' })).toBeVisible()
-    await expect(page.getByRole('img', { name: /tasks for today done|No tasks planned/ })).toBeVisible()
-    await expect(page.getByRole('img', { name: /^Deadlines over the next 7 days/ })).toBeVisible()
-    await page.getByRole('group', { name: 'Today at a glance' }).getByRole('button', { name: /Overdue/ }).click()
-    await expect(page.locator('#overdue')).toBeInViewport()
-    const schedule = page.locator('section', { has: page.getByRole('heading', { name: 'Schedule' }) })
-    await schedule.getByRole('button', { name: /Org meeting/ }).click()
-    await expect(page.getByRole('dialog')).toBeVisible()
-    await page.keyboard.press('Escape')
-    const reviews = page.locator('section', { has: page.getByRole('heading', { name: 'Reviews due' }) })
-    await reviews.getByRole('button', { name: 'Reviewed' }).first().click()
-    await expect(reviews).toHaveCount(0)
-  })
-})
-
-test.describe('inbox and capture', () => {
-  test('quick capture to inbox, then convert to a task', async ({ app: page }) => {
-    await signIn(page)
-    await page.keyboard.press('Control+k')
-    const dlg = page.getByRole('dialog', { name: 'Quick capture' })
-    await dlg.getByLabel('Note, idea or link').fill('E2E idea to process')
-    await page.keyboard.press('Enter')
-    await expect(toast(page)).toContainText('Captured to Inbox')
-    await go(page, '#/inbox')
-    await page.getByRole('button', { name: 'Make a task from E2E idea to process' }).click()
-    await expect(page.getByRole('dialog', { name: 'Edit task' })).toBeVisible()
-    await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
-    await expect(page.locator('li.task', { hasText: 'E2E idea to process' })).toHaveCount(0)
+    await add(page, 'E2E idea to process')
+    await expect(toast(page)).toContainText('Kept in Inbox')
+    await go(page, '#/tasks?view=inbox')
+    const thought = page.getByRole('group', { name: 'What is “E2E idea to process”?' })
+    await thought.getByRole('button', { name: 'Task', exact: true }).click()
+    await expect(panel(page).getByLabel('Title')).toHaveValue('E2E idea to process') // opens at once, to say more about it
+    await expect(thought).toHaveCount(0)
+    await closePanel(page)
     await go(page, '#/tasks')
-    await expect(page.locator('li.task', { hasText: 'E2E idea to process' })).toBeVisible()
+    await expect(line(page, 'E2E idea to process')).toBeVisible()
   })
 })
 
 test.describe('calendar', () => {
-  test('all views render; events can be created, edited and deleted with undo', async ({ app: page }) => {
+  // On a phone the week shows one day at a time, so there is no separate day view.
+  const show = async (page: Parameters<typeof go>[0], view: string, phone = false) => {
+    const b = page.getByRole('group', { name: 'Calendar view' }).getByRole('button', { name: phone && view === 'Day' ? 'Week' : view })
+    await b.click()
+    await expect(b).toHaveAttribute('aria-pressed', 'true')
+  }
+
+  test('all views render; events can be created, edited and deleted with undo', async ({ app: page, isMobile }) => {
     await signIn(page, '#/calendar')
-    for (const v of ['Week', 'Month', 'Agenda', 'Day']) {
-      await page.getByRole('group', { name: 'Calendar view' }).getByRole('button', { name: v }).click()
-      await expect(page.getByRole('group', { name: 'Calendar view' }).getByRole('button', { name: v })).toHaveAttribute('aria-pressed', 'true')
-    }
+    for (const v of ['Week', 'Month', 'Agenda', 'Day']) await show(page, v, isMobile)
     await page.getByRole('button', { name: 'New event', exact: true }).click()
     const dlg = page.getByRole('dialog', { name: 'New event' })
     await dlg.getByLabel('Title').fill('E2E study group')
-    await dlg.getByLabel('Starts').fill('14:00')
-    await dlg.getByLabel('Ends').fill('15:30')
+    await dlg.getByLabel('Starts').fill('2 pm') // written the way people say it
+    await dlg.getByLabel('Ends').fill('3:30 PM')
     await dlg.getByRole('button', { name: 'Save' }).click()
     await expect(dlg).toBeHidden()
-    const ev = page.getByRole('button', { name: /^Event: E2E study group 2:00/ })
+    const ev = page.getByRole('button', { name: /E2E study group 2:00\sPM to 3:30\sPM/ })
     await expect(ev).toBeVisible()
     await ev.press('Enter')
     const edit = page.getByRole('dialog', { name: 'Edit event' })
     await edit.getByLabel('Title').fill('E2E study group (moved)')
     await edit.getByRole('button', { name: 'Save' }).click()
     await expect(edit).toBeHidden()
-    const ev2 = page.getByRole('button', { name: /^Event: E2E study group \(moved\)/ })
-    await expect(ev2).toBeVisible()
-    await ev2.press('Enter')
-    page.once('dialog', d => d.accept())
-    await page.getByRole('dialog', { name: 'Edit event' }).getByRole('button', { name: 'Delete' }).click()
-    await expect(ev2).toHaveCount(0)
-    await toast(page).getByRole('button', { name: 'Undo' }).click()
-    await expect(ev2).toBeVisible()
+    const moved = page.getByRole('button', { name: /E2E study group \(moved\)/ })
+    await expect(moved).toBeVisible()
+    await moved.press('Enter')
+    await edit.getByRole('button', { name: 'Delete' }).click()
+    await expect(moved).toHaveCount(0)
+    await toast(page).getByRole('button', { name: 'Undo' }).last().click()
+    await expect(moved).toBeVisible()
   })
 
   test('a single occurrence of a weekly class can be removed without touching the series', async ({ app: page }) => {
     await signIn(page, '#/calendar')
-    await page.getByRole('group', { name: 'Calendar view' }).getByRole('button', { name: 'Agenda' }).click()
+    await show(page, 'Agenda')
     const classes = page.getByRole('button', { name: /DEMO 102 lecture/ })
+    await expect(classes.nth(1)).toBeVisible()
     const before = await classes.count()
-    expect(before).toBeGreaterThan(1)
     await classes.first().click()
     const dlg = page.getByRole('dialog', { name: 'Edit event' })
     await dlg.getByRole('button', { name: 'This event only' }).click()
@@ -275,49 +228,52 @@ test.describe('calendar', () => {
     await expect(classes).toHaveCount(before - 1)
   })
 
-  test('deadlines, planned blocks and fixed events are labelled distinctly', async ({ app: page }) => {
+  test('deadlines, planned work and fixed events are told apart', async ({ app: page, isMobile }) => {
     await signIn(page, '#/calendar')
-    await page.getByRole('group', { name: 'Calendar view' }).getByRole('button', { name: 'Day' }).click()
-    await expect(page.getByRole('button', { name: /^Planned work: Strength session/ })).toBeVisible()
-    await expect(page.getByRole('button', { name: /^Event: Org meeting/ })).toBeVisible()
-    await expect(page.locator('.chip.k-deadline').first()).toBeVisible()
+    await show(page, 'Day', isMobile)
+    await expect(page.getByRole('link', { name: /Strength session: lower body 5:30\sPM to 6:45\sPM/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: /Org meeting 3:00\sPM to 4:00\sPM/ })).toBeVisible()
+    await expect(page.getByRole('button', { name: /^\d+ due/ })).toBeVisible()
   })
 })
 
-test.describe('academics', () => {
-  test('requirement moves through completed and submitted as separate states', async ({ app: page }) => {
-    await signIn(page, '#/academics')
-    const group = page.getByRole('group', { name: /Stage of Lab report: Reynolds experiment/ })
-    await group.getByRole('button', { name: 'Work completed' }).click()
-    await expect(page.getByRole('group', { name: 'Stage of Lab report: Reynolds experiment: Work completed' })).toBeVisible()
-    await page.getByRole('group', { name: /Stage of Lab report/ }).getByRole('button', { name: 'Submitted' }).click()
-    await expect(page.getByRole('group', { name: /Stage of Lab report/ })).toHaveCount(0) // submitted hidden by default
-    await page.getByLabel('Include submitted').check()
-    await expect(page.getByRole('group', { name: 'Stage of Lab report: Reynolds experiment: Submitted' })).toBeVisible()
+test.describe('study', () => {
+  test('school work moves through completed and submitted as separate steps', async ({ app: page }) => {
+    await signIn(page, '#/tasks')
+    const p = await openLine(page, 'Lab report: Reynolds experiment'), stage = (name: string) => p.getByRole('group', { name: `Stage of Lab report: Reynolds experiment: ${name}` })
+    await stage('In progress').getByRole('button', { name: 'Work completed' }).click()
+    await expect(stage('Work completed')).toBeVisible()
+    await stage('Work completed').getByRole('button', { name: 'Submitted' }).click()
+    await expect(stage('Submitted')).toBeVisible()
+    await closePanel(page)
+    await go(page, '#/study/all')
+    await expect(line(page, 'Lab report: Reynolds experiment')).toHaveCount(0) // handed in: out of the way
+    await page.getByRole('button', { name: /^Show the \d+ already handed in or waiting/ }).click()
+    await expect(line(page, 'Lab report: Reynolds experiment')).toBeVisible()
   })
 
-  test('grade estimate updates when a score is entered', async ({ app: page }) => {
-    await signIn(page, '#/academics/subjects/00000000-0000-4000-9000-000000000101')
-    await page.getByRole('tab', { name: 'Grades' }).click()
-    await expect(page.locator('.big-num').first()).toHaveText('75.63%')
-    await expect(page.getByRole('status').filter({ hasText: 'you need an average of' })).toContainText('94.4%')
-    const score = page.getByLabel('Score for Final exam')
-    await score.fill('95')
-    await score.press('Enter')
-    await expect(page.locator('.big-num').first()).toHaveText('82.81%')
-    await expect(page.getByRole('status').filter({ hasText: 'you need an average of' })).toContainText('93.8%')
+  test('the grade answers at once when a mark is entered', async ({ app: page }) => {
+    await signIn(page, '#/study/00000000-0000-4000-9000-000000000101')
+    const says = page.locator('#main h1')
+    await expect(says).toHaveText('You need 94.4% on what is left to finish with 85%.')
+    await expect(page.locator('#main')).toContainText('Average so far 75.6%')
+    const points = page.getByLabel('Points for Final exam, out of 100')
+    await points.fill('95')
+    await points.press('Enter')
+    await expect(page.locator('#main')).toContainText('Average so far 82.8%')
+    await expect(says).toContainText('93.8%')
   })
 })
 
 test.describe('projects', () => {
   test('create a project, add and complete a milestone', async ({ app: page }) => {
-    await signIn(page, '#/projects')
+    await signIn(page, '#/tasks?view=projects')
     await page.getByRole('button', { name: 'New project' }).click()
     const dlg = page.getByRole('dialog', { name: 'New project' })
     await dlg.getByLabel('Name').fill('E2E thesis proposal')
     await dlg.getByRole('button', { name: 'Save' }).click()
-    await expect(page.locator('#main h1')).toHaveText('E2E thesis proposal')
-    await expect(page.getByText('No next action. Add a task')).toBeVisible()
+    await expect(page.locator('#main h1')).toContainText('E2E thesis proposal')
+    await expect(page.locator('#main')).toContainText('No next step yet')
     await page.getByLabel('New milestone').fill('Outline approved')
     await page.getByRole('button', { name: 'Add', exact: true }).click()
     await page.getByRole('checkbox', { name: 'Complete milestone Outline approved' }).click()
@@ -325,95 +281,165 @@ test.describe('projects', () => {
   })
 })
 
-test.describe('weekly review and settings', () => {
-  test('weekly review lists outcomes', async ({ app: page }) => {
+test.describe('review and settings', () => {
+  test('the weekly review names what is late', async ({ app: page }) => {
     await signIn(page, '#/review')
-    await expect(page.getByRole('heading', { name: '2. Deal with overdue work' })).toBeVisible()
-    await expect(page.getByText('Pay electricity bill')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Deal with late work' })).toBeVisible()
+    await expect(line(page, 'Pay electricity bill')).toBeVisible()
   })
 
-  test('export, re-import (merge skips duplicates) and reject an invalid file', async ({ app: page }) => {
+  test('a brand-new account can save its first setting', async ({ app: page }) => {
+    await signIn(page)
+    await setRows(page, 'user_settings', [])
+    await page.reload()
+    await go(page, '#/settings')
+    await page.getByLabel('Time zone').selectOption('Asia/Tokyo')
+    await expect.poll(async () => (await rows(page, 'user_settings')).map(r => r.timezone)).toEqual(['Asia/Tokyo'])
+  })
+
+  const backup = async (page: Parameters<typeof go>[0]) => {
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save a full backup' }).click()])
+    return readFileSync(await dl.path(), 'utf8')
+  }
+  const choose = (page: Parameters<typeof go>[0], text: string) => page.locator('input[type=file][accept*=json]').setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(text) })
+
+  test('a backup leaves nothing out, adds nothing twice, and another file is refused', async ({ app: page }) => {
     await signIn(page, '#/settings')
-    const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Full backup (JSON)' }).click()])
-    const file = await dl.path()
-    const json = JSON.parse(readFileSync(file, 'utf8'))
+    const text = await backup(page), json = JSON.parse(text)
     expect(json.format).toBe('lifeos-export')
     expect(json.tables.tasks.length).toBeGreaterThan(5)
-    expect(JSON.stringify(json)).not.toContain('user_id')
-
-    await page.locator('input[type=file]').setInputFiles(file)
+    expect(text).not.toContain('user_id')
+    await choose(page, text)
     const dlg = page.getByRole('dialog', { name: 'Review import' })
     await expect(dlg.getByRole('button', { name: 'Import 0 records' })).toBeDisabled()
-
     await dlg.getByRole('button', { name: 'Cancel' }).click()
-    await page.locator('input[type=file]').setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('{"hello":1}') })
-    await expect(page.getByRole('dialog', { name: 'Review import' })).toContainText('not a LifeOS export')
+    await choose(page, '{"hello":1}')
+    await expect(dlg).toContainText('not a LifeOS export')
   })
 
   test('restore into an empty account reproduces the data (replace mode)', async ({ app: page }) => {
     await signIn(page, '#/settings')
-    const [dl] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Full backup (JSON)' }).click()])
-    const original = JSON.parse(readFileSync(await dl.path(), 'utf8'))
+    const text = await backup(page), original = JSON.parse(text)
     // Wipe everything (simulates a new, empty database), then restore.
     await page.evaluate(() => { const raw = JSON.parse(sessionStorage.getItem('lifeos-demo-db')!); for (const k of Object.keys(raw)) raw[k] = []; sessionStorage.setItem('lifeos-demo-db', JSON.stringify(raw)) })
     await page.reload()
     await expect(page.locator('#main h1')).toBeVisible()
-    await page.getByLabel('Import mode').selectOption('replace')
-    await page.locator('input[type=file]').setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(original)) })
-    page.once('dialog', d => d.accept('REPLACE'))
-    const dlg = page.getByRole('dialog', { name: 'Review import' })
-    await Promise.all([page.waitForEvent('download'), dlg.getByRole('button', { name: /Replace with \d+ records/ }).click()])
+    await page.getByRole('group', { name: 'How to bring it back' }).getByRole('button', { name: 'Replace everything' }).click()
+    await choose(page, text)
+    await page.getByRole('dialog', { name: 'Review import' }).getByRole('button', { name: /Replace with \d+ records/ }).click()
+    const sure = page.getByRole('dialog', { name: 'Replace all LifeOS data?' })
+    await expect(sure.getByRole('button', { name: 'Replace everything' })).toBeDisabled() // until the word is typed
+    await sure.getByLabel('Type REPLACE to confirm').fill('replace')
+    await Promise.all([page.waitForEvent('download'), sure.getByRole('button', { name: 'Replace everything' }).click()])
     await expect(toast(page)).toContainText('Imported')
     const counts = await page.evaluate(() => { const raw = JSON.parse(sessionStorage.getItem('lifeos-demo-db')!); return Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, (v as unknown[]).length])) })
-    for (const [t, rows] of Object.entries(original.tables as Record<string, unknown[]>)) expect(counts[t], t).toBe(rows.length)
+    for (const [t, list] of Object.entries(original.tables as Record<string, unknown[]>)) expect(counts[t], t).toBe(list.length)
   })
 })
 
 test.describe('layout and accessibility', () => {
-  const routes = ['#/today', '#/tasks', '#/calendar', '#/inbox', '#/projects', '#/projects/00000000-0000-4000-9000-000000000200', '#/academics',
-    '#/academics/subjects/00000000-0000-4000-9000-000000000101', '#/review', '#/settings']
-  test('every page: no horizontal overflow, no serious axe violations, screenshot', async ({ app: page, browserName }, info) => {
-    test.setTimeout(90_000)
+  const ID = '00000000-0000-4000-9000-000000000'
+  const pages = {
+    'today and tasks': ['#/today', '#/today?plan=1', '#/tasks', '#/tasks?view=today', '#/tasks?view=inbox', '#/tasks?view=done', '#/tasks?view=projects', `#/tasks?view=project&id=${ID}200`],
+    'calendar and focus': ['#/calendar', '#/calendar?view=day', '#/calendar?view=month', '#/calendar?view=agenda', '#/focus', '#/nowhere'],
+    'study and review': [`#/study/${ID}101`, `#/study/${ID}103`, '#/study/all', '#/review', '#/review?part=goals', '#/review?part=areas'],
+    'money, notes and settings': ['#/money', '#/notes', `#/notes/${ID}600`, '#/settings', '#/settings?part=connections'],
+  }
+  for (const look of ['light', 'dark']) for (const [name, routes] of Object.entries(pages))
+    test(`${name}, ${look}: nothing wider than the screen, no serious axe violation`, async ({ app: page, browserName }, info) => {
+      test.setTimeout(120_000)
+      await page.addInitScript(x => { localStorage.setItem('lifeos.appearance', x); localStorage.setItem('lifeos.density', x === 'dark' ? 'compact' : 'comfortable') }, look)
+      await signIn(page)
+      const found: string[] = []
+      for (const r of routes) {
+        await go(page, r)
+        await page.waitForTimeout(700) // the page has arrived: half-faded text has no contrast to judge
+        await page.waitForFunction(() => new Promise(done => { const y = scrollY; setTimeout(() => done(y === scrollY), 200) })) // and rests: a row gliding under the header is half covered
+        await noHorizontalOverflow(page)
+        const seen = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
+        for (const v of seen.violations) if (v.impact === 'serious' || v.impact === 'critical') found.push(`${r} ${v.id}: ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | ')}`)
+        // Playwright's WebKit screenshot injects a style that our CSP (style-src 'self') refuses, logging a console error.
+        if (browserName !== 'webkit') await page.screenshot({ path: info.outputPath(`${info.project.name}-${look}-${r.replace(/[#/?=&]+/g, '_').replace(/^_/, '').replace(ID, '')}.png`), fullPage: true })
+      }
+      expect(found).toEqual([])
+    })
+
+  test('keyboard: Ctrl+K and / open the add line, Escape leaves it', async ({ app: page }) => {
     await signIn(page)
-    for (const r of routes) {
-      await go(page, r)
-      await page.waitForTimeout(150)
-      await noHorizontalOverflow(page)
-      const a11y = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze()
-      const serious = a11y.violations.filter(v => v.impact === 'serious' || v.impact === 'critical')
-      expect(serious.map(v => `${r} ${v.id}: ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | ')}`)).toEqual([])
-      // Playwright's WebKit screenshot injects a style that our CSP (style-src 'self') refuses, logging a console error.
-      if (browserName !== 'webkit') await page.screenshot({ path: info.outputPath(`${info.project.name}-${r.replace(/[#/]+/g, '_').replace(/^_/, '')}.png`), fullPage: true })
+    const dlg = page.getByRole('dialog', { name: 'Add or find' })
+    for (const key of ['Control+k', '/']) {
+      await page.keyboard.press(key)
+      await expect(dlg.getByRole('combobox', { name: 'Add or find anything' })).toBeFocused()
+      await page.keyboard.press('Escape')
+      await expect(dlg).toHaveCount(0)
     }
   })
 
-  // The main a11y test above runs in the default (Aurora dark); this covers the light appearance on every page.
-  test('light appearance renders without contrast violations on every page', async ({ app: page }) => {
-    test.setTimeout(90_000)
-    await page.addInitScript(() => localStorage.setItem('lifeos.appearance', 'light'))
+  test('phone: five places within reach of the thumb and one add button', async ({ app: page }, info) => {
+    test.skip(!info.project.use.isMobile, 'phone layout only')
     await signIn(page)
-    for (const r of routes) {
-      await go(page, r)
-      await page.waitForTimeout(150)
-      const a11y = await new AxeBuilder({ page }).withTags(['wcag2aa']).analyze()
-      expect(a11y.violations.filter(v => v.id === 'color-contrast').flatMap(v => v.nodes.map(n => `${r} ${n.target.join(' ')}`))).toEqual([])
+    const nav = page.getByRole('navigation', { name: 'Pages' }), high = page.viewportSize()!.height
+    for (const place of ['Tasks', 'Calendar', 'Study', 'Review', 'Today']) {
+      const link = nav.getByRole('link', { name: place, exact: true })
+      expect((await link.boundingBox())!.y, place).toBeGreaterThan(high * .8)
+      await link.click()
+      await expect(link).toHaveAttribute('aria-current', 'page')
+      await expect(page.locator('#main h1')).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Add or find' })).toHaveCount(1)
     }
   })
 
-  test('keyboard: capture opens with Ctrl+K and closes with Escape, focus is visible', async ({ app: page }) => {
-    await signIn(page)
-    await page.keyboard.press('Control+k')
-    await expect(page.getByRole('dialog', { name: 'Quick capture' })).toBeVisible()
-    await page.keyboard.press('Escape')
-    await expect(page.getByRole('dialog', { name: 'Quick capture' })).toBeHidden()
+  test('phone: a page without a place at the bottom still shows its name and its menu', async ({ app: page }, info) => {
+    test.skip(!info.project.use.isMobile, 'phone layout only')
+    await signIn(page, '#/money')
+    const menu = page.getByRole('button', { name: 'Money options' })
+    await expect(menu).toBeInViewport()
+    await menu.click()
+    await page.getByRole('banner').getByRole('link', { name: 'Notes' }).click()
+    await expect(page.getByRole('button', { name: 'Notes options' })).toBeInViewport()
   })
 
-  test('mobile navigation through the More sheet', async ({ app: page }, info) => {
-    test.skip(!info.project.use.isMobile, 'mobile layout only')
+  test('touch targets are large enough on a phone', async ({ app: page }, info) => {
+    test.skip(!info.project.use.isMobile, 'phone layout only')
     await signIn(page)
-    await expect(page.getByRole('navigation', { name: 'Main (mobile)' })).toBeVisible()
-    await page.getByRole('button', { name: /^More/ }).click()
-    await page.getByRole('dialog', { name: 'More' }).getByRole('link', { name: 'Academics' }).click()
-    await expect(page.locator('#main h1')).toHaveText('Academics')
+    const found: string[] = []
+    for (const r of ['#/today', '#/tasks', '#/calendar', `#/study/${ID}101`, '#/review', '#/money', '#/notes', '#/settings']) {
+      await go(page, r)
+      // WCAG 2.2 asks for 24 px; anything that is the main way to do something here should pass that with room.
+      found.push(...await page.evaluate(where => [...document.querySelectorAll<HTMLElement>('#main button, #main input, #main select, nav a, nav button, header a, header button')].filter(e => e.offsetParent && !e.closest('.vh')).map(e => ({ e, r: e.getBoundingClientRect() }))
+        .filter(({ e, r }) => (r.height < 34 || r.width < 24) && !e.matches('.linkish, .live, .vh, [type=checkbox], [type=radio], [role=checkbox]')).map(({ e, r }) => `${where} ${e.textContent || e.getAttribute('aria-label')} ${Math.round(r.width)}x${Math.round(r.height)}`), r))
+    }
+    expect(found).toEqual([])
+  })
+})
+
+test.describe('when something breaks', () => {
+  test.use({ allowConsole: /simulated/ })
+  /** Fails like a record no one thought of: whatever reads a date after 2030 stops. */
+  const trap = (page: Page) => page.addInitScript(() => {
+    const real = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, 'format')!.get!
+    Object.defineProperty(Intl.DateTimeFormat.prototype, 'format', { get() { const f = real.call(this); return (d: Date) => { if (Number(d) > Date.UTC(2031, 0)) throw new Error('simulated'); return f(d) } } })
+  })
+
+  test('a record that cannot be read leaves the frame, the settings and the backup', async ({ app: page }) => {
+    await trap(page)
+    await signIn(page, '#/tasks')
+    const [first, ...rest] = await rows(page, 'tasks')
+    await setRows(page, 'tasks', [{ ...first, due_date: null, due_at: '2031-05-05T04:00:00Z' }, ...rest])
+    await page.reload()
+    await expect(page.getByRole('heading', { name: 'This page could not be shown.' })).toBeVisible()
+    await page.getByRole('link', { name: 'Back up in Settings' }).click()
+    const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save a full backup' }).click()])
+    expect(file.suggestedFilename()).toMatch(/^lifeos-export-.*\.json$/)
+    await go(page, '#/notes')
+    await expect(page.locator('#main h1')).toContainText('kept in plain words')
+  })
+
+  test('when not even the frame can be drawn, the backup can still be saved', async ({ app: page }) => {
+    await signIn(page)
+    await page.evaluate(() => { Object.defineProperty(Intl.DateTimeFormat.prototype, 'format', { get() { throw new Error('simulated') } }); document.dispatchEvent(new Event('visibilitychange')) }) // the clock ticks at once, and the header writes the date
+    await expect(page.getByRole('heading', { name: 'LifeOS could not be shown.' })).toBeVisible()
+    const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save a full backup' }).click()])
+    expect(file.suggestedFilename()).toMatch(/^lifeos-export-.*\.json$/)
   })
 })

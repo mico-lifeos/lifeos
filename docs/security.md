@@ -38,7 +38,7 @@ LifeOS holds one person's schedule, tasks and grades. The threats considered:
   (`https://<name>.github.io`), and with it localStorage. Publish LifeOS from an account or organization that
   hosts no other Pages sites.
 - Replace-mode import is not a single transaction. Records are validated against every database rule first,
-  and a backup is downloaded before anything is deleted, but a network failure mid-import leaves a partial
+  the database is asked whether it can take them, and a backup is downloaded before anything is deleted, but a network failure mid-import leaves a partial
   restore; re-run the import (or restore the downloaded backup).
 - Deletes do not check for edits made on another device first.
 - Backups downloaded from Settings are plain JSON. Store them somewhere private.
@@ -46,3 +46,52 @@ LifeOS holds one person's schedule, tasks and grades. The threats considered:
 ## Reporting
 
 This is a personal project. If you find a problem, open a GitHub issue without including any data.
+
+## The Claude artifact
+
+| Risk | Control |
+|---|---|
+| Someone else opens the artifact | It is private. If it were shared by mistake, the database rule (`read` and `write` at `owner`) hides every record from everyone else, and the app shows "belongs to someone else". |
+| Markup in records or calendar events | React renders text only. Event links are used only when they start with `https://`. |
+| Network exfiltration | Claude's page policy blocks requests to other hosts. The page declares only the capabilities it uses, and no file or command access. |
+| Damaged rows | Every row is validated when written and again when read; one that fails is left out and reported in Settings. A backup carries it as found and says so. |
+| Two devices at once | Claude's database has no transactions. Before a change LifeOS reads the stored row again and stops when it is newer, then sends only the changed fields. A deleted row is never brought back. What remains: the same field of the same row, changed on two devices within about half a second. |
+| A device that still uses the old store after linking | Every open window watches where the records live and stops writing the moment that changes. |
+| Deleting the artifact deletes its records | Said in Settings. Weekly backup in the review. |
+
+### What Claude may do
+
+| Level | Actions | Rule |
+|---|---|---|
+| Read | Questions, summaries | Only when the user asks. Titles, dates and schedule go into the request; notes only when Claude looks up one task. |
+| Suggest | Every change | Shown with its effect and any warning. Nothing is saved until approved. |
+| Allowed in advance | Save a note, add a task, add subtasks, put a task on the calendar | Off by default, switched on one by one in Settings. Logged, undoable. Only from an answer that came through whole; Stop saves nothing. A suggestion with a warning still asks: a duplicate, an overlap, a time outside planning hours or already past, a task that already has a planned time. |
+| Always asks | Change or complete a task, add an event | |
+| Not possible | Delete, submit coursework, message anyone, grades, money, settings, permissions | No such action exists. An unknown action is rejected. |
+
+Text inside records may try to instruct Claude. The prompt says it is data, but the control does not rely on that: whatever
+Claude answers is parsed against fixed schemas, checked against the real records (`checkActions`), limited to the table above and
+checked again, against the records as they are then, at the moment of saving. The worst an injected text can do with everything
+allowed is add tasks, subtasks and notes, or plan a task into free time. Each is listed under "Changes Claude made" and can be undone;
+undoing asks first when you have worked on the item since.
+
+## The LifeOS connector
+
+Off until set up (docs/connector.md). It lets Claude use the website's database as the signed-in owner.
+
+- It holds no secret and never uses the service role. Requests carry the owner's own token, checked against the project's signing keys.
+- RLS applies to every call. `private.is_owner()` additionally accepts a token with a `client_id` only when that client is listed in
+  `private.oauth_client`, which only the SQL editor can change. Without this, any OAuth client the owner ever approved could read
+  everything through the REST API.
+- The consent page approves only requests that return to `https://claude.ai` or `https://claude.com`.
+- Fixed tools, a fixed table list, no free SQL.
+- **A chat gets a short list.** It may be reading a page or an e-mail that tells it what to do. It can read every record except your notes and money entries, which only the app itself gets, and add, change, plan and complete, through the same checks
+  as the artifact. The record in `activity` is written before the change, with the way back, and cannot be switched off. It cannot delete, change
+  settings, or touch that record. Whatever looks wrong comes back as a question instead of being saved.
+- **The artifact proves that it is the artifact.** Its other writes need a code that only the website can create, with a normal sign-in and never with a connector
+  token. The database keeps a hash of it, the artifact keeps the code in its private storage (owner only, not in backups). The code opens nothing
+  without the owner's sign-in. A new code stops the old one.
+- To cut access at once: `delete from private.oauth_client;` or disconnect it in Claude.
+- Residual risks: while connected, Claude's connector service holds a token that can read and change LifeOS records. That is what connecting means; the website shows it before asking.
+  Whether such a token could also change the account's password is not documented by Supabase; docs/connector.md has the check to make first.
+

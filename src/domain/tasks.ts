@@ -84,6 +84,11 @@ export function filterTasks(tasks: Task[], f: TaskFilter, now: Date, tz: string)
   })
 }
 
+const plainTitle = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+/** Open tasks with the same title (ignoring case and punctuation) and, when given, the same due day. */
+export const duplicates = (title: string, due: ISODate | null, tasks: Task[], tz: string) =>
+  plainTitle(title) ? tasks.filter(t => isOpen(t) && !t.parent_id && plainTitle(t.title) === plainTitle(title) && (!due || !dueDay(t, tz) || dueDay(t, tz) === due)) : []
+
 /** Progress of a parent task from its subtasks: [done, total]. */
 export const subtaskProgress = (parentId: string, all: Task[]): [number, number] => {
   const subs = all.filter(t => t.parent_id === parentId)

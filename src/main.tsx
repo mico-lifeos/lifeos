@@ -2,16 +2,19 @@
 if (window.top !== window.self) { document.documentElement.textContent = 'LifeOS cannot be shown inside another page.'; throw new Error('framed') }
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import '@fontsource-variable/geist/wght.css' // self-hosted (CSP font-src 'self'), OFL-1.1
-import './styles/tokens.css'
-import './styles/app.css'
+import './styles/fonts.css'
+import './styles/base.css'
+import './styles/life.css'
+import './styles/pages.css'
 import App from './app/App'
+import { Consent, consentId } from './app/Consent'
 import { AuthGate } from './app/Auth'
 import { applyLook, storedLook } from './app/prefs'
 import { DataProvider, makeQueryClient } from './data/store'
 import { supabaseBackend } from './data/supabaseBackend'
 import { registerServiceWorker } from './app/pwa'
 import type { Backend } from './data/backend'
+import { ConfirmHost } from './ui/ui'
 
 applyLook(storedLook())
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyLook(storedLook()))
@@ -37,7 +40,8 @@ pickBackend().then(backend => {
   root.render(
     <StrictMode>
       <DataProvider backend={backend} client={makeQueryClient()}>
-        <AuthGate>{() => <App />}</AuthGate>
+        <AuthGate>{() => { const id = consentId(); return id ? <Consent id={id} /> : <App /> }}</AuthGate>
+        <ConfirmHost />
       </DataProvider>
     </StrictMode>,
   )

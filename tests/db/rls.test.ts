@@ -1,9 +1,11 @@
 import { beforeAll, describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { as, createDb, INTRUDER, OWNER } from './harness'
 
 let db: Awaited<ReturnType<typeof createDb>>
 const TABLES = ['user_settings', 'categories', 'terms', 'subjects', 'grading_categories', 'study_topics', 'projects',
-  'milestones', 'tasks', 'academic_requirements', 'assessments', 'events', 'inbox_items']
+  'milestones', 'tasks', 'academic_requirements', 'assessments', 'events', 'inbox_items',
+  'goals', 'habits', 'habit_logs', 'focus_sessions', 'activity', 'notes', 'money_entries', 'money_budgets', 'syllabi', 'source_items', 'source_state', 'briefings']
 
 beforeAll(async () => { db = await createDb() }, 60_000)
 
@@ -36,6 +38,8 @@ describe('owner account', () => {
     await expect(as(db, OWNER, `insert into public.tasks (title, user_id) values ('x', '${INTRUDER}')`)).rejects.toThrow(/row-level security/)
   })
   it('cannot change user_id or created_at of an existing record', async () => {
+    const [old] = await as<{ made: string }>(db, OWNER, `insert into public.tasks (title, created_at) values ('From a backup', '2026-11-02T01:00:00Z') returning to_char(created_at at time zone 'utc', 'YYYY-MM-DD HH24') as made`)
+    expect(old.made).toBe('2026-11-02 01') // a backup brings the day a record was made
     const [t] = await as<{ id: string; created_at: string }>(db, OWNER, `insert into public.tasks (title) values ('Keep owner') returning id, created_at`)
     const [r] = await as<{ user_id: string; created_at: string }>(db, OWNER,
       `update public.tasks set user_id = '${INTRUDER}', created_at = '2000-01-01' where id = $1 returning user_id, created_at`, [t.id])
@@ -167,4 +171,103 @@ describe('constraints', () => {
     const [row] = await as<{ project_id: string | null; user_id: string }>(db, OWNER, `select project_id, user_id from public.tasks where id = $1`, [t.id])
     expect(row).toEqual({ project_id: null, user_id: OWNER })
   })
+})
+
+describe('OAuth clients (LifeOS connector)', () => {
+  const CLIENT = 'aaaaaaaa-0000-4000-8000-000000000001'
+  it.each(TABLES)('an unapproved client reads and writes nothing in %s', async t => {
+    expect(await as(db, OWNER, `select * from public.${t}`, [], CLIENT)).toHaveLength(0)
+  })
+  it('an unapproved client cannot insert, and is not the owner', async () => {
+    await expect(as(db, OWNER, `insert into public.tasks (title) values ('x')`, [], CLIENT)).rejects.toThrow(/row-level security/)
+    expect((await as<{ am_i_owner: boolean }>(db, OWNER, `select public.am_i_owner()`, [], CLIENT))[0].am_i_owner).toBe(false)
+  })
+  it('works once approved, only for the owner, and stops when removed', async () => {
+    await db.exec(`insert into private.oauth_client values ('${CLIENT}', 'LifeOS connector')`)
+    expect(await as(db, OWNER, `insert into public.tasks (title) values ('via connector') returning id`, [], CLIENT)).toHaveLength(1)
+    expect(await as(db, INTRUDER, `select * from public.tasks`, [], CLIENT)).toHaveLength(0)
+    await db.exec(`delete from private.oauth_client`)
+    expect(await as(db, OWNER, `select * from public.tasks`, [], CLIENT)).toHaveLength(0)
+  })
+  it('cannot read or extend the client list through the API', async () => {
+    await expect(as(db, OWNER, `select * from private.oauth_client`)).rejects.toThrow(/permission denied/)
+    await expect(as(db, OWNER, `insert into private.oauth_client values ('x', 'x')`)).rejects.toThrow(/permission denied/)
+  })
+})
+
+describe('goals, habits and focus sessions', () => {
+  it('keeps projects and habits when their goal is deleted', async () => {
+    const [g] = await as<{ id: string }>(db, OWNER, `insert into public.goals (title) values ('G') returning id`)
+    const [p] = await as<{ id: string }>(db, OWNER, `insert into public.projects (name, goal_id) values ('P', $1) returning id`, [g.id])
+    await as(db, OWNER, `insert into public.habits (name, goal_id, start_date) values ('H', $1, '2026-12-01')`, [g.id])
+    await as(db, OWNER, `delete from public.goals where id = $1`, [g.id])
+    expect(await as(db, OWNER, `select goal_id from public.projects where id = $1`, [p.id])).toEqual([{ goal_id: null }])
+    expect(await as(db, OWNER, `select goal_id from public.habits where name = 'H'`)).toEqual([{ goal_id: null }])
+  })
+  it('allows one log per habit and day, and removes logs with the habit', async () => {
+    const [h] = await as<{ id: string }>(db, OWNER, `insert into public.habits (name, start_date) values ('Run', '2026-12-01') returning id`)
+    await as(db, OWNER, `insert into public.habit_logs (habit_id, log_date) values ($1, '2026-12-02')`, [h.id])
+    await expect(as(db, OWNER, `insert into public.habit_logs (habit_id, log_date) values ($1, '2026-12-02')`, [h.id])).rejects.toThrow(/duplicate key/)
+    await as(db, OWNER, `delete from public.habits where id = $1`, [h.id])
+    expect(await as(db, OWNER, `select 1 from public.habit_logs where habit_id = $1`, [h.id])).toHaveLength(0)
+  })
+  it('allows one running session at a time', async () => {
+    await as(db, OWNER, `insert into public.focus_sessions (started_at) values (now())`)
+    await expect(as(db, OWNER, `insert into public.focus_sessions (started_at) values (now())`)).rejects.toThrow(/focus_sessions_one_running/)
+    await as(db, OWNER, `update public.focus_sessions set ended_at = now()`)
+    await as(db, OWNER, `insert into public.focus_sessions (started_at) values (now())`)
+  })
+  it('rejects an empty planning window and out-of-range weekdays', async () => {
+    await expect(as(db, OWNER, `insert into public.user_settings (plan_start, plan_end) values (600, 600)`)).rejects.toThrow(/user_settings_plan_window/)
+    await expect(as(db, OWNER, `insert into public.habits (name, start_date, weekdays) values ('x', '2026-12-01', '{7}')`)).rejects.toThrow(/check constraint/)
+  })
+})
+
+describe('the code that lets the LifeOS artifact write', () => {
+  const CLIENT = 'cccccccc-0000-4000-8000-000000000001'
+  const make = (who: string, client?: string) => as<{ c: string }>(db, who, 'select public.new_app_code() c', [], client).then(r => r[0].c)
+  const check = (c: string, who = OWNER, client: string | undefined = CLIENT) => as<{ ok: boolean }>(db, who, 'select public.check_app_code($1) ok', [c], client).then(r => r[0].ok)
+  beforeAll(async () => { await db.exec(`insert into private.oauth_client values ('${CLIENT}', 'codes')`) })
+  it('is offered only once a client is approved, and only to the owner', async () => {
+    const ready = (d: typeof db, who: string) => as<{ r: boolean }>(d, who, 'select public.connector_ready() r').then(r => r[0].r)
+    expect([await ready(db, OWNER), await ready(db, INTRUDER), await ready(await createDb(), OWNER)]).toEqual([true, false, false])
+  }, 60_000)
+  it('is created only by the owner on the website, never with a connector token', async () => {
+    await expect(make(INTRUDER)).rejects.toThrow(/Only LifeOS on the website/)
+    await expect(make(OWNER, CLIENT)).rejects.toThrow(/Only LifeOS on the website/)
+    expect(await make(OWNER)).toMatch(/^[0-9a-f]{64}$/)
+  })
+  it('works for the owner alone, and a new one replaces the old one', async () => {
+    const a = await make(OWNER)
+    expect([await check(a), await check(`${a}0`), await check(a, INTRUDER), await check(a, OWNER, 'dddddddd-0000-4000-8000-000000000001')]).toEqual([true, false, false, false])
+    const b = await make(OWNER)
+    expect([await check(a), await check(b)]).toEqual([false, true])
+  })
+  it('is stored only as a hash that no API role can read', async () => {
+    const c = await make(OWNER)
+    expect(JSON.stringify((await db.query('select encode(hash, \'hex\') h from private.app_code')).rows)).not.toContain(c)
+    await expect(as(db, OWNER, 'select * from private.app_code')).rejects.toThrow(/permission denied/)
+    await expect(as(db, 'anon', 'select public.check_app_code(\'x\')')).rejects.toThrow(/permission denied/)
+  })
+})
+
+describe('supabase/checks/verify-security.sql', () => {
+  const run = async (d: typeof db) => (await d.query<{ check: string; ok: boolean }>(readFileSync('supabase/checks/verify-security.sql', 'utf8').replace(/;\s*$/, ''))).rows
+  it('says yes to everything on the real migrations', async () => {
+    const d = await createDb(), rows = await run(d)
+    expect(rows.filter(r => !r.ok)).toEqual([])
+    expect(rows.length).toBeGreaterThan(18 * 4)
+  }, 60_000)
+  it.each([
+    ['a new table without protection', 'create table public.extra (id int)'],
+    ['a table open to visitors', 'grant select on public.habits to anon'],
+    ['a dropped policy', 'drop policy owner_update on public.goals'],
+    ['the client list readable by accounts', 'grant select on private.oauth_client to authenticated'],
+    ['ownership without the client rule', `create or replace function private.is_owner() returns boolean language sql stable security definer set search_path = '' as $$ select exists (select 1 from private.app_owner where user_id = auth.uid()) $$`],
+    ['a function open to visitors', 'create function public.oops() returns int language sql as $$ select 1 $$'],
+  ])('notices %s', async (_n, sql) => {
+    const d = await createDb()
+    await d.exec(sql)
+    expect((await run(d)).some(r => !r.ok)).toBe(true)
+  }, 60_000)
 })

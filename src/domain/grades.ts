@@ -95,6 +95,34 @@ export function computeGrades(
   }
 }
 
+export interface Share { id: string; name: string; weight: number; got: number; open: number; lost: number }
+/** The course as a hundred points: won, still to come, gone. The same arithmetic as computeGrades (weights normalised, a category
+    without items is wholly to come), so `got` and `open` are its A and B times 100. `lost` falls below zero with bonus marks. */
+export function shares(cats: Pick<GradingCategory, 'id' | 'name' | 'weight'>[], items: Pick<Assessment, 'category_id' | 'score' | 'max_score'>[], method: 'points' | 'average') {
+  const W = cats.reduce((s, c) => s + Number(c.weight), 0) || 1
+  const parts: Share[] = cats.map(c => {
+    const w = Number(c.weight) / W * 100, mine = items.filter(i => i.category_id === c.id && Number(i.max_score) > 0)
+    const size = (i: (typeof mine)[number]) => (method === 'points' ? Number(i.max_score) : 1), all = mine.reduce((s, i) => s + size(i), 0)
+    const got = all ? w * mine.reduce((s, i) => s + (i.score == null ? 0 : Number(i.score) / Number(i.max_score) * size(i)), 0) / all : 0
+    const open = all ? w * mine.reduce((s, i) => s + (i.score == null ? size(i) : 0), 0) / all : w
+    return { id: c.id, name: c.name, weight: w, got, open, lost: w - got - open }
+  })
+  const sum = (k: 'got' | 'open' | 'lost') => parts.reduce((s, p) => s + p[k], 0)
+  return { parts, got: sum('got'), open: sum('open'), lost: sum('lost') }
+}
+/** What a target asks for: the points still needed, those that may be dropped, and by how much it lies beyond the best possible result. */
+export function aim({ got, open }: { got: number; open: number }, target: number) {
+  const need = Math.min(Math.max(target - got, 0), open)
+  return { need, spare: open - need, beyond: Math.max(0, target - got - open), percent: open > 0 ? (target - got) / open * 100 : null }
+}
+
+/** Rounded to tenths so that the parts still add up to the rounded whole (largest remainder first). */
+export function tenths(values: number[]): number[] {
+  const up = values.map(v => v * 10), low = up.map(v => Math.floor(v + 1e-9)), rest = Math.round(up.reduce((a, b) => a + b, 0)) - low.reduce((a, b) => a + b, 0)
+  const more = new Set(up.map((v, i) => [v - low[i], i]).sort((a, b) => b[0] - a[0]).slice(0, rest).map(x => x[1]))
+  return low.map((v, i) => (v + (more.has(i) ? 1 : 0)) / 10)
+}
+
 /** Units-weighted average of official numeric grades (e.g. 1.00–5.00). Non-numeric grades (INC, DRP) are skipped. */
 export function weightedAverage(rows: { units: number | null; grade: string | null }[]): number | null {
   let num = 0, den = 0

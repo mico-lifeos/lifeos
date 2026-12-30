@@ -1,15 +1,16 @@
 // Lab performance comparison of production-style builds (`vite build --mode e2e`, memory backend, synthetic data).
-// Usage: node scripts/perf.mjs <label>=<baseURL> [...]   e.g. node scripts/perf.mjs base=http://localhost:4177/lifeos/ aurora=http://localhost:4176/lifeos/
+// Usage: node scripts/perf.mjs <label>=<baseURL> [...]   e.g. node scripts/perf.mjs base=http://localhost:4177/lifeos/ new=http://localhost:4176/lifeos/
 // Lab numbers only (Chromium, 4x CPU throttle, no network throttle): not field Core Web Vitals.
 import { chromium } from '@playwright/test'
 
 const RUNS = Number(process.env.RUNS ?? 5)
 const median = a => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)] }
-const browser = await chromium.launch()
+// GPU=1 uses the real graphics card (Windows); without it the light is drawn in software, the worst case.
+const browser = await chromium.launch(process.env.GPU ? { args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'] } : {})
 const results = {}
 for (const arg of process.argv.slice(2)) {
   const [label, url] = arg.split('=')
-  const m = { fcp: [], lcpAuth: [], signInToToday: [], clsToday: [], heapMB: [], themeSwitch: [], longTasks: [] }
+  const m = { fcp: [], lcpAuth: [], signInToToday: [], clsToday: [], heapMB: [], longTasks: [] }
   for (let i = 0; i < RUNS; i++) {
     const ctx = await browser.newContext({ viewport: { width: 1366, height: 860 } })
     const page = await ctx.newPage()
@@ -38,15 +39,16 @@ for (const arg of process.argv.slice(2)) {
     m.longTasks.push(await page.evaluate(() => window.__long))
     const perf = await cdp.send('Performance.getMetrics')
     m.heapMB.push(perf.metrics.find(x => x.name === 'JSHeapUsedSize').value / 1048576)
-    // theme switch cost: apply + next two frames (only where the theme registry exists)
-    m.themeSwitch.push(await page.evaluate(async () => {
-      const root = document.documentElement
-      if (!root.dataset.palette) return 0
-      const t = performance.now()
-      root.style.setProperty('--primary', '#38bdf8'); root.style.setProperty('--bg', '#030b14'); root.style.setProperty('--surface', '#0c1928')
-      await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))
-      return performance.now() - t
-    }))
+    // From one page to the next, until its headline stands there. The first visit loads the page's code.
+    for (const [name, hash] of [['tasks', '/tasks'], ['calendar', '/calendar?view=week'], ['study', '/study'], ['review', '/review']]) for (const turn of ['First', 'Again']) {
+      const old = await page.evaluate(() => location.hash)
+      ;(m[name + turn] ??= []).push(await page.evaluate(async h => {
+        const t = performance.now(), before = document.querySelector('#main > *'); location.hash = h
+        const done = await new Promise(ok => { const look = () => document.querySelector('#main > *') !== before && document.querySelector('#main h1') ? requestAnimationFrame(() => setTimeout(ok, 0, true)) : performance.now() - t > 5000 ? ok(false) : requestAnimationFrame(look); look() })
+        return done ? performance.now() - t : NaN
+      }, hash))
+      await page.waitForTimeout(400); await page.evaluate(h => { location.hash = h }, old); await page.waitForTimeout(400)
+    }
     await ctx.close()
   }
   results[label] = Object.fromEntries(Object.entries(m).map(([k, v]) => [k, Number(median(v).toFixed(k === 'clsToday' ? 4 : 1))]))

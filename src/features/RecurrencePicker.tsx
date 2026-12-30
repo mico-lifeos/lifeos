@@ -26,7 +26,7 @@ export function RecurrencePicker({ value, onChange, anchor }: { value: Recurrenc
           <input className="input" type="number" min={1} max={99} value={value.interval} onChange={e => set({ interval: Math.max(1, Math.min(99, Number(e.target.value) || 1)) })} />
         </Field>
         {value.freq === 'weekly' && (
-          <fieldset className="field full" style={{ border: 0, padding: 0, margin: 0 }}>
+          <fieldset className="field full">
             <legend>On</legend>
             <div className="segmented" role="group" aria-label="Weekdays">
               {DAYS.map((d, i) => {
@@ -38,7 +38,7 @@ export function RecurrencePicker({ value, onChange, anchor }: { value: Recurrenc
           </fieldset>
         )}
         <Field label="Until (optional)"><input className="input" type="date" value={value.until ?? ''} min={anchor || undefined} onChange={e => set({ until: e.target.value || undefined })} /></Field>
-        <p className="small muted" style={{ alignSelf: 'end' }}>{describe(value)}</p>
+        <p className="check low" aria-live="polite">{describe(value)}.</p>
       </>}
     </div>
   )

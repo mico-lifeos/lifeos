@@ -440,7 +440,8 @@
 
     // OAuth server configuration
     "oauth_server": {
-      // Enable OAuth server functionality
+      // Enable OAuth server functionality. Off until the LifeOS connector is wanted (docs/connector.md). Whoever switches it on in the
+      // dashboard must set this to true as well: the next `config push` applies what stands here.
       "enabled": false,
       // Path for OAuth consent flow UI
       "authorization_url_path": "/oauth/consent",
@@ -497,6 +498,12 @@
   },
   // Hosted overrides. "supabase config push --remote=<ref>" applies the base config above plus the matching block.
   // lifeos-dev uses the base values (localhost redirect); production only accepts the published address.
+  // The LifeOS connector (docs/connector.md). It checks tokens itself: the discovery request must get through without one.
+  "functions": {
+    "lifeos": { "enabled": true, "verify_jwt": false, "import_map": "./functions/lifeos/deno.json", "entrypoint": "./functions/lifeos/index.js" },
+    // Reads Google Calendar and Classroom and makes the morning briefing (docs/morning-run.md). It checks its callers itself: Google and the schedule come without a token.
+    "google": { "enabled": true, "verify_jwt": false, "import_map": "./functions/google/deno.json", "entrypoint": "./functions/google/index.js" }
+  },
   "remotes": {
     "production": {
       "project_id": "gvzqezahkgatwqtageea",
